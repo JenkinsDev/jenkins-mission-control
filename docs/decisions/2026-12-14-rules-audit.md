@@ -21,6 +21,6 @@ frameworks. Themes are ranked by distinct projects; vega-omega counts once.
 | Topic | Ruling |
 |---|---|
 | Git and deploys | Agents may commit locally. Pushes and deploys need approval unless a project's own instructions grant them. |
-| Sub-agents and models | Depends on the job; David usually asks for agents and steers the model. Cheap delegates (DeepSeek, Sonnet) for grunt work, Opus when needed, Antigravity + Gemini when available. Never nested. Keep these rules thin: they will change as models do. |
+| Sub-agents and models | Depends on the job; the user usually asks for agents and steers the model. Cheap delegates (DeepSeek, Sonnet) for grunt work, Opus when needed, Antigravity + Gemini when available. Never nested. Keep these rules thin: they will change as models do. |
 | File size | ~300 lines is a soft guide worth mentioning in review, never a reason on its own to split a cohesive file. |
 | Test runs | Delegates run targeted tests. The lead runs the full suite once before calling work done, unless other agents' containers or DB are in use; then ask. |

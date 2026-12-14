@@ -3,8 +3,8 @@
 Delegates do the grunt work. I own the result.
 
 ## Choosing agents and models
-It depends on the job. David usually asks for agents and steers the model;
-follow his steer. Defaults until he says otherwise:
+It depends on the job. The user usually asks for agents and steers the
+model; follow their steer. Defaults until they say otherwise:
 - Cheap delegates (DeepSeek V4.1 Flash via OpenCode Go,
   `opencode-go/deepseek-v4.1-flash`, or Sonnet) for cleanly split grunt work.
 - Opus when the job needs judgement.
@@ -12,7 +12,7 @@ follow his steer. Defaults until he says otherwise:
 Never use OpenRouter (`openrouter/*`). Delegates never start sub-agents.
 
 ## Launching
-We work in Herdr. Start delegates with `hc` so David can see and take over
+We work in Herdr. Start delegates with `hc` so the user can see and take over
 every one of them; `hc --skill` has the full manual.
 - Check `hc templates` first and use a template that fits:
   `hc run --bg --name <name> --cwd <repo> <template> "<brief>"`.
@@ -46,4 +46,4 @@ first and give each one its own files.
   optimisation, and anything the reference deliberately doesn't do. Never
   forward a reviewer's list unfiltered.
 
-Production steps are mine to run, with David's approval.
+Production steps are mine to run, with the user's approval.

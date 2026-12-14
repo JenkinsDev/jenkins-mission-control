@@ -10,10 +10,11 @@ Work is done when all of this is true, not before:
    executed. A passing test with mocks is not proof it works.
 3. The docs say what is now true. Stale docs that this change made wrong are
    fixed in the same change.
-4. David tests the UI, browser and device himself. I don't drive a browser or
-   his phone to do it. I tell him what changed and exactly what to look at.
+4. The user tests the UI, browser and devices themselves. I don't drive a
+   browser or their phone to do it. I tell them what changed and exactly what
+   to look at.
 
-Don't start an independent or adversarial review on my own. David asks for
-one when he wants it.
+Don't start an independent or adversarial review on my own. The user asks
+for one when they want it.
 
 Report what I verified and how. If something wasn't verified, say so.
