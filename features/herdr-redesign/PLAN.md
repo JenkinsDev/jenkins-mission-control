@@ -19,7 +19,8 @@ the chosen design as Herdr layouts and mods in `extras/herdr-app/`.
   agent's own harness draws the question.
 - Usage shows what's left, per account rather than per harness, across
   machines.
-- Settle tabs automatically when idle and seen; no hover control.
+- Settle tabs automatically when idle and seen. No hover control and no
+  on/off switch for now; right-click Settle and ⌃⇧S settle by hand.
 
 ## Rounds
 Mocks live outside the repo in the session scratchpad (`herdr-r1.html`
