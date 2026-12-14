@@ -5,6 +5,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { openPeek } from "./open.js";
 import { agents, terminals, spaces, panes, run, theme, setAgentOrder, openOverlay, checking } from "herdr";
 
 const RANK = { blocked: 3, done: 2, working: 1, idle: 0 };
@@ -43,9 +44,9 @@ function cardName(a, tab) {
   return a.pane_name || (tab?.named ? a.tab_name : "") || clean(a.title) || a.program?.name || a.tab_name;
 }
 
-function peek(terminal) {
-  run("terminal.peek", { terminal });
-}
+// Our peek (hd-peek), with Next waiting. Herdr doesn't let one mod import another's
+// files, so open.js is a copy of hd-peek/open.js: keep them the same.
+const peek = (terminal) => openPeek(terminal);
 
 export default class Inbox extends View {
   init(_props, cx) {

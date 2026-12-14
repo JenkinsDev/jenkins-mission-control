@@ -12,7 +12,7 @@
 - [x] Pick a design and plan the build (BUILD.md)
 - [x] Phase 1: install links, hd-bar, inbox + workspace layouts, keys
 - [x] Phase 2: hd-inbox cards
-- [ ] Phase 3: hd-peek overlay
-- [ ] Phase 4: hd-tabs, auto-settle, ⌃⇧S
+- [x] Phase 3: hd-peek overlay
+- [x] Phase 4: hd-tabs, auto-settle, ⌃⇧S
 - [ ] Phase 5: hd-new dialog
 - [ ] Phase 6: usage collector and meters
