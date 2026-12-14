@@ -294,11 +294,8 @@ export default class Usage extends View {
       .children(meter.machines.map((machine) => h_flex().h(18).px(4).items_center().rounded(4).border(1).border_color(t.border)
         .text_size(11).text_color(t.dim).child(machineLabel(machine))));
 
-    // The two tightest limits; the rest are counted below them.
-    const tight = [...meter.limits].sort((a, b) => a.left - b.left).slice(0, 2);
-    const rest = meter.limits.length - tight.length;
     const bars = hasBars ? v_flex().w_full().gap(8).when(stale, (el) => el.opacity(0.5))
-      .children(tight.map((limit) => {
+      .children(meter.limits.map((limit) => {
         const pct = Math.round(limit.left);
         const reset = resetText(limit.resets_at);
         return v_flex().gap(3)
@@ -308,12 +305,10 @@ export default class Usage extends View {
               .child(div().min_w(0).truncate().child(`${pct}% left${reset ? ` · ${reset}` : ""}`))))
           .child(div().w_full().h(4).rounded(2).bg(t.border).overflow_hidden()
             .child(div().h_full().rounded(2).w(`${pct}%`).bg(toneColor(t, limit.left))));
-      }))
-      .when(rest > 0, (el) => el.child(div().text_size(11).text_color(t.dim)
-        .tooltip(meter.limits.filter((l) => !tight.includes(l)).map((l) => `${l.name}: ${Math.round(l.left)}% left`).join("\n"))
-        .child(`+${rest} more`))) : null;
+      })) : null;
 
-    return v_flex().id(`usage-meter-${index}`).flex_1().min_w(220).p(12).rounded(8).bg(t.background).border(1).border_color(t.border)
+    // Every limit is listed; a card taller than the band scrolls.
+    return v_flex().id(`usage-meter-${index}`).flex_1().min_w(220).min_h(0).overflow_y_scrollbar().p(12).rounded(8).bg(t.background).border(1).border_color(t.border)
       .child(header)
       .child(acct)
       .when(meter.machines.length > 0, (el) => el.child(tags))
@@ -356,7 +351,7 @@ export default class Usage extends View {
   }
 
   machineCard(t, machine, meters, index) {
-    return v_flex().id(`usage-machine-${index}`).flex_1().min_w(320).p(12).rounded(8).bg(t.background).border(1).border_color(t.border)
+    return v_flex().id(`usage-machine-${index}`).flex_1().min_w(320).min_h(0).overflow_y_scrollbar().p(12).rounded(8).bg(t.background).border(1).border_color(t.border)
       .child(h_flex().justify_between().items_center().gap(8)
         .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(machineLabel(machine)))
         .child(div().flex_none().text_size(11).text_color(t.dim).child(`${meters.length} account${meters.length === 1 ? "" : "s"}`)))
