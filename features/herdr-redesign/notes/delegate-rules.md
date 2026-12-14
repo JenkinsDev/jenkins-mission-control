@@ -24,5 +24,5 @@
 - No git writes (the lead commits). No production commands. Never print
   tokens, keys or emails.
 - Stop and report on any design decision the brief doesn't settle.
-- Report with `hc send $HC_TERMINAL_ID` when done or stuck: what you built,
+- Report with `hc send t7` (the lead, not your own address) when done or stuck: what you built,
   the check output, what the lead must wire or test live.
