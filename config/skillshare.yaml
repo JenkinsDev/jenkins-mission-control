@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/runkids/skillshare/main/schemas/config.schema.json
+
+sources:
+  skills: ~/Code/jenkins-mission-control/skills
+  agents: ~/Code/jenkins-mission-control/agents
+
+mode: merge
+
+targets:
+  antigravity:
+    skills:
+      path: ~/.gemini/config/skills
+  claude:
+    skills:
+      path: ~/.claude/skills
+  codex:
+    skills:
+      path: ~/.agents/skills
+  opencode:
+    skills:
+      path: ~/.config/opencode/skills
+
+ignore:
+  - .DS_Store
+  - .git/
+  - __pycache__/
+
+audit:
+  block_threshold: CRITICAL
