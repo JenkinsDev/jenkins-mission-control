@@ -35,10 +35,10 @@ git -C "$REPO" config core.hooksPath .githooks
 # Herdr recreates missing config files instantly, and its layouts/ and mods/
 # folders also hold Herdr's own files, so link each of ours one by one.
 for f in "$REPO"/extras/herdr-app/*; do
-  case "$(basename "$f")" in layouts|mods) continue ;; esac
+  case "$(basename "$f")" in layouts|themes|mods) continue ;; esac
   link "$HOME/.config/herdr-app/$(basename "$f")" "$f"
 done
-for f in "$REPO"/extras/herdr-app/layouts/*.json "$REPO"/extras/herdr-app/mods/*/; do
+for f in "$REPO"/extras/herdr-app/layouts/*.json "$REPO"/extras/herdr-app/themes/*.json "$REPO"/extras/herdr-app/mods/*/; do
   [ -e "$f" ] || continue
   f="${f%/}"
   link "$HOME/.config/herdr-app/$(basename "$(dirname "$f")")/$(basename "$f")" "$f"

@@ -1,6 +1,7 @@
 {
   "id": "root",
   "type": "column",
+  "theme": "hd-indigo",
   "titlebar": "none",
   "traffic_lights": [
     14,

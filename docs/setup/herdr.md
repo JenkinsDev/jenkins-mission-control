@@ -11,9 +11,10 @@ every start: don't track them.
   rename.
 - Herdr's emergency key reset moves `keys.json` aside, link included. Run
   `./install.sh` afterwards to relink it.
-- Our layouts (`extras/herdr-app/layouts/*.json`) and mods
-  (`extras/herdr-app/mods/<name>/`) are linked one by one into Herdr's
-  `layouts/` and `mods/`, which also hold Herdr's own. Skillshare doesn't
+- Our layouts (`extras/herdr-app/layouts/*.json`), themes
+  (`extras/herdr-app/themes/*.json`) and mods (`extras/herdr-app/mods/<name>/`)
+  are linked one by one into Herdr's `layouts/`, `themes/` and `mods/`, which
+  also hold Herdr's own. Skillshare doesn't
   sync this folder. New ones need `./install.sh`.
 - Herdr doesn't see edits behind a link. After saving a mod or layout, run
   `scripts/herdr-reload.sh`: it relinks our layouts (a layout reloads on a
@@ -26,6 +27,11 @@ every start: don't track them.
   with the `hd-bar` title bar on top. `main` is untouched.
 - ⌘1 shows Inbox, ⌘2 Workspace. ⌘⌥1–9 select tabs, ⌃1–9 spaces.
 - `ctrl-alt-shift-escape` always goes back to `main`.
+- Both views use our `hd-indigo` theme (`themes/hd-indigo.json`): indigo
+  surfaces, lilac for buttons and selection, aqua for working agents and usage
+  meters. It sets the terminal colours and every panel colour. Picking another
+  theme in Herdr's menu changes the shown layout's `theme`; set it back to
+  `hd-indigo` in the layout file. `main` keeps Herdr's default look.
 
 ## Our mods
 | Mod | What it is |
@@ -36,7 +42,7 @@ every start: don't track them.
 | `hd-new` | New dialog: pick a space or search folders, agent or hc template, first message, space name and colour |
 | `hd-tabs` | Clone of Herdr's `sheet-tabs`: hides settled tabs behind "N settled", auto-settles idle tabs, `hd-tabs.settle` (⌃⇧S) |
 | `hd-menu` | Clone of Herdr's `menu` with Settle in the tab menu |
-| `hd-usage` | What's left on each plan, as cards (Inbox) or vertical bars (Workspace sidebar) |
+| `hd-usage` | What's left on each plan, as cards (Inbox) or horizontal bar rows (Workspace sidebar); meters are aqua, yellow at 30% left, red at 10% |
 
 - Mods can't import each other's files: `hd-inbox/open.js` is a copy of
   `hd-peek/open.js`. Keep them the same.

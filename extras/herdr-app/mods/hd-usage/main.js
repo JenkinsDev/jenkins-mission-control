@@ -58,8 +58,10 @@ function accountShort(meter) {
   if (meter.account !== null && meter.account !== undefined && String(meter.account).trim() !== "") return String(meter.account).split(" · ")[0];
   return machineShort(meter.machines?.[0] ?? null);
 }
+// Healthy meters are the theme's cyan, getting low is its yellow, nearly gone is
+// the needs-you red. Plain ANSI colours, so status colours keep their meaning.
 function toneColor(t, left) {
-  return left <= 10 ? t.blocked : left <= 30 ? t.working : t.accent;
+  return left <= 10 ? t.blocked : left <= 30 ? (t.ansi3 ?? t.working) : (t.ansi6 ?? t.accent);
 }
 function pad2(n) {
   return String(n).padStart(2, "0");
@@ -416,7 +418,7 @@ export default class Usage extends View {
           .child(h_flex().w_full().items_center().gap(8).text_size(12)
             .child(div().min_w(0).truncate().text_color(t.muted).child(family ? `${family} · ${window}` : window))
             .child(div().flex_1())
-            .child(div().flex_none().font_semibold().text_color(tone === t.accent ? t.foreground : tone).child(`${pct}% left`)))
+            .child(div().flex_none().font_semibold().text_color(limit.left > 30 ? t.foreground : tone).child(`${pct}% left`)))
           .child(div().w_full().h(6).rounded(3).bg(t.border).overflow_hidden()
             .child(div().h_full().rounded(3).w(`${pct}%`).bg(tone)))
           .when(Boolean(reset), (el) => el.child(div().text_size(11).text_color(t.dim)

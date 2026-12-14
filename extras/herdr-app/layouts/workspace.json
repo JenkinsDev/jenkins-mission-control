@@ -1,6 +1,7 @@
 {
   "id": "root",
   "type": "column",
+  "theme": "hd-indigo",
   "cloned_from": {
     "name": "main",
     "version": "0.1.21"
