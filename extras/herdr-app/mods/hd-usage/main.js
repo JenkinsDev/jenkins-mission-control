@@ -313,7 +313,7 @@ export default class Usage extends View {
         .tooltip(meter.limits.filter((l) => !tight.includes(l)).map((l) => `${l.name}: ${Math.round(l.left)}% left`).join("\n"))
         .child(`+${rest} more`))) : null;
 
-    return v_flex().id(`usage-meter-${index}`).w(220).flex_none().p(12).rounded(8).bg(t.surface).border(1).border_color(t.border)
+    return v_flex().id(`usage-meter-${index}`).flex_1().min_w(220).p(12).rounded(8).bg(t.background).border(1).border_color(t.border)
       .child(header)
       .child(acct)
       .when(meter.machines.length > 0, (el) => el.child(tags))
@@ -356,7 +356,7 @@ export default class Usage extends View {
   }
 
   machineCard(t, machine, meters, index) {
-    return v_flex().id(`usage-machine-${index}`).w(320).flex_none().p(12).rounded(8).bg(t.surface).border(1).border_color(t.border)
+    return v_flex().id(`usage-machine-${index}`).flex_1().min_w(320).p(12).rounded(8).bg(t.background).border(1).border_color(t.border)
       .child(h_flex().justify_between().items_center().gap(8)
         .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(machineLabel(machine)))
         .child(div().flex_none().text_size(11).text_color(t.dim).child(`${meters.length} account${meters.length === 1 ? "" : "s"}`)))
@@ -389,10 +389,12 @@ export default class Usage extends View {
     const cards = by === "account"
       ? meters.map((meter, i) => this.meterCard(t, meter, i))
       : this.machineGroups(meters).map((group, i) => this.machineCard(t, group.machine, group.meters, i));
-    // Centred to the inbox's 1040px column below it.
-    return v_flex().id("usage-row").size_full().items_center().px(24).child(v_flex().w_full().max_w(1040)
-      .child(h_flex().flex_none().justify_end().items_center().pt(24).child(seg))
-      .child(h_flex().id("usage-cards").flex_none().gap(8).pt(12).pb(8).items_start().overflow_x_scrollbar().children(cards)));
+    // A band of its own above the inbox: surface colour and a line under it, its
+    // content on the inbox's 1040px column, the cards sharing the width.
+    return v_flex().id("usage-row").size_full().items_center().px(24).bg(t.surface).border_b(1).border_color(t.border)
+      .child(v_flex().w_full().max_w(1040).h_full().pt(16).pb(16).gap(12)
+        .child(h_flex().flex_none().justify_end().child(seg))
+        .child(h_flex().id("usage-cards").w_full().flex_1().min_h(0).gap(12).items_stretch().overflow_x_scrollbar().children(cards)));
   }
 
   // One plan in the sidebar: name, account and age, then one vertical bar per limit,
@@ -438,7 +440,7 @@ export default class Usage extends View {
   renderBars(t, meters) {
     const active = spaces().find((s) => s.active)?.machine ?? null;
     const order = [...meters].sort((a, b) => Number(b.machines.includes(active)) - Number(a.machines.includes(active)));
-    return v_flex().id("usage-bars").size_full().border_t(1).border_color(t.border)
+    return v_flex().id("usage-bars").size_full()
       // Only a space on another machine needs saying which machine these are for.
       .when(active !== null, (el) => el.child(div().flex_none().px(12).pt(12).text_size(12).text_color(t.dim).child(`On ${active}`)))
       .child(v_flex().id("usage-vscroll").flex_1().min_h(0).px(12).pb(12).gap(12).overflow_y_scrollbar()

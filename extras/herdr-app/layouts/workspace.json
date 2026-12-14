@@ -282,6 +282,20 @@
                     "weight": 1
                   },
                   "min": 90
+                },
+                {
+                  "id": "usage",
+                  "type": "block",
+                  "size": {
+                    "weight": 1
+                  },
+                  "content": {
+                    "mod": "hd-usage",
+                    "props": {
+                      "look": "bars"
+                    }
+                  },
+                  "min": 90
                 }
               ],
               "divider": {
@@ -289,19 +303,6 @@
                 "color": "border",
                 "hover": "accent",
                 "active": "accent"
-              }
-            },
-            {
-              "id": "usage",
-              "type": "block",
-              "size": {
-                "px": 340
-              },
-              "content": {
-                "mod": "hd-usage",
-                "props": {
-                  "look": "bars"
-                }
               }
             },
             {
