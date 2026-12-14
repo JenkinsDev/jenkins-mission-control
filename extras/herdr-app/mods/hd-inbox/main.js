@@ -1,17 +1,238 @@
 // The Inbox: lead agents as state cards, grouped by what they need from you.
-// Phase 1 placeholder: proves the layout loads.
+// One card design: status mark, name, space › tab · tool · age, controls along
+// the top right, what it's doing, and its sub-agents. Sub-agents are terminals
+// started with `hc run` (they record a parent); they open in a peek.
 
-import { View, div } from "gpui-kit";
-import { v_flex } from "gpui-base";
-import { agents, theme } from "herdr";
+import { View, div, svg, image } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { agents, terminals, spaces, panes, run, theme, setAgentOrder, openOverlay, checking } from "herdr";
+
+const RANK = { blocked: 3, done: 2, working: 1, idle: 0 };
+const SECTIONS = [
+  ["blocked", "Needs you"],
+  ["done", "Finished"],
+  ["working", "Working"],
+  ["idle", "Idle"],
+];
+const SUBS_SHOWN = 3;
+
+// Sub-agents report done when they hand back to their lead: that's idle here, as in Herdr's list.
+const subStatus = (k) => (k.status === "error" ? "blocked" : k.status === "done" ? "idle" : k.status ?? "idle");
+const top = (a, b) => ((RANK[b] ?? -1) > (RANK[a] ?? -1) ? b : a);
+
+function ago(ms) {
+  if (!ms) return "";
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  if (s < 60) return "now";
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+}
+
+// The harness and, for hc templates, which one: "Claude Code", "OpenCode · deepseek-flash".
+function toolLabel(program, template) {
+  const name = program?.name ?? "";
+  return template ? (name && name !== template ? `${name} · ${template}` : template) : name;
+}
+
+// Terminal titles carry harness decoration: Claude's spinner glyph, OpenCode's "OC | ".
+const clean = (title) => (title ?? "").replace(/^[^\p{L}\p{N}]+/u, "").replace(/^OC \| /, "").trim();
+
+// A card's name: the pane's or tab's given name, else the session title the agent set.
+function cardName(a, tab) {
+  return a.pane_name || (tab?.named ? a.tab_name : "") || clean(a.title) || a.program?.name || a.tab_name;
+}
+
+function peek(terminal) {
+  run("terminal.peek", { terminal });
+}
 
 export default class Inbox extends View {
-  init() {}
+  init(_props, cx) {
+    this.folded = { idle: localStorage.getItem("idle.open") !== "1" };
+    this.expanded = new Set(); // cards showing all their sub-agents
+    this.confirming = null; // tab id whose close is being confirmed
+    this.hovered = null;
+    if (checking()) return;
+    cx.timer.every(30000, (cx) => cx.notify()); // ages
+  }
+
+  toggle(key, cx) {
+    this.folded[key] = !this.folded[key];
+    if (key === "idle") localStorage.setItem("idle.open", this.folded.idle ? "0" : "1");
+    cx.notify();
+  }
+
+  // Lead agents with their live sub-agent trees, newest-first within a state.
+  model() {
+    const all = terminals();
+    const byAddr = new Map(all.map((k) => [k.address, k]));
+    const listed = agents();
+    const kids = new Map();
+    for (const k of all) {
+      if (!k.parent || k.state !== "live") continue;
+      if (!kids.has(k.parent)) kids.set(k.parent, []);
+      kids.get(k.parent).push(k);
+    }
+    const tree = (addr, seen = new Set()) => (kids.get(addr) ?? []).flatMap((k) =>
+      seen.has(k.address) ? [] : (seen.add(k.address), [k, ...tree(k.address, seen)]));
+    const nested = new Set([...kids.values()].flat().map((k) => k.address));
+    const spaceOf = new Map(spaces().map((s) => [s.id, s]));
+    return listed.filter((a) => !nested.has(a.address)).map((a) => {
+      const subs = tree(a.address).map((k) => ({ k, status: listed.find((x) => x.address === k.address)?.status ?? subStatus(k) }));
+      const state = subs.reduce((s, x) => top(s, x.status), a.status);
+      const me = byAddr.get(a.address);
+      const space = spaceOf.get(a.space);
+      return { a, me, subs, state, space, name: cardName(a, space?.tabs.find((c) => c.id === a.tab)) };
+    }).sort((x, y) => (RANK[y.state] - RANK[x.state]) || ((y.a.since ?? 0) - (x.a.since ?? 0)));
+  }
+
+  // What closing this tab ends, in words.
+  closeNote(card) {
+    const { a, subs, space } = card;
+    const tab = space?.tabs.find((c) => c.id === a.tab);
+    const others = Math.max(0, (tab?.panes ?? 1) - 1);
+    const parts = [];
+    if (subs.length) parts.push(`${subs.length} sub-agent${subs.length > 1 ? "s" : ""}`);
+    if (others) parts.push(`${others} other pane${others > 1 ? "s" : ""}`);
+    let note = `Closes the tab ${a.tab_name}${parts.length ? ` and ends ${parts.join(" and ")}` : ""}.`;
+    if (space && space.tabs.length === 1) note += ` It's the last tab in ${space.name}, so the space closes too.`;
+    return note;
+  }
+
+  open(a) {
+    run("layout.switch", { name: "workspace" });
+    run("space.select", { id: a.space });
+    run("tab.select", { id: a.tab });
+    run("pane.focus", { pane: a.pane });
+  }
+
+  mark(t, status, size = 16) {
+    const slot = h_flex().w(size).h(20).flex_none().items_center().justify_center();
+    if (status === "working") return slot.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900));
+    if (status === "blocked") return slot.child(div().size(8).rounded_full().bg(t.blocked));
+    if (status === "done") return slot.child(div().size(8).rounded_full().bg(t.done));
+    return slot.child(div().size(7).rounded_full().border(1.5).border_color(t.idle ?? t.dim));
+  }
+
+  button(t, id, label, onClick, kind = "plain") {
+    const primary = kind === "primary", danger = kind === "danger", ghost = kind === "ghost";
+    return h_flex().id(id).h(28).px(ghost ? 0 : 12).when(ghost, (el) => el.w(28).justify_center()).flex_none().items_center().rounded(6)
+      .text_size(12).cursor_pointer().border(1)
+      .border_color(ghost ? "#00000000" : danger ? t.blocked + "80" : primary ? t.accent + "80" : t.border)
+      .bg(ghost ? "#00000000" : danger ? t.blocked + "26" : primary ? t.accent + "26" : t.raised)
+      .text_color(ghost ? t.dim : t.foreground)
+      .hover((s) => s.border_color(t.dim).text_color(t.foreground))
+      .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
+      .child(label);
+  }
+
+  doing(t, card) {
+    const { a, me, state } = card;
+    const msg = me?.report?.msg;
+    if (state === "blocked" && a.status === "blocked") {
+      return h_flex().gap(6).min_w(0).child(div().flex_none().text_color(t.foreground).child("Waiting for your answer"))
+        .when(Boolean(msg), (el) => el.child(div().min_w(0).truncate().text_color(t.dim).child(`· ${msg}`)));
+    }
+    const title = clean(a.title);
+    const line = msg || (title !== card.name ? title : "");
+    if (!line) return null;
+    return div().min_w(0).truncate().text_color(state === "idle" ? t.dim : t.muted).child(line);
+  }
+
+  subRow(t, k, status) {
+    const msg = k.report?.msg || clean(k.title);
+    return h_flex().id(`sub-${k.address}`).h(28).px(4).gap(12).items_center().rounded(6).cursor_pointer().text_size(12)
+      .hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { cx.stop_propagation(); peek(k.address); })
+      .child(this.mark(t, status))
+      .child(div().w(172).flex_none().truncate().text_color(t.foreground).child(k.name || k.address))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(msg))
+      .child(div().flex_none().text_size(11).text_color(t.dim).child(toolLabel(k.program, k.template)));
+  }
+
+  card(t, card) {
+    const { a, me, subs, state, space } = card;
+    const closable = state === "done" || state === "idle";
+    const confirming = this.confirming === a.tab;
+    const showX = closable && (this.hovered === a.address || confirming);
+    const blockedSub = subs.find((x) => x.status === "blocked");
+    const replyTo = a.status === "blocked" ? a.address : blockedSub?.k.address;
+    const stripe = { blocked: t.blocked, done: t.done, working: t.working, idle: t.border }[state];
+    const line = this.doing(t, card);
+    const shownSubs = this.expanded.has(a.address) ? subs : subs.slice(0, SUBS_SHOWN);
+
+    const acts = h_flex().gap(8).flex_none().items_center()
+      .when(state === "blocked" && Boolean(replyTo), (el) => el.child(this.button(t, `reply-${a.address}`, "Reply", () => peek(replyTo), "primary")))
+      .when(state === "done" || state === "working", (el) => el.child(this.button(t, `peek-${a.address}`, "Peek", () => peek(a.address))))
+      .child(this.button(t, `open-${a.address}`, "Open", () => this.open(a)))
+      .child(showX
+        ? this.button(t, `x-${a.address}`, svg("mods/workspace-chrome/x.svg").size(14), (cx) => { this.confirming = confirming ? null : a.tab; cx.notify(); }, "ghost")
+        : div().w(28).flex_none());
+
+    const meta = h_flex().gap(6).min_w(0).text_size(12).text_color(t.dim)
+      .child(div().flex_none().child(space?.name ?? a.space_name))
+      .child(div().flex_none().text_color(t.dim).child("›"))
+      .child(div().min_w(0).truncate().child(a.tab_name))
+      .child(div().flex_none().child("·"))
+      .child(div().flex_none().child(toolLabel(a.program, me?.template)))
+      .child(div().flex_none().child("·"))
+      .child(div().flex_none().child(ago(a.since)));
+
+    const head = h_flex().gap(12).items_start().min_w(0)
+      .child(this.mark(t, state))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().h(20).truncate().text_size(13).font_semibold().text_color(state === "idle" ? t.muted : t.foreground).child(card.name))
+        .child(meta))
+      .child(acts);
+
+    const confirm = v_flex().mt(8).ml(28).p(12).gap(8).rounded(8).bg(t.raised).border(1).border_color(t.border)
+      .child(div().text_size(13).font_semibold().text_color(t.foreground).child(`Close ${a.tab_name}?`))
+      .child(div().text_size(12).text_color(t.dim).child(this.closeNote(card)))
+      .child(h_flex().gap(8).justify_end()
+        .child(this.button(t, `xno-${a.address}`, "Cancel", (cx) => { this.confirming = null; cx.notify(); }))
+        .child(this.button(t, `xok-${a.address}`, "Close tab", (cx) => { this.confirming = null; run("tab.close", { id: a.tab, confirmed: true }); cx.notify(); }, "danger")));
+
+    return h_flex().id(`card-${a.address}`).w_full().rounded(8).overflow_hidden().bg(t.surface).border(1).border_color(t.border).cursor_pointer()
+      .hover((s) => s.border_color(t.dim))
+      .on_hover((h, cx) => { const was = this.hovered; this.hovered = h ? a.address : was === a.address ? null : was; if (was !== this.hovered) cx.notify(); })
+      .on_click(() => this.open(a))
+      .child(div().w(3).h_full().flex_none().bg(stripe))
+      .child(v_flex().flex_1().min_w(0).p(12)
+        .child(head)
+        .when(Boolean(line), (el) => el.child(h_flex().mt(8).ml(28).min_w(0).text_size(13).child(line)))
+        .when(confirming, (el) => el.child(confirm))
+        .when(subs.length > 0, (el) => el.child(v_flex().mt(12).pt(8).border_t(1).border_color(t.border)
+          .children(shownSubs.map(({ k, status }) => this.subRow(t, k, status)))
+          .when(subs.length > SUBS_SHOWN, (el) => el.child(
+            h_flex().id(`more-${a.address}`).h(28).px(4).items_center().rounded(6).text_size(12).text_color(t.dim).cursor_pointer()
+              .hover((s) => s.text_color(t.foreground))
+              .on_click((_e, cx) => { cx.stop_propagation(); this.expanded.has(a.address) ? this.expanded.delete(a.address) : this.expanded.add(a.address); cx.notify(); })
+              .child(this.expanded.has(a.address) ? "Show fewer" : `+${subs.length - SUBS_SHOWN} more`))))));
+  }
 
   render() {
     const t = theme();
-    return v_flex().size_full().p(24).gap(8).bg(t.background).text_size(13).text_color(t.muted)
-      .child(div().text_color(t.foreground).font_semibold().child("Inbox"))
-      .child(div().child(`${agents().length} agents`));
+    const cards = this.model();
+    setAgentOrder(cards.map((c) => c.a.address));
+    const sections = SECTIONS.map(([key, title]) => ({ key, title, cards: cards.filter((c) => c.state === key) })).filter((s) => s.cards.length);
+
+    const body = v_flex().w_full().max_w(1040).gap(24).children(sections.map((s) => {
+      const folded = Boolean(this.folded[s.key]);
+      return v_flex().gap(8)
+        .child(h_flex().id(`sec-${s.key}`).h(32).gap(8).items_center().cursor_pointer()
+          .on_click((_e, cx) => this.toggle(s.key, cx))
+          .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(14).text_color(t.dim))
+          .child(div().text_size(14).font_semibold().text_color(s.key === "blocked" ? t.blocked : t.muted).child(s.title))
+          .child(div().text_size(12).text_color(t.dim).child(String(s.cards.length))))
+        .when(!folded, (el) => el.children(s.cards.map((c) => this.card(t, c))));
+    }));
+
+    const empty = v_flex().pt(48).items_center().gap(8).text_size(13).text_color(t.dim)
+      .child(div().text_color(t.muted).child("No agents running"))
+      .child(div().child("Start one with New in the top right."));
+
+    return v_flex().id("inbox").size_full().bg(t.background).overflow_y_scrollbar()
+      .child(v_flex().w_full().px(24).py(24).items_center().child(sections.length ? body : empty));
   }
 }

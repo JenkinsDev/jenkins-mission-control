@@ -11,7 +11,7 @@
 - [x] Decide on the Claude SDK experimental usage method: accepted, show "couldn't read" if it changes
 - [x] Pick a design and plan the build (BUILD.md)
 - [x] Phase 1: install links, hd-bar, inbox + workspace layouts, keys
-- [ ] Phase 2: hd-inbox cards
+- [x] Phase 2: hd-inbox cards
 - [ ] Phase 3: hd-peek overlay
 - [ ] Phase 4: hd-tabs, auto-settle, ⌃⇧S
 - [ ] Phase 5: hd-new dialog
