@@ -27,6 +27,26 @@ every start: don't track them.
 - ⌘1 shows Inbox, ⌘2 Workspace. ⌘⌥1–9 select tabs, ⌃1–9 spaces.
 - `ctrl-alt-shift-escape` always goes back to `main`.
 
+## Our mods
+| Mod | What it is |
+|---|---|
+| `hd-bar` | Title bar on both views: Inbox/Workspace switch with the waiting count, New |
+| `hd-inbox` | Inbox: lead agents as state cards with their sub-agents, Reply/Peek/Open, ✕ with a confirm |
+| `hd-peek` | Our peek: a dialog with a bar (Next waiting, Open or Keep as tab, close) over the live terminal |
+| `hd-new` | New dialog: pick a space or search folders, agent or hc template, first message, space name and colour |
+| `hd-tabs` | Clone of Herdr's `sheet-tabs`: hides settled tabs behind "N settled", auto-settles idle tabs, `hd-tabs.settle` (⌃⇧S) |
+| `hd-menu` | Clone of Herdr's `menu` with Settle in the tab menu |
+| `hd-usage` | What's left on each plan, as cards (Inbox) or vertical bars (Workspace sidebar) |
+
+- Mods can't import each other's files: `hd-inbox/open.js` is a copy of
+  `hd-peek/open.js`. Keep them the same.
+- `hd-tabs` and `hd-menu` are ours now; Herdr's updates to `sheet-tabs` and
+  `menu` don't reach them.
+- `hd-usage` runs `extras/herdr-usage/collect.mjs` every 5 minutes on each
+  machine that has it at `~/Code/jenkins-mission-control/...`, else reads
+  that machine's `~/.local/state/herdr/usage.json`. See
+  `extras/herdr-usage/README.md` for the sources and the OpenCode Go key.
+
 ## hc templates
 `extras/hc-templates/` holds delegate roles. `deepseek-flash` runs OpenCode
 on DeepSeek V4.1 Flash. Interactive OpenCode has no `--model` flag and the

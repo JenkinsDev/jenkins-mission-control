@@ -34,7 +34,7 @@ export default class Bar extends View {
     const newBtn = h_flex().id("new").h(28).px(12).gap(6).items_center().rounded(6).cursor_pointer()
       .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click(() => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))
+      .on_click(() => openOverlay({ mod: "hd-new", kind: "dialog", modal: true, width: 560, height: 600 }))
       .child(svg("mods/workspace-chrome/plus.svg").size(14))
       .child("New");
     return h_flex().id("root").size_full().items_center().pl(lights).pr(12).bg(t.surface).border_b(1).border_color(t.border)

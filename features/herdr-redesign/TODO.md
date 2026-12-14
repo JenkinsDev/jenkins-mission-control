@@ -14,5 +14,8 @@
 - [x] Phase 2: hd-inbox cards
 - [x] Phase 3: hd-peek overlay
 - [x] Phase 4: hd-tabs, auto-settle, ⌃⇧S
-- [ ] Phase 5: hd-new dialog
+- [x] Phase 5: hd-new dialog
+- [ ] User tries in the app: Reply in a peek, Next waiting, ✕ confirm, New with a new folder and colour, ⌃⇧S, auto-settle
+- [ ] OpenCode Go key (user creates it)
+- [ ] Collector on other machines (clone the repo there, npm install in extras/herdr-usage)
 - [x] Phase 6: usage collector and meters
