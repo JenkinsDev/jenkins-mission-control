@@ -4,7 +4,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, terminals, panes, spaces, run, theme, props, closeOverlay } from "herdr";
+import { agents, terminals, panes, spaces, run, theme, props, closeOverlay, shared, setShared, checking } from "herdr";
 import { openPeek } from "./open.js";
 
 function toolLabel(program, template) {
@@ -20,7 +20,17 @@ function cardName(a, tab) {
 }
 
 export default class PeekBar extends View {
-  init() {}
+  // Esc belongs to the peeked terminal, so ⌘W closes the peek: hd-bar reads
+  // which overlay is open from shared "hd.peek".
+  init() {
+    const { bar, overlay } = props() ?? {};
+    if (bar && overlay && !checking()) setShared("hd.peek", overlay);
+  }
+
+  async close() {
+    const { overlay } = props() ?? {};
+    if (overlay && shared("hd.peek") === overlay) setShared("hd.peek", null);
+  }
 
   term() {
     return terminals().find((t) => t.address === props()?.terminal);
@@ -164,7 +174,7 @@ export default class PeekBar extends View {
           run("terminal.keep", { terminal: address });
           closeOverlay(overlay);
         })))
-      .child(this.button(t, "close", svg("mods/workspace-chrome/x.svg").size(14), () => closeOverlay(overlay), "ghost"));
+      .child(this.button(t, "close", svg("mods/workspace-chrome/x.svg").size(14), () => closeOverlay(overlay), "ghost").tooltip("Close (⌘W)"));
 
     return h_flex().id("peek-bar").size_full().px(12).gap(8).items_center().bg(t.surface)
       .border_b(1).border_color(t.border).text_size(12)
