@@ -391,9 +391,7 @@ export default class Usage extends View {
       : this.machineGroups(meters).map((group, i) => this.machineCard(t, group.machine, group.meters, i));
     // Centred to the inbox's 1040px column below it.
     return v_flex().id("usage-row").size_full().items_center().px(24).child(v_flex().w_full().max_w(1040)
-      .child(h_flex().flex_none().justify_between().items_center().gap(12).pt(24)
-        .child(div().text_size(14).font_semibold().text_color(t.muted).child("Left on your plans"))
-        .child(seg))
+      .child(h_flex().flex_none().justify_end().items_center().pt(24).child(seg))
       .child(h_flex().id("usage-cards").flex_none().gap(8).pt(12).pb(8).items_start().overflow_x_scrollbar().children(cards)));
   }
 
@@ -441,9 +439,8 @@ export default class Usage extends View {
     const active = spaces().find((s) => s.active)?.machine ?? null;
     const order = [...meters].sort((a, b) => Number(b.machines.includes(active)) - Number(a.machines.includes(active)));
     return v_flex().id("usage-bars").size_full().border_t(1).border_color(t.border)
-      .child(h_flex().flex_none().px(12).pt(12).gap(4).items_center().text_size(12)
-        .child(div().font_semibold().text_color(t.muted).child("Left on your plans"))
-        .child(div().text_color(t.dim).child(active === null ? "" : `· ${active}`)))
+      // Only a space on another machine needs saying which machine these are for.
+      .when(active !== null, (el) => el.child(div().flex_none().px(12).pt(12).text_size(12).text_color(t.dim).child(`On ${active}`)))
       .child(v_flex().id("usage-vscroll").flex_1().min_h(0).px(12).pb(12).gap(12).overflow_y_scrollbar()
         .children(order.map((meter, i) => this.barsMeter(t, meter, active, i))));
   }
