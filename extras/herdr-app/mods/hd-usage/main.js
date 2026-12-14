@@ -307,15 +307,17 @@ export default class Usage extends View {
             .child(div().h_full().rounded(2).w(`${pct}%`).bg(toneColor(t, limit.left))));
       })) : null;
 
-    // Every limit is listed; a card taller than the band scrolls.
-    return v_flex().id(`usage-meter-${index}`).flex_1().min_w(220).min_h(0).overflow_y_scrollbar().p(12).rounded(8).bg(t.background).border(1).border_color(t.border)
-      .child(header)
+    // Every limit is listed. The frame, its padding and the name line stay put;
+    // only the body scrolls when the card is taller than the band.
+    return v_flex().id(`usage-meter-${index}`).flex_1().min_w(220).min_h(0).py(12).gap(2).rounded(8).overflow_hidden().bg(t.background).border(1).border_color(t.border)
+      .child(div().flex_none().px(12).child(header))
+      .child(v_flex().id(`usage-meter-body-${index}`).flex_1().min_h(0).px(12).overflow_y_scrollbar()
       .child(acct)
       .when(meter.machines.length > 0, (el) => el.child(tags))
       .when(hasBars, (el) => el.child(v_flex().w_full().mt(8).gap(6)
         .when(Boolean(msg), (m) => m.child(msg))
         .child(bars)))
-      .when(!hasBars && Boolean(msg), (el) => el.child(v_flex().w_full().mt(8).child(msg)));
+      .when(!hasBars && Boolean(msg), (el) => el.child(v_flex().w_full().mt(8).child(msg))));
   }
 
   machineRow(t, meter, ci, ri) {
@@ -351,11 +353,12 @@ export default class Usage extends View {
   }
 
   machineCard(t, machine, meters, index) {
-    return v_flex().id(`usage-machine-${index}`).flex_1().min_w(320).min_h(0).overflow_y_scrollbar().p(12).rounded(8).bg(t.background).border(1).border_color(t.border)
-      .child(h_flex().justify_between().items_center().gap(8)
+    return v_flex().id(`usage-machine-${index}`).flex_1().min_w(320).min_h(0).py(12).gap(4).rounded(8).overflow_hidden().bg(t.background).border(1).border_color(t.border)
+      .child(h_flex().flex_none().px(12).justify_between().items_center().gap(8)
         .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(machineLabel(machine)))
         .child(div().flex_none().text_size(11).text_color(t.dim).child(`${meters.length} account${meters.length === 1 ? "" : "s"}`)))
-      .children(meters.map((meter, i) => this.machineRow(t, meter, index, i)));
+      .child(v_flex().id(`usage-machine-body-${index}`).flex_1().min_h(0).px(12).overflow_y_scrollbar()
+        .children(meters.map((meter, i) => this.machineRow(t, meter, index, i))));
   }
 
   machineGroups(meters) {
