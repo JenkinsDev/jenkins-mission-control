@@ -34,3 +34,13 @@ frameworks. Themes are ranked by distinct projects; vega-omega counts once.
 | long-term-memory, code-analysis-and-change-planning, team-logic-dissemination-to-stakeholder, react-native-design-implementation | Dropped |
 
 The `enhanced-development-plugins` plugins are disabled in Claude Code.
+
+## Other cleanup
+- Removed the 5 personal sub-agents in `~/.claude/agents` (from Aug 2025).
+- Removed 23 Cloudflare skills from `~/.claude/skills` and
+  `~/.config/opencode/skills`, plus duplicate RevenueCat and frontend-design
+  installs, to bring Claude's skill listing back toward its budget.
+- RevenueCat is per-project: enable it inside a project that uses it with
+  `claude plugin enable revenuecat@claude-plugins-official --scope project`.
+  Amplitude and Figma stay global.
+- Backups: `~/.local/share/agent-config-backup-2026-12-14/`.

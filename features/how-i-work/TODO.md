@@ -16,9 +16,11 @@
       long-term-memory, code-analysis-and-change-planning,
       team-logic-dissemination, react-native-design-implementation
 - [x] Disabled the 5 enhanced-development-plugins plugins
-- [ ] ~/.claude/agents: 5 personal sub-agents from Aug 2025 (keep or remove?)
-- [ ] Claude skill listing over budget (~3.7K vs ~2K tokens): Cloudflare skills
-- [ ] OpenCode sees duplicate skill folders (skillshare doctor)
+- [x] Removed the 5 personal sub-agents in ~/.claude/agents (Aug 2025)
+- [x] Claude skill listing: removed 23 Cloudflare skills, duplicate RevenueCat
+      and frontend-design; RevenueCat now per-project; Amplitude and Figma stay global
+- [x] OpenCode duplicate skill folders: harmless, OpenCode de-duplicates by
+      name (48 unique via `opencode api GET /api/skill`)
 - [x] hc template: deepseek-flash (extras/hc-templates/, model pinned via
       OPENCODE_CONFIG_CONTENT + --standalone; the shared service ignores the env pin)
 - [ ] More hc templates as roles settle
