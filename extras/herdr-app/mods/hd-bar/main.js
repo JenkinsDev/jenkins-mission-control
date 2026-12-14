@@ -1,0 +1,45 @@
+// The title bar on top of the Inbox and Workspace layouts: the view switch
+// (with how many agents need you), and New on the right. Drags the window.
+
+import { View, div, svg } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import { agents, run, theme, shared, openOverlay, window, settings, layout } from "herdr";
+
+const VIEWS = [["inbox", "Inbox", "⌘1"], ["workspace", "Workspace", "⌘2"]];
+
+export default class Bar extends View {
+  init() {}
+
+  render() {
+    const t = theme();
+    const shown = shared("layout");
+    const waiting = agents().filter((a) => a.status === "blocked").length;
+    const w = window();
+    const lights = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen
+      ? ((layout()?.traffic_lights?.[0] ?? 14) + 64) / settings().zoom : 12;
+    const seg = h_flex().p(2).gap(2).rounded(6).bg(t.raised).border(1).border_color(t.border).children(
+      VIEWS.map(([name, label, key]) => {
+        const on = shown === name;
+        return h_flex().id(`view-${name}`).h(24).px(12).gap(8).items_center().rounded(4).cursor_pointer()
+          .text_size(12).text_color(on ? t.foreground : t.muted)
+          .when(on, (el) => el.bg(t.hover))
+          .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click(() => { if (!on) run("layout.switch", { name }); })
+          .child(label)
+          .when(name === "inbox" && waiting > 0, (el) => el.child(
+            div().px(6).rounded(9).text_size(11).font_semibold().bg(t.blocked).text_color(t.background).child(String(waiting))))
+          .child(div().text_size(11).text_color(t.dim).child(key));
+      }));
+    const newBtn = h_flex().id("new").h(28).px(12).gap(6).items_center().rounded(6).cursor_pointer()
+      .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click(() => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))
+      .child(svg("mods/workspace-chrome/plus.svg").size(14))
+      .child("New");
+    return h_flex().id("root").size_full().items_center().pl(lights).pr(12).bg(t.surface).border_b(1).border_color(t.border)
+      .child(div().flex_1())
+      .child(seg)
+      .child(h_flex().flex_1().justify_end().child(newBtn));
+  }
+}

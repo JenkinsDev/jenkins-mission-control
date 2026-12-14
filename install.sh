@@ -32,10 +32,16 @@ command -v skillshare >/dev/null || brew install skillshare
 link "$HOME/.config/skillshare/config.yaml" "$REPO/config/skillshare.yaml"
 git -C "$REPO" config core.hooksPath .githooks
 
-# Herdr recreates missing config files instantly, and skillshare leaves a
-# real file alone, so take these over here before syncing.
+# Herdr recreates missing config files instantly, and its layouts/ and mods/
+# folders also hold Herdr's own files, so link each of ours one by one.
 for f in "$REPO"/extras/herdr-app/*; do
+  case "$(basename "$f")" in layouts|mods) continue ;; esac
   link "$HOME/.config/herdr-app/$(basename "$f")" "$f"
+done
+for f in "$REPO"/extras/herdr-app/layouts/*.json "$REPO"/extras/herdr-app/mods/*/; do
+  [ -e "$f" ] || continue
+  f="${f%/}"
+  link "$HOME/.config/herdr-app/$(basename "$(dirname "$f")")/$(basename "$f")" "$f"
 done
 
 "$REPO/scripts/normalize-config.sh"

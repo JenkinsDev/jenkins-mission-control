@@ -9,4 +9,10 @@
 - [x] Decide how OpenCode Go usage is read: documented endpoint with a Go API key the user creates
 - [x] Study how T3 Code reads usage (notes/t3code-*.md, summary in notes/usage-sources.md)
 - [x] Decide on the Claude SDK experimental usage method: accepted, show "couldn't read" if it changes
-- [ ] Pick a design and plan the build
+- [x] Pick a design and plan the build (BUILD.md)
+- [x] Phase 1: install links, hd-bar, inbox + workspace layouts, keys
+- [ ] Phase 2: hd-inbox cards
+- [ ] Phase 3: hd-peek overlay
+- [ ] Phase 4: hd-tabs, auto-settle, ⌃⇧S
+- [ ] Phase 5: hd-new dialog
+- [ ] Phase 6: usage collector and meters

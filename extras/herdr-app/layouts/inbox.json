@@ -1,0 +1,11 @@
+{
+  "id": "root",
+  "type": "column",
+  "titlebar": "none",
+  "traffic_lights": [14, 13],
+  "background": "background",
+  "children": [
+    { "id": "bar", "type": "block", "size": { "px": 38 }, "window_drag": true, "content": { "mod": "hd-bar" } },
+    { "id": "inbox", "type": "block", "content": { "mod": "hd-inbox" } }
+  ]
+}

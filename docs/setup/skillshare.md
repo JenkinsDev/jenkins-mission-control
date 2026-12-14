@@ -14,7 +14,8 @@ agent's folders as symlinks. Global mode only; the config is
 - **A file named `skillshare/config.yaml` inside a repo** makes it treat the
   repo as a project config. Don't create a `skillshare/` folder here.
 - **It won't replace a real file** at a target ("local preserved"). That's
-  why `install.sh` takes over Herdr's files itself.
+  why `install.sh` takes over Herdr's files itself, and Herdr's folder
+  isn't a skillshare extra at all.
 - **It merges, not concatenates.** It can't combine several rule files into
   one `AGENTS.md`; `scripts/build-agents-md.sh` does that.
 - **The skill-budget warning for Claude** counts plugin skills it can't see
