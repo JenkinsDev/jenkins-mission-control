@@ -27,5 +27,6 @@ to `herdr-r10.html`).
 
 ## Open questions
 - Usage sources are settled in `notes/usage-sources.md` (no private endpoints,
-  no stored tokens). Still open: whether the Claude SDK's experimental usage
-  method is acceptable, and proving a collector on one machine.
+  no stored tokens). The Claude SDK's experimental usage method is accepted
+  (it degrades to "couldn't read" if it changes). Still open: proving a
+  collector on one machine.

@@ -5,5 +5,5 @@
 - [ ] Prove a usage collector on one machine: hc run --keep, writes a secret-free JSON snapshot, a mod reads it with readTextFile({on})
 - [x] Decide how OpenCode Go usage is read: documented endpoint with a Go API key the user creates
 - [x] Study how T3 Code reads usage (notes/t3code-*.md, summary in notes/usage-sources.md)
-- [ ] Decide on the Claude SDK experimental usage method
+- [x] Decide on the Claude SDK experimental usage method: accepted, show "couldn't read" if it changes
 - [ ] Pick a design and plan the build

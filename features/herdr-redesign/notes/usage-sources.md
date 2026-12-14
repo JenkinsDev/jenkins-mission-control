@@ -8,7 +8,7 @@ T3 Code's source.
 
 | Tool | What's left | Which account | Kind |
 |---|---|---|---|
-| Claude Code | Claude Agent SDK `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` (T3 Code, `ClaudeProvider.ts:641`, verified) | SDK init `account` (email, plan) | Vendor SDK, method marked experimental |
+| Claude Code | Claude Agent SDK `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` (T3 Code, `ClaudeProvider.ts:641`, verified) | SDK init `account` (email, plan) | Vendor SDK, method marked experimental (accepted by the user) |
 | Codex | `codex app-server` JSON-RPC `account/rateLimits/read` (T3 Code, `CodexProvider.ts:716`, verified) | `account/read` (email, plan, workspace) | Vendor protocol |
 | Antigravity | `agy usage --json`, `command.data.groups[].buckets[]` (verified here) | `agy login --status` (verified here) | Tool CLI |
 | OpenCode Go | `GET https://opencode.ai/inference/go/v1/usage` with a Go API key the user creates (documented at opencode.ai/docs/go, verified) | Key label set by the user | Documented public API |
