@@ -4,7 +4,7 @@
 - [x] Remove Pilot and claude-kit
 - [x] Rule: done
 - [x] Rule: delegation
-- [ ] OpenCode default model is openrouter/x-ai/grok-code-fast-1 (decide fix)
+- [x] OpenCode default model → opencode-go/deepseek-v4.1-flash (this machine only; set by hand on others)
 - [ ] Rules from remaining themes: ask-first, surgical/additive, docs split,
       safety (data, infra, git/deploys), parallel editors, writing (no
       LLM-isms), design system, motion
