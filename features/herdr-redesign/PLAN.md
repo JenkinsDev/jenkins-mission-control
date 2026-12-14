@@ -10,12 +10,15 @@ the chosen design as Herdr layouts and mods in `extras/herdr-app/`.
   buttons depend on state. Sub-agents are listed inside the card (three,
   then "+N more"). Every section folds; Idle starts folded. Cards are one
   column (up to 1040px) on a shared grid: status, name, location, model,
-  buttons, age; sub-agents reuse it.
+  age, buttons; sub-agents reuse it. Buttons are right-aligned in the
+  top-right corner. Sub-agent rows open in peek ("Keep as tab" there).
+  Done and idle cards show an ✕ on hover that confirms before closing the
+  tab, naming what closes with it.
 - Sizes: type 11/12/13/14px, spacing in 4px steps, controls 28px tall,
   corners 6px (controls), 8px (cards), 12px (window, dialogs, peek).
   Terminal failures are not shown.
 - Herdr conventions throughout: blocked, done (unseen), working, idle.
-  Dismiss marks done as seen.
+  No Dismiss: done becomes idle once seen (opening it or closing a peek).
 - Lead agents name their own tab (`tab.rename`).
 - A space is a place to work, not a project. New tab (`tab.new`) and new
   space (`space.new {folder}`) share one dialog with folder search; a new
