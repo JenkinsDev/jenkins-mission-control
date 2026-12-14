@@ -11,22 +11,32 @@ if [ "$REPO" != "$EXPECTED" ]; then
   exit 1
 fi
 
-# link <target> <source>: back up whatever is at target, then symlink it.
+# link <target> <source>: point target at source. A real file already there
+# is backed up (copied) first. The swap is an atomic rename, so apps that
+# watch their config folder (Herdr) never see the file missing and never
+# recreate a default in its place.
 link() {
   local target="$1" source="$2"
   mkdir -p "$(dirname "$target")"
   if [ -L "$target" ] && [ "$(readlink "$target")" = "$source" ]; then return; fi
-  if [ -e "$target" ] || [ -L "$target" ]; then
-    mv "$target" "$target.bak-$STAMP"
+  if [ -e "$target" ] && [ ! -L "$target" ]; then
+    cp -p "$target" "$target.bak-$STAMP"
     echo "backed up $target -> $target.bak-$STAMP"
   fi
-  ln -s "$source" "$target"
+  ln -sfn "$source" "$target.link-tmp"
+  mv -f "$target.link-tmp" "$target"
   echo "linked $target"
 }
 
 command -v skillshare >/dev/null || brew install skillshare
 link "$HOME/.config/skillshare/config.yaml" "$REPO/config/skillshare.yaml"
 git -C "$REPO" config core.hooksPath .githooks
+
+# Herdr recreates missing config files instantly, and skillshare leaves a
+# real file alone, so take these over here before syncing.
+for f in "$REPO"/extras/herdr-app/*; do
+  link "$HOME/.config/herdr-app/$(basename "$f")" "$f"
+done
 
 "$REPO/scripts/normalize-config.sh"
 "$REPO/scripts/build-agents-md.sh"
