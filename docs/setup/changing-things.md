@@ -17,9 +17,10 @@ soon as it's saved; `install.sh` is needed for new files and for rules
 - **Herdr setting or key:** change it in the app or edit
   `extras/herdr-app/`; both are the same file.
 - **New skillshare extra:** `skillshare extras init <name> -g --no-tui
-  --source ~/Code/jenkins-mission-control/extras/<name> --target <dir>`.
+  --source ~/.local/share/jenkins-mission-control/extras/<name> --target <dir>`.
   It writes into `config/skillshare.yaml`; the pre-commit hook makes the
-  paths portable.
+  paths portable (the clone's real path becomes the `~/.local/share` link,
+  then `$HOME` becomes `~`).
 
 All writing in the repo follows the writing rule: plain sentences, no
 LLM-isms, no em-dashes.

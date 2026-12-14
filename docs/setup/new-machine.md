@@ -1,7 +1,15 @@
 # New machine
 
-1. Clone to exactly `~/Code/jenkins-mission-control`. The skillshare config
-   points there, and `install.sh` refuses to run anywhere else.
+1. Clone the repo anywhere. `install.sh` links
+   `~/.local/share/jenkins-mission-control` to the clone, and the tracked
+   files (the skillshare config, `hd-usage`) use that path. If you move the
+   clone, run `./install.sh` again to repoint the link. A real folder at
+   that path stops the install; clone straight into it if you like.
+   - Config goes where each app reads it: skillshare's under
+     `$XDG_CONFIG_HOME` (or `$SKILLSHARE_CONFIG`), Herdr's under
+     `$HERDR_APP_HOME`, both defaulting to `~/.config`. herdr-core,
+     Claude Code, Codex and Antigravity don't read these variables, so their
+     paths stay fixed.
 2. Install the agents you use (Claude Code, Codex, OpenCode, Antigravity)
    and Herdr. Start Herdr once so `~/.config/herdr-app` exists.
 3. Run `./install.sh`. It installs skillshare with Homebrew if needed.

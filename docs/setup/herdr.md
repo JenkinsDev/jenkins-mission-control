@@ -2,7 +2,7 @@
 
 ## App files
 `settings.json`, `keys.json` and `AGENTS.local.md` in `~/.config/herdr-app`
-are links into `extras/herdr-app/`. Herdr writes through the links (tested
+(or `$HERDR_APP_HOME`) are links into `extras/herdr-app/`. Herdr writes through the links (tested
 with zoom in and reset). Herdr's own files in that folder are rewritten on
 every start: don't track them.
 
@@ -49,7 +49,8 @@ every start: don't track them.
 - `hd-tabs` and `hd-menu` are ours now; Herdr's updates to `sheet-tabs` and
   `menu` don't reach them.
 - `hd-usage` runs `extras/herdr-usage/collect.mjs` every 5 minutes on each
-  machine that has it at `~/Code/jenkins-mission-control/...`, else reads
+  machine that has it at `~/.local/share/jenkins-mission-control/...` (the
+  link `install.sh` makes to the clone), else reads
   that machine's `~/.local/state/herdr/usage.json`. See
   `extras/herdr-usage/README.md` for the sources and the OpenCode Go key.
 

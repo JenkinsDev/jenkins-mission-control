@@ -5,7 +5,7 @@
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 for f in "$REPO"/extras/herdr-app/layouts/*.json; do
-  dest="$HOME/.config/herdr-app/layouts/$(basename "$f")"
+  dest="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/layouts/$(basename "$f")"
   ln -sfn "$f" "$dest.reload-tmp" && mv -f "$dest.reload-tmp" "$dest"
 done
 shown="$(herdr-app status | python3 -c 'import json,sys; print(json.load(sys.stdin)["layout"])')"

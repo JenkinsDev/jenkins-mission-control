@@ -1,6 +1,7 @@
 # Local notes
 
-- This setup lives in ~/Code/jenkins-mission-control. Herdr files the user
+- This setup lives in the jenkins-mission-control repo, reachable at
+  ~/.local/share/jenkins-mission-control wherever it's cloned. Herdr files the user
   owns are tracked there and symlinked here: this file, settings.json,
   keys.json, and any custom layouts or mods once they exist. Commit changes
   in that repo.

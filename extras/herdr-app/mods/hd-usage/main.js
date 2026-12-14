@@ -9,7 +9,8 @@ import { exec, hc, home, readTextFile, theme, props, spaces, checking } from "he
 
 const REFRESH_MS = 5 * 60 * 1000;
 const AGE_MS = 30 * 1000;
-const COLLECTOR = "Code/jenkins-mission-control/extras/herdr-usage/collect.mjs";
+// install.sh links the clone here on every machine, wherever it lives.
+const COLLECTOR = ".local/share/jenkins-mission-control/extras/herdr-usage/collect.mjs";
 const USAGE_FILE = ".local/state/herdr/usage.json";
 const README = "extras/herdr-usage/README.md";
 

@@ -1,8 +1,8 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/runkids/skillshare/main/schemas/config.schema.json
 
 sources:
-  skills: ~/Code/jenkins-mission-control/skills
-  agents: ~/Code/jenkins-mission-control/agents
+  skills: ~/.local/share/jenkins-mission-control/skills
+  agents: ~/.local/share/jenkins-mission-control/agents
 
 mode: merge
 
@@ -22,18 +22,18 @@ targets:
 
 extras:
   - name: rules
-    source: ~/Code/jenkins-mission-control/extras/rules
+    source: ~/.local/share/jenkins-mission-control/extras/rules
     targets:
       - path: ~/.claude/rules
   - name: agents-md
-    source: ~/Code/jenkins-mission-control/build
+    source: ~/.local/share/jenkins-mission-control/build
     file: AGENTS.md
     targets:
       - path: ~/.codex
       - path: ~/.config/opencode
       - path: ~/.gemini
   - name: hc-templates
-    source: ~/Code/jenkins-mission-control/extras/hc-templates
+    source: ~/.local/share/jenkins-mission-control/extras/hc-templates
     targets:
       - path: ~/.config/herdr-core/templates
 
