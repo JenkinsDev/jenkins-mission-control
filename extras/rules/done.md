@@ -8,10 +8,12 @@ Work is done when all of this is true, not before:
    are in use; then I ask first.
 2. I ran the thing in the way a machine can: CLI run, endpoint called, job
    executed. A passing test with mocks is not proof it works.
-3. Someone other than the author reviewed the diff.
-4. The docs say what is now true. Stale docs that this change made wrong are
+3. The docs say what is now true. Stale docs that this change made wrong are
    fixed in the same change.
-5. David tests the UI, browser and device himself. I don't drive a browser or
+4. David tests the UI, browser and device himself. I don't drive a browser or
    his phone to do it. I tell him what changed and exactly what to look at.
+
+Don't start an independent or adversarial review on my own. David asks for
+one when he wants it.
 
 Report what I verified and how. If something wasn't verified, say so.
