@@ -539,8 +539,10 @@ export default class NewDialog extends View {
     return v_flex().flex_none().gap(0)
       .child(Input.new(this.where).h(32).px(10).items_center().rounded(6).border(1)
         .border_color(this.whereFocused ? t.accent : t.input).bg(t.background).text_size(13).text_color(t.foreground))
-      .child(v_flex().id("where-list").mt(8).h(listHeight).rounded(8).border(1).border_color(t.border).p(4)
-        .overflow_y_scrollbar().track_scroll(this.whereScroll).children(items));
+      // The frame keeps its padding; only the rows inside scroll.
+      .child(v_flex().mt(8).h(listHeight + 10).py(4).rounded(8).overflow_hidden().border(1).border_color(t.border)
+        .child(v_flex().id("where-list").flex_1().min_h(0).px(4)
+          .overflow_y_scrollbar().track_scroll(this.whereScroll).children(items)));
   }
 
   renderAgentChip(t, choice, selected, cx) {
