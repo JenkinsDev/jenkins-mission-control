@@ -295,7 +295,7 @@
               "id": "usage",
               "type": "block",
               "size": {
-                "px": 236
+                "px": 340
               },
               "content": {
                 "mod": "hd-usage",

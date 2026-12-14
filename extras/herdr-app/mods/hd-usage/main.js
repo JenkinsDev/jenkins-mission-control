@@ -85,6 +85,16 @@ function resetParts(ts) {
   if (delta < 7 * 24 * 3600 * 1000) return DAY[d.getDay()];
   return `${MONTH[d.getMonth()]} ${d.getDate()}`;
 }
+// A limit's name split for a bar's two short lines: "Gemini Models weekly" -> Week / Gemini.
+function barLabel(name) {
+  const text = String(name ?? "");
+  const m = text.match(/\b(5[- ]?hours?|5h|weekly|week|monthly|month|daily|day)\b/i);
+  const WINDOW = { "5": "5 hours", w: "Week", m: "Month", d: "Day" };
+  if (!m) return { window: text, family: "" };
+  const window = WINDOW[m[1][0].toLowerCase()] ?? m[1];
+  const family = text.replace(m[0], "").replace(/\bmodels?\b/i, "").replace(/\s+/g, " ").trim().replace(/ and /, " + ");
+  return { window, family };
+}
 function resetText(ts) {
   const part = resetParts(ts);
   return part ? `resets ${part}` : "";
@@ -387,46 +397,50 @@ export default class Usage extends View {
       .child(h_flex().id("usage-cards").flex_none().gap(8).pt(12).pb(8).items_start().overflow_x_scrollbar().children(cards)));
   }
 
+  // One plan in the sidebar: name, account and age, then one vertical bar per limit,
+  // left to right, filled from the bottom by what's left.
   barsMeter(t, meter, active, index) {
     const on = meter.machines.includes(active);
     const age = ageText(meter.at);
     const stale = meter.state === "error";
     const hasBars = meter.limits.length > 0 && (meter.state === "ok" || meter.state === "error");
     const msg = this.stateMessage(t, meter, true);
-    const planAge = [meter.plan, age ? `read ${age}` : ""].filter(Boolean).join(" · ");
+    const who = [meter.account ? accountShort(meter) : machineLabel(meter.machines?.[0] ?? null), meter.plan].filter(Boolean).join(" · ");
 
-    const bars = hasBars ? h_flex().gap(5).items_end().when(stale, (el) => el.opacity(0.5))
+    const bars = hasBars ? h_flex().flex_wrap().gap(8).items_end().when(stale, (el) => el.opacity(0.5))
       .children(meter.limits.map((limit) => {
         const pct = Math.round(limit.left);
-        const rs = resetParts(limit.resets_at);
-        return v_flex().gap(3).items_center()
-          .child(div().text_size(11).text_color(t.muted).child(String(pct)))
-          .child(v_flex().w(9).h(64).rounded(3).bg(t.border).overflow_hidden().justify_end()
-            .child(div().w_full().h(`${pct}%`).rounded(3).bg(toneColor(t, limit.left))))
-          .child(div().text_size(11).text_color(t.muted).child(shortLimit(limit.name)))
-          .when(Boolean(rs), (el) => el.child(div().text_size(11).text_color(t.dim).child(rs)))
-          .tooltip(`${limit.name}: ${pct}% left${rs ? `, resets ${rs}` : ""}`);
+        const reset = resetParts(limit.resets_at);
+        const { window, family } = barLabel(limit.name);
+        return v_flex().w(52).flex_none().gap(4).items_center()
+          .child(div().text_size(12).font_semibold().text_color(toneColor(t, limit.left) === t.accent ? t.foreground : toneColor(t, limit.left)).child(`${pct}%`))
+          .child(v_flex().w(14).h(72).rounded(4).bg(t.border).overflow_hidden().justify_end()
+            .child(div().w_full().h(`${pct}%`).rounded(4).bg(toneColor(t, limit.left))))
+          .child(div().w_full().text_center().truncate().text_size(11).text_color(t.muted).child(window))
+          .when(Boolean(family), (el) => el.child(div().w_full().text_center().truncate().text_size(11).text_color(t.dim).child(family)))
+          .when(Boolean(reset), (el) => el.child(div().w_full().text_center().truncate().text_size(11).text_color(t.dim).child(/\d/.test(reset) && !/^[A-Z]/.test(reset) ? `in ${reset}` : reset)))
+          .tooltip(`${limit.name}: ${pct}% left${reset ? `, resets ${reset}` : ""}`);
       })) : null;
 
-    const tip = `${toolLabel(meter.tool)}, ${accountLabel(meter)}${meter.plan ? `, ${meter.plan}` : ""}${age ? `, read ${age}` : ""}`;
-    return v_flex().id(`usage-bars-meter-${index}`).flex_none().gap(4).items_center()
-      .when(!on, (el) => el.opacity(0.35))
+    return v_flex().id(`usage-bars-meter-${index}`).w_full().gap(8).pt(12).when(index > 0, (el) => el.border_t(1).border_color(t.border))
+      .when(!on, (el) => el.opacity(0.4))
+      .child(v_flex().gap(2)
+        .child(h_flex().justify_between().items_center().gap(8)
+          .child(div().text_size(13).font_semibold().text_color(t.foreground).child(toolLabel(meter.tool)))
+          .when(Boolean(age), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(age === "now" ? "updated now" : `updated ${age}`))))
+        .when(Boolean(who), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(who).tooltip(accountLabel(meter)))))
       .when(hasBars, (el) => el.child(bars))
-      .when(Boolean(msg), (el) => el.child(msg))
-      .child(div().text_size(11).text_color(t.muted).child(toolShort(meter.tool)))
-      .child(div().max_w(120).truncate().text_size(11).text_color(t.dim).child(accountShort(meter)).tooltip(accountLabel(meter)))
-      .when(Boolean(planAge), (el) => el.child(div().text_size(11).text_color(t.dim).child(planAge)))
-      .tooltip(tip);
+      .when(Boolean(msg), (el) => el.child(msg));
   }
 
   renderBars(t, meters) {
     const active = spaces().find((s) => s.active)?.machine ?? null;
     const order = [...meters].sort((a, b) => Number(b.machines.includes(active)) - Number(a.machines.includes(active)));
-    return v_flex().id("usage-bars").size_full().border_t(1).border_color(t.border).pt(8).pb(10)
-      .child(h_flex().flex_none().px(14).gap(4).items_center().pb(6).text_size(11).text_color(t.muted)
-        .child(div().font_semibold().child("Left"))
-        .child(div().text_color(t.dim).child(`on ${active === null ? "this computer" : active}`)))
-      .child(h_flex().id("usage-vrow").flex_none().gap(14).px(14).pb(6).items_start().overflow_x_scrollbar()
+    return v_flex().id("usage-bars").size_full().border_t(1).border_color(t.border)
+      .child(h_flex().flex_none().px(12).pt(12).gap(4).items_center().text_size(12)
+        .child(div().font_semibold().text_color(t.muted).child("Left on your plans"))
+        .child(div().text_color(t.dim).child(active === null ? "" : `· ${active}`)))
+      .child(v_flex().id("usage-vscroll").flex_1().min_h(0).px(12).pb(12).gap(12).overflow_y_scrollbar()
         .children(order.map((meter, i) => this.barsMeter(t, meter, active, i))));
   }
 
