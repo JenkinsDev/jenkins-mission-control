@@ -110,7 +110,7 @@ export default class Inbox extends View {
 
   mark(t, status, size = 16) {
     const slot = h_flex().w(size).h(20).flex_none().items_center().justify_center();
-    if (status === "working") return slot.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900));
+    if (status === "working") return slot.child(div().size(9).flex_none().rounded_full().border(2).border_color(t.working));
     if (status === "blocked") return slot.child(div().size(8).rounded_full().bg(t.blocked));
     if (status === "done") return slot.child(div().size(8).rounded_full().bg(t.done));
     return slot.child(div().size(7).rounded_full().border(1.5).border_color(t.idle ?? t.dim));
