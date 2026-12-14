@@ -15,4 +15,4 @@
 - [x] Phase 3: hd-peek overlay
 - [x] Phase 4: hd-tabs, auto-settle, ⌃⇧S
 - [ ] Phase 5: hd-new dialog
-- [ ] Phase 6: usage collector and meters
+- [x] Phase 6: usage collector and meters

@@ -15,9 +15,9 @@ every start: don't track them.
   (`extras/herdr-app/mods/<name>/`) are linked one by one into Herdr's
   `layouts/` and `mods/`, which also hold Herdr's own. Skillshare doesn't
   sync this folder. New ones need `./install.sh`.
-- Herdr doesn't see edits behind a link while a mod is showing. After saving
-  a mod or layout, switch away and back:
-  `herdr-app do layout.switch '{"name":"workspace"}'` then `inbox`.
+- Herdr doesn't see edits behind a link. After saving a mod or layout, run
+  `scripts/herdr-reload.sh`: it relinks our layouts (a layout reloads on a
+  file event) and switches the shown layout away and back (mods restart).
 - Check every mod with `herdr-app check <folder>`.
 
 ## Layouts and keys
