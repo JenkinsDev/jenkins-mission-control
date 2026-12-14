@@ -6,7 +6,9 @@ the chosen design as Herdr layouts and mods in `extras/herdr-app/`.
 ## Decisions so far
 - Two views, each a Herdr layout: Inbox (broad) and Workspace (Herdr's
   spaces, tabs and panes as they are). One switch, ⌘1 and ⌘2.
-- Inbox rows are lead agents. Sub-agents nest under their parent.
+- Inbox items are lead agents, drawn as one card whose edge, body and
+  buttons depend on state. Sub-agents are listed inside the card (three,
+  then "+N more"). Every section folds; Idle starts folded.
   Terminal failures are not shown.
 - Herdr conventions throughout: blocked, done (unseen), working, idle.
   Dismiss marks done as seen.
