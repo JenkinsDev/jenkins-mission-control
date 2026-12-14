@@ -26,4 +26,6 @@ Mocks live outside the repo in the session scratchpad (`herdr-r1.html`
 to `herdr-r10.html`).
 
 ## Open questions
-- How to read usage per account and per machine: research in `notes/`.
+- Usage sources are settled in `notes/usage-sources.md` (no private endpoints,
+  no stored tokens). Still open: whether the Claude SDK's experimental usage
+  method is acceptable, and proving a collector on one machine.
