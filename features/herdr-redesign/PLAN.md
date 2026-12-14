@@ -1,0 +1,29 @@
+# Herdr redesign
+
+Explore a new Herdr window with the user through design rounds, then build
+the chosen design as Herdr layouts and mods in `extras/herdr-app/`.
+
+## Decisions so far
+- Two views, each a Herdr layout: Inbox (broad) and Workspace (Herdr's
+  spaces, tabs and panes as they are). One switch, ⌘1 and ⌘2.
+- Inbox rows are lead agents. Sub-agents nest under their parent.
+  Terminal failures are not shown.
+- Herdr conventions throughout: blocked, done (unseen), working, idle.
+  Dismiss marks done as seen.
+- Lead agents name their own tab (`tab.rename`).
+- A space is a place to work, not a project. New tab (`tab.new`) and new
+  space (`space.new {folder}`) share one dialog with folder search; a new
+  space is only created on start, with an optional name and a colour the
+  mod stores.
+- Reply to a blocked agent from the inbox through `terminal.peek`, so the
+  agent's own harness draws the question.
+- Usage shows what's left, per account rather than per harness, across
+  machines.
+- Settle tabs automatically when idle and seen; no hover control.
+
+## Rounds
+Mocks live outside the repo in the session scratchpad (`herdr-r1.html`
+to `herdr-r10.html`).
+
+## Open questions
+- How to read usage per account and per machine: research in `notes/`.
