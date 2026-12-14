@@ -28,4 +28,4 @@
 - [x] Terminal Herdr integrations uninstalled (claude, codex, opencode, antigravity-cli, grok);
       dead claude-kit hook removed from ~/.codex/hooks.json
 - [x] docs/: INDEX + setup/ (overview, new machine, changing things, skillshare, herdr)
-- [ ] Empty ~/.claude/CLAUDE.md (last step)
+- [x] Emptied ~/.claude/CLAUDE.md (covered by rules; backup CLAUDE.md.bak-20261214)
