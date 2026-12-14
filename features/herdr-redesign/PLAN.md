@@ -9,8 +9,8 @@ the chosen design as Herdr layouts and mods in `extras/herdr-app/`.
 - Inbox items are lead agents, drawn as one card whose edge, body and
   buttons depend on state. Sub-agents are listed inside the card (three,
   then "+N more"). Every section folds; Idle starts folded. Cards are one
-  column (up to 1040px) on a shared grid: status, name, location, model,
-  age, buttons; sub-agents reuse it. Buttons are right-aligned in the
+  column (up to 1040px). Name on its own line; space › tab, tool and age
+  under it; controls right-aligned along the top with a slot kept for ✕. Buttons are right-aligned in the
   top-right corner. Sub-agent rows open in peek ("Keep as tab" there).
   Done and idle cards show an ✕ on hover that confirms before closing the
   tab, naming what closes with it.
@@ -30,6 +30,23 @@ the chosen design as Herdr layouts and mods in `extras/herdr-app/`.
   machines.
 - Settle tabs automatically when idle and seen. No hover control and no
   on/off switch for now; right-click Settle and ⌃⇧S settle by hand.
+
+## Feasibility (notes/feasibility-*.md, key points re-checked by the lead)
+- Cards show only data Herdr gives a mod: status and `since`, space and
+  tab, `parent` for nesting, tool and template (no model field). What an
+  agent is doing comes from Claude Code's `report.msg` (verified live);
+  Codex and OpenCode send none, so their cards show the session title.
+- No structured question for blocked agents: the card says it's waiting and
+  Reply shows the real question in the peek.
+- Sub-agents are read with `terminals()` and `hc read`; done shows as idle.
+- Next waiting needs our own peek overlay (the shipped peek bar can't be
+  extended). Close uses `tab.close {id, confirmed: true}` after our confirm.
+- gpui-kit has no sticky headers and no multi-line clamp; headings scroll
+  with the list.
+- A local lead can find its tab via `hc get $HC_TERMINAL_ID --json` labels
+  (verified) and rename it with `herdr-app do tab.rename`.
+- Untested: `terminal.peek` while a layout with no tab block is shown;
+  anchored `Popup` for the ✕ confirm (fallback: a centred dialog).
 
 ## Rounds
 Mocks live outside the repo in the session scratchpad (`herdr-r1.html`
