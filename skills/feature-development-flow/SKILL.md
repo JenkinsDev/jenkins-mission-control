@@ -1,6 +1,6 @@
 ---
 name: feature-development-flow
-description: Keep a feature's plan, checklist and notes as markdown in ./features/<slug>/ so the work survives the conversation and can be resumed and audited. Use when starting non-trivial work, when a plan from plan-and-grill is agreed, or when the user mentions a feature folder, TODO files or writing the plan down.
+description: Keep a feature's plan, checklist and notes as markdown in ./features/<slug>/ so the work survives the conversation and can be resumed and audited, then close it out into docs when it's done or stale. Use when starting non-trivial work, when a plan from plan-and-grill is agreed, when a feature is finished or abandoned, or when the user mentions a feature folder, TODO files or writing the plan down.
 ---
 
 # Feature development flow
@@ -59,3 +59,20 @@ decisions, open questions and what's left. Link between them; never copy.
 5. Capture anything non-obvious in `notes/` when it happens.
 6. At milestones, distill: prune stale items, fold lasting conclusions
    into PLAN.md and `docs/`.
+
+## Close out
+`features/` holds only live work. When a feature is COMPLETE, or stale with
+no work planned, propose closing it out, then do it with the user:
+
+1. Propose what moves into `docs/**/*.md`: lasting facts about how it works,
+   decisions worth keeping with their reasons, and gotchas. Keep it concise.
+   Not the story of how it was built. The user approves before I write it.
+2. Write those docs and register new pages in the docs index.
+3. Anything still wanted but not built becomes a new, smaller feature.
+   Otherwise it's dropped.
+4. Note the current commit (`git rev-parse --short HEAD`), delete
+   `features/<slug>/`, and add one line to `features/ARCHIVE.md`:
+   ```
+   - <slug> (YYYY-MM-DD): <one-sentence outcome, or why it stopped>.
+     Docs: docs/<page>.md. Restore: git show <hash>:features/<slug>/PLAN.md
+   ```
