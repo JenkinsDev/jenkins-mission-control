@@ -1,10 +1,7 @@
 # Jenkins Mission Control
 
-My agent setup, kept in git so every machine works the same way. It holds the
-rules and skills my coding agents follow, the templates I use to start
-helper agents, and my Herdr app: its layouts, mods, theme and keys.
-
-Start with the [docs index](docs/INDEX.md).
+My setup for Claude Code, Codex, OpenCode, Antigravity and Herdr. The
+[docs index](docs/INDEX.md) explains how it all fits together.
 
 ## What's in it
 
@@ -48,7 +45,5 @@ Each app's config goes where that app reads it: skillshare's under
 
 ## Scope
 
-This repo holds my personal setup: Herdr and herdr-core config, agent
-templates, rules and skills for my coding agents, and the docs that explain them.
-Team-shared assets go through the sx vault instead. Machine-specific state and
-files that Herdr or another tool writes for itself stay out.
+Team-shared assets go through the sx vault. Machine-specific state and files
+that Herdr or another tool writes for itself don't belong here.
