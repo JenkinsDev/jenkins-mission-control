@@ -20,6 +20,19 @@ targets:
     skills:
       path: ~/.config/opencode/skills
 
+extras:
+  - name: rules
+    source: ~/Code/jenkins-mission-control/extras/rules
+    targets:
+      - path: ~/.claude/rules
+  - name: agents-md
+    source: ~/Code/jenkins-mission-control/build
+    file: AGENTS.md
+    targets:
+      - path: ~/.codex
+      - path: ~/.config/opencode
+      - path: ~/.gemini
+
 ignore:
   - .DS_Store
   - .git/

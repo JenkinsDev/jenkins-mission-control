@@ -4,8 +4,11 @@ How I work: my agent workflow, Herdr setup, and Claude Code configuration,
 tracked in git so every machine runs the same way.
 
 - **Docs:** start at [docs/INDEX.md](docs/INDEX.md).
-- **Install:** `install.sh` (not written yet) will symlink this repo's files
-  into place (`~/.claude`, `~/.config/herdr-app`, `~/.config/herdr-core`).
+- **Install:** clone to `~/Code/jenkins-mission-control`, then run
+  `./install.sh`. Re-run it after every pull or edit. It links skillshare's
+  config here, builds `build/AGENTS.md` from `extras/rules/`, and runs
+  `skillshare sync --all`, which delivers rules and skills to Claude Code,
+  Codex, OpenCode and Antigravity.
 
 ## Scope
 
