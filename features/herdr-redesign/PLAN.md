@@ -8,7 +8,11 @@ the chosen design as Herdr layouts and mods in `extras/herdr-app/`.
   spaces, tabs and panes as they are). One switch, ⌘1 and ⌘2.
 - Inbox items are lead agents, drawn as one card whose edge, body and
   buttons depend on state. Sub-agents are listed inside the card (three,
-  then "+N more"). Every section folds; Idle starts folded.
+  then "+N more"). Every section folds; Idle starts folded. Cards are one
+  column (up to 1040px) on a shared grid: status, name, location, model,
+  buttons, age; sub-agents reuse it.
+- Sizes: type 11/12/13/14px, spacing in 4px steps, controls 28px tall,
+  corners 6px (controls), 8px (cards), 12px (window, dialogs, peek).
   Terminal failures are not shown.
 - Herdr conventions throughout: blocked, done (unseen), working, idle.
   Dismiss marks done as seen.
