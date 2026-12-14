@@ -36,6 +36,10 @@ extras:
     source: ~/Code/jenkins-mission-control/extras/hc-templates
     targets:
       - path: ~/.config/herdr-core/templates
+  - name: herdr-app
+    source: ~/Code/jenkins-mission-control/extras/herdr-app
+    targets:
+      - path: ~/.config/herdr-app
 
 ignore:
   - .DS_Store
