@@ -15,7 +15,9 @@
 - [ ] Disable old team plugins once refined skills are in
 - [ ] Claude skill listing over budget (~3.7K vs ~2K tokens): Cloudflare skills
 - [ ] OpenCode sees duplicate skill folders (skillshare doctor)
-- [ ] hc templates for delegate roles
+- [x] hc template: deepseek-flash (extras/hc-templates/, model pinned via
+      OPENCODE_CONFIG_CONTENT + --standalone; the shared service ignores the env pin)
+- [ ] More hc templates as roles settle
 - [ ] herdr-app AGENTS.local.md
 - [ ] Herdr TUI hook in ~/.claude/settings.json is a no-op in the app: keep or drop
 - [ ] docs/: explain this setup (INDEX, how install works, skillshare quirks)

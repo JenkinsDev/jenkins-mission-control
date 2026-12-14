@@ -32,6 +32,10 @@ extras:
       - path: ~/.codex
       - path: ~/.config/opencode
       - path: ~/.gemini
+  - name: hc-templates
+    source: ~/Code/jenkins-mission-control/extras/hc-templates
+    targets:
+      - path: ~/.config/herdr-core/templates
 
 ignore:
   - .DS_Store

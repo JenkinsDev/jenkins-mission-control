@@ -14,9 +14,12 @@ Never use OpenRouter (`openrouter/*`). Delegates never start sub-agents.
 ## Launching
 We work in Herdr. Start delegates with `hc` so David can see and take over
 every one of them; `hc --skill` has the full manual.
-- Check `hc templates` first and use a template that fits.
-- Otherwise: `hc run --bg --name <name> --cwd <repo> <agent> "<brief>"`
-  (OpenCode takes the brief as `opencode --prompt "<brief>"`).
+- Check `hc templates` first and use a template that fits:
+  `hc run --bg --name <name> --cwd <repo> <template> "<brief>"`.
+  `deepseek-flash` is the cheap implementer (model pinned).
+- Without a template: `hc run --bg --name <name> --cwd <repo> <agent> "<brief>"`.
+  Don't launch bare `opencode` for delegates: interactive OpenCode can't pin
+  a model, so use the template.
 - End every brief with: report with `hc send $HC_TERMINAL_ID` when done or
   stuck.
 - Wait with `hc wait --children all`, never by sleeping or polling.
