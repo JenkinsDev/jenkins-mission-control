@@ -242,7 +242,7 @@
               "id": "sidebar-top",
               "type": "block",
               "content": {
-                "mod": "sheet-side",
+                "mod": "hd-side",
                 "props": {
                   "part": "top"
                 }
@@ -257,30 +257,16 @@
               "type": "column",
               "children": [
                 {
-                  "id": "spaces",
+                  "id": "side-list",
                   "type": "block",
                   "content": {
-                    "mod": "sheet-side",
+                    "mod": "hd-side",
                     "props": {
                       "part": "spaces"
                     }
                   },
                   "size": {
-                    "weight": 1
-                  },
-                  "min": 90
-                },
-                {
-                  "id": "agents",
-                  "type": "block",
-                  "content": {
-                    "mod": "sheet-side",
-                    "props": {
-                      "part": "agents"
-                    }
-                  },
-                  "size": {
-                    "weight": 1
+                    "weight": 2
                   },
                   "min": 90
                 },
@@ -310,7 +296,7 @@
               "id": "sidebar-footer",
               "type": "block",
               "content": {
-                "mod": "sheet-side",
+                "mod": "hd-side",
                 "props": {
                   "part": "foot"
                 }

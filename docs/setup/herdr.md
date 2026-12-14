@@ -24,7 +24,8 @@ every start: don't track them.
 ## Layouts and keys
 - `inbox` and `workspace` are the redesign's two views
   (`features/herdr-redesign/`). `workspace` is a clone of Herdr's `main`
-  with the `hd-bar` title bar on top. `main` is untouched.
+  with the `hd-bar` title bar on top. Its sidebar is one list: a card per
+  space with that space's agents inside (`hd-side`), then usage. `main` is untouched.
 - ⌘1 shows Inbox, ⌘2 Workspace. ⌘⌥1–9 select tabs, ⌃1–9 spaces.
 - `ctrl-alt-shift-escape` always goes back to `main`.
 - Both views use our `hd-indigo` theme (`themes/hd-indigo.json`): indigo
@@ -42,12 +43,13 @@ every start: don't track them.
 | `hd-new` | New dialog: pick a space or search folders, agent or hc template, first message, space name and colour |
 | `hd-tabs` | Clone of Herdr's `sheet-tabs`: hides settled tabs behind "N settled", auto-settles idle tabs, `hd-tabs.settle` (⌃⇧S) |
 | `hd-menu` | Clone of Herdr's `menu` with Settle in the tab menu |
+| `hd-side` | Clone of Herdr's `sheet-side`: spaces as cards with their agents nested inside, each agent under its own name, helpers under their lead; a still ring for working |
 | `hd-usage` | What's left on each plan, as cards (Inbox) or horizontal bar rows (Workspace sidebar); meters are aqua, yellow at 30% left, red at 10% |
 
 - Mods can't import each other's files: `hd-inbox/open.js` is a copy of
   `hd-peek/open.js`. Keep them the same.
-- `hd-tabs` and `hd-menu` are ours now; Herdr's updates to `sheet-tabs` and
-  `menu` don't reach them.
+- `hd-tabs`, `hd-menu` and `hd-side` are ours now; Herdr's updates to
+  `sheet-tabs`, `menu` and `sheet-side` don't reach them.
 - `hd-usage` runs `extras/herdr-usage/collect.mjs` every 5 minutes on each
   machine that has it at `~/.local/share/jenkins-mission-control/...` (the
   link `install.sh` makes to the clone), else reads
