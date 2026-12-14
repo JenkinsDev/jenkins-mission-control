@@ -8,7 +8,11 @@
 - [x] OpenCode: `"disabled_providers": ["openrouter"]` in opencode.json, then
       `opencode service restart` (0 OpenRouter models listed after; deprecated key but works in v2.5.1)
 - [x] Rules: ask-first, building, design, safety, writing
-- [ ] Rule: planning and docs (features/ vs docs/, ties the workflow skills)
+- [x] Rule: planning (+ docs split)
+- [x] Split: procedures moved to skills (design-exploration, product-copy,
+      delegating); always-on rules ≈2.1K tokens
+- [ ] planning.md names plan-and-grill and feature-development-flow, which only
+      Claude has (old plugin) until the refined versions land in skills/
 - [ ] Skills audit: refine plan-and-grill, feature-development-flow,
       scrutinize-implementation (+ add build step); review the rest
 - [ ] Disable old team plugins once refined skills are in

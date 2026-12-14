@@ -19,19 +19,7 @@ person would say them. LLM-isms make work read as generated and cheapen it.
 - Decorative glyphs (◆ ◇) and text glyphs used as icons; use real icons.
 
 ## Product copy
-- Every line does a job: it tells the reader something new and true. If a
-  line has nothing true to add, drop it.
-- Use the shortest label that is unambiguous ("4 ads", "Upload image",
-  "No matches."). Put detail behind an info tip, not in the layout.
-- Never echo the reader's own choice back ("Saved.", "You picked…",
-  "We hear you."), never write empty affirmations, and never make a button
-  answer for the reader.
-- No invented extras: features, ranks, fake model numbers or stats nobody
-  asked for. Propose them instead.
-- Follow the project's voice when it has one (warmer, more playful). Warmth
-  is still true and specific, never filler.
-- Check hidden text too: aria labels, screen-reader and live-region text.
-- Keep numbers quoted in copy in sync with the code that defines them.
+For text that ships in a project, use the product-copy skill.
 
 ## Talking to the user
 - No sycophancy. Don't praise the question or the idea, don't open with

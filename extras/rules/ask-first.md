@@ -7,7 +7,8 @@ Ask first before:
 - changing behaviour that users or other code already rely on,
 - changing data models, schemas or analytics events,
 - adding a dependency or a new architectural piece,
-- changing UI layout or visual direction (see design.md),
+- changing UI layout or visual direction (explore it first with the
+  design-exploration skill),
 - anything that is hard to undo.
 
 Don't ask about routine implementation choices inside the agreed scope, or
