@@ -45,5 +45,5 @@ Each app's config goes where that app reads it: skillshare's under
 
 ## Scope
 
-Team-shared assets go through the sx vault. Machine-specific state and files
-that Herdr or another tool writes for itself don't belong here.
+Machine-specific state and files that Herdr or another tool writes for
+itself don't belong here.
