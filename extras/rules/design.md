@@ -1,7 +1,7 @@
 # Design
 
 ## Exploring
-Visual work starts as an exploration, not in the app.
+Visual work starts as an exploration, not in the project.
 
 1. Write a single local HTML file in a temp location that suits the system
    (e.g. `$TMPDIR/<project>-design/<topic>-r1.html`) and open it for the
@@ -14,7 +14,7 @@ Visual work starts as an exploration, not in the app.
    - "I like 3": refine 3 into new variants.
    - "I like 3 & 5": merge those concepts and generate new variants.
    Each round is a new file (`-r2`, `-r3`, ...) so earlier rounds stay.
-4. Only the chosen design moves into the app.
+4. Only the chosen design moves into the project.
 
 ## Building it
 - Use the project's own components, tokens and fonts. Take exact values
