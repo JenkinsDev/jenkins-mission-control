@@ -407,18 +407,22 @@ export default class Usage extends View {
     const msg = this.stateMessage(t, meter, true);
     const who = [meter.account ? accountShort(meter) : machineLabel(meter.machines?.[0] ?? null), meter.plan].filter(Boolean).join(" · ");
 
-    const bars = hasBars ? h_flex().flex_wrap().gap(8).items_end().when(stale, (el) => el.opacity(0.5))
+    // One row per limit: what it is and when it resets, then a bar filling left to right.
+    const bars = hasBars ? v_flex().w_full().gap(10).when(stale, (el) => el.opacity(0.5))
       .children(meter.limits.map((limit) => {
         const pct = Math.round(limit.left);
         const reset = resetParts(limit.resets_at);
         const { window, family } = barLabel(limit.name);
-        return v_flex().w(52).flex_none().gap(4).items_center()
-          .child(div().text_size(12).font_semibold().text_color(toneColor(t, limit.left) === t.accent ? t.foreground : toneColor(t, limit.left)).child(`${pct}%`))
-          .child(v_flex().w(14).h(72).rounded(4).bg(t.border).overflow_hidden().justify_end()
-            .child(div().w_full().h(`${pct}%`).rounded(4).bg(toneColor(t, limit.left))))
-          .child(div().w_full().text_center().truncate().text_size(11).text_color(t.muted).child(window))
-          .when(Boolean(family), (el) => el.child(div().w_full().text_center().truncate().text_size(11).text_color(t.dim).child(family)))
-          .when(Boolean(reset), (el) => el.child(div().w_full().text_center().truncate().text_size(11).text_color(t.dim).child(/\d/.test(reset) && !/^[A-Z]/.test(reset) ? `in ${reset}` : reset)))
+        const tone = toneColor(t, limit.left);
+        return v_flex().w_full().gap(4)
+          .child(h_flex().w_full().items_center().gap(8).text_size(12)
+            .child(div().min_w(0).truncate().text_color(t.muted).child(family ? `${family} · ${window}` : window))
+            .child(div().flex_1())
+            .child(div().flex_none().font_semibold().text_color(tone === t.accent ? t.foreground : tone).child(`${pct}% left`)))
+          .child(div().w_full().h(6).rounded(3).bg(t.border).overflow_hidden()
+            .child(div().h_full().rounded(3).w(`${pct}%`).bg(tone)))
+          .when(Boolean(reset), (el) => el.child(div().text_size(11).text_color(t.dim)
+            .child(/\d/.test(reset) && !/^[A-Z]/.test(reset) ? `Resets in ${reset}` : `Resets ${reset}`)))
           .tooltip(`${limit.name}: ${pct}% left${reset ? `, resets ${reset}` : ""}`);
       })) : null;
 
