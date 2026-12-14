@@ -1,6 +1,11 @@
 # Docs index
 
-Map of everything under `docs/`. Nest as deep as a topic needs; every doc
-gets a line here.
+How this repo works. The rules and skills explain themselves; these pages
+explain the machinery around them.
 
-_Nothing yet._
+- [setup/overview.md](setup/overview.md): what lives where and how it reaches each agent
+- [setup/new-machine.md](setup/new-machine.md): installing on another machine
+- [setup/changing-things.md](setup/changing-things.md): adding or editing a rule, skill, template or Herdr file
+- [setup/skillshare.md](setup/skillshare.md): how skillshare is used here, and its quirks
+- [setup/herdr.md](setup/herdr.md): Herdr files, hc templates, and the OpenCode model pin
+- [decisions/2026-12-14-rules-audit.md](decisions/2026-12-14-rules-audit.md): what was removed and why, and the rulings behind the rules

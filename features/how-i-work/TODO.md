@@ -24,7 +24,8 @@
 - [x] hc template: deepseek-flash (extras/hc-templates/, model pinned via
       OPENCODE_CONFIG_CONTENT + --standalone; the shared service ignores the env pin)
 - [ ] More hc templates as roles settle
-- [ ] herdr-app AGENTS.local.md
-- [ ] Herdr TUI hook in ~/.claude/settings.json is a no-op in the app: keep or drop
-- [ ] docs/: explain this setup (INDEX, how install works, skillshare quirks)
+- [x] Herdr: settings.json, keys.json, AGENTS.local.md tracked (extras/herdr-app/)
+- [x] Terminal Herdr integrations uninstalled (claude, codex, opencode, antigravity-cli, grok);
+      dead claude-kit hook removed from ~/.codex/hooks.json
+- [x] docs/: INDEX + setup/ (overview, new machine, changing things, skillshare, herdr)
 - [ ] Empty ~/.claude/CLAUDE.md (last step)
