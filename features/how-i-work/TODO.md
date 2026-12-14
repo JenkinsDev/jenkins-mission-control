@@ -5,6 +5,8 @@
 - [x] Rule: done
 - [x] Rule: delegation
 - [x] OpenCode default model → opencode-go/deepseek-v4.1-flash (this machine only; set by hand on others)
+- [x] OpenCode: `"disabled_providers": ["openrouter"]` in opencode.json, then
+      `opencode service restart` (0 OpenRouter models listed after; deprecated key but works in v2.5.1)
 - [ ] Rules from remaining themes: ask-first, surgical/additive, docs split,
       safety (data, infra, git/deploys), parallel editors, writing (no
       LLM-isms), design system, motion
