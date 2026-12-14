@@ -24,3 +24,13 @@ frameworks. Themes are ranked by distinct projects; vega-omega counts once.
 | Sub-agents and models | Depends on the job; the user usually asks for agents and steers the model. Cheap delegates (DeepSeek, Sonnet) for grunt work, Opus when needed, Antigravity + Gemini when available. Never nested. Keep these rules thin: they will change as models do. |
 | File size | ~300 lines is a soft guide worth mentioning in review, never a reason on its own to split a cohesive file. |
 | Test runs | Delegates run targeted tests. The lead runs the full suite once before calling work done, unless other agents' containers or DB are in use; then ask. |
+
+## Skills audit
+| Old team skill | Outcome |
+|---|---|
+| plan-and-grill, feature-development-flow, scrutinize-implementation | Refined into `skills/` |
+| module-documentation-for-llms | Refined as `module-docs`: for people and agents, `AGENTS.md` with `CLAUDE.md` symlinked |
+| theory-testing | Refined into `skills/` |
+| long-term-memory, code-analysis-and-change-planning, team-logic-dissemination-to-stakeholder, react-native-design-implementation | Dropped |
+
+The `enhanced-development-plugins` plugins are disabled in Claude Code.

@@ -11,11 +11,12 @@
 - [x] Rule: planning (+ docs split)
 - [x] Split: procedures moved to skills (design-exploration, product-copy,
       delegating); always-on rules ≈2.1K tokens
-- [ ] planning.md names plan-and-grill and feature-development-flow, which only
-      Claude has (old plugin) until the refined versions land in skills/
-- [ ] Skills audit: refine plan-and-grill, feature-development-flow,
-      scrutinize-implementation (+ add build step); review the rest
-- [ ] Disable old team plugins once refined skills are in
+- [x] Skills audit: refined plan-and-grill, feature-development-flow (+ close-out),
+      scrutinize-implementation, module-docs, theory-testing. Dropped
+      long-term-memory, code-analysis-and-change-planning,
+      team-logic-dissemination, react-native-design-implementation
+- [x] Disabled the 5 enhanced-development-plugins plugins
+- [ ] ~/.claude/agents: 5 personal sub-agents from Aug 2025 (keep or remove?)
 - [ ] Claude skill listing over budget (~3.7K vs ~2K tokens): Cloudflare skills
 - [ ] OpenCode sees duplicate skill folders (skillshare doctor)
 - [x] hc template: deepseek-flash (extras/hc-templates/, model pinned via
