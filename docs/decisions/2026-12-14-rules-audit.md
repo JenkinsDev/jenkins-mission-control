@@ -1,4 +1,4 @@
-# 2026-12-14 — Rules audit: removals and rulings
+# 2026-12-14 Rules audit: removals and rulings
 
 ## Removed
 - **Claude Pilot** (v6.7.0, trial expired, never actually used): `~/.pilot`,

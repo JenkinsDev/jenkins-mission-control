@@ -1,4 +1,4 @@
-# How I work — TODO
+# How I work: TODO
 
 - [x] Repo, skillshare config, install.sh, AGENTS.md build
 - [x] Remove Pilot and claude-kit
@@ -7,9 +7,8 @@
 - [x] OpenCode default model → opencode-go/deepseek-v4.1-flash (this machine only; set by hand on others)
 - [x] OpenCode: `"disabled_providers": ["openrouter"]` in opencode.json, then
       `opencode service restart` (0 OpenRouter models listed after; deprecated key but works in v2.5.1)
-- [ ] Rules from remaining themes: ask-first, surgical/additive, docs split,
-      safety (data, infra, git/deploys), parallel editors, writing (no
-      LLM-isms), design system, motion
+- [x] Rules: ask-first, building, design, safety, writing
+- [ ] Rule: planning and docs (features/ vs docs/, ties the workflow skills)
 - [ ] Skills audit: refine plan-and-grill, feature-development-flow,
       scrutinize-implementation (+ add build step); review the rest
 - [ ] Disable old team plugins once refined skills are in
