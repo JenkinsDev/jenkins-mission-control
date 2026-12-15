@@ -7,7 +7,7 @@ import { agents, run, theme, shared, setShared, openOverlay, closeOverlay, nextC
 import { ensureServer } from "./start.js";
 
 // The New button and its key (hd-bar.new in keys.json) open the same dialog.
-const openNew = () => openOverlay({ mod: "hd-new", kind: "dialog", modal: true, width: 560, height: 600 });
+const openNew = () => openOverlay({ mod: "hd-new", kind: "dialog", width: 560, height: 600 });
 
 const VIEWS = [["inbox", "Inbox", "1"], ["workspace", "Workspace", "2"], ["kanban", "Kanban", "3"]];
 

@@ -34,6 +34,8 @@ every start: don't track them.
 - `kanban` is the project view: the title bar and the `hd-kanban` board,
   with no usage meters. See [kanban.md](kanban.md) for the server behind it.
 - ⌘1 shows Inbox, ⌘2 Workspace, ⌘3 Kanban. ⌘⌥1–9 select tabs, ⌃1–9 spaces.
+- Our dialogs (New, the kanban card, peek) close on Esc or a click on the
+  dimmed area around them. None is opened with `modal: true`.
 - ⌘N opens our New dialog (`hd-bar.new`), the same one as the New button in
   the title bar. On Linux it is Ctrl+Shift+N. Herdr's own `space.new` has no
   key now.
@@ -56,7 +58,7 @@ every start: don't track them.
 | `hd-inbox` | Inbox: lead agents as state cards with their sub-agents, Reply/Peek/Open, ✕ with a confirm |
 | `hd-peek` | Our peek: a dialog with a bar (Next waiting, Open or Keep as tab, close) over the live terminal |
 | `hd-new` | New dialog: pick a space or search folders, agent or hc template, first message, space name and colour. Opens prefilled when given `folder` and `brief` props |
-| `hd-kanban` | Kanban: projects as pills, columns as wells with a header bar that drags to reorder them, cards that drag between columns (the dragged card or column follows the pointer and an outlined slot shows where it lands), a card dialog with description, notes and Start agent, and an Archived panel. A right click or a click with Alt held opens a floating menu for a card, a column or a project, and a column also has a three-dot button for it, and deletes ask in the same kind of popup. Behind the board is a night sky picture (`sky/night.jpg`) with an aurora: three transparent layers that Herdr fades and drifts with its native loops, since mods have no shaders. `scripts/make-aurora.py` draws the layers |
+| `hd-kanban` | Kanban: projects as pills, columns as wells with a header bar that drags to reorder them, cards that drag between columns (the dragged card or column follows the pointer and an outlined slot shows where it lands), a card dialog (a strip of the sky on top, the card's title, description and notes on the left, its column, agent, Archive and Delete on the right), and an Archived panel. A right click or a click with Alt held opens a floating menu for a card, a column or a project, and a column also has a three-dot button for it, and deletes ask in the same kind of popup. Behind the board is a night sky picture (`sky/night.jpg`) with an aurora: three transparent layers that Herdr fades and drifts with its native loops, since mods have no shaders. `scripts/make-aurora.py` draws the layers |
 | `hd-pop` | The floating menu our mods share: a popup at the pointer that shows the items it is given, with an optional title and note for confirms, and reports the pick. `hd-kanban/menu.js` opens it |
 | `hd-tabs` | Clone of Herdr's `sheet-tabs` that sits under `hd-bar`: no room left for the window buttons, a ring for working tabs, and our tab menu. It lists every tab and settles none |
 | `hd-menu` | Clone of Herdr's `menu`. It is the same as Herdr's now that Settle is gone from the tab menu |
@@ -80,7 +82,8 @@ every start: don't track them.
 on DeepSeek V4.1 Flash. Interactive OpenCode has no `--model` flag and the
 shared OpenCode service ignores `OPENCODE_CONFIG_CONTENT`, so the template
 pins the model with that variable plus `opencode --standalone` (a private
-server per delegate).
+server per delegate). `opus` runs Claude Code with `--model opus` for work
+that needs judgement. Both carry the same standing rules for a delegate.
 
 ## Terminal Herdr
 The terminal app (`herdr`) and its agent integrations are not used. Its

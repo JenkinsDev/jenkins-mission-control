@@ -17,14 +17,15 @@ const LAYERS = [
 ];
 
 // `size` is the view's size from on_size_change; nothing is drawn before it is known.
-export function sky(size) {
+// `look` says which part of the picture a short view shows: 0 its top, 1 its bottom.
+export function sky(size, look = 0.5) {
   if (!size?.width || !size?.height) return [];
   // Cover: fill the view, keep the picture's shape, crop the overflow evenly.
   const scale = Math.max(size.width / PICTURE.width, size.height / PICTURE.height);
   const width = PICTURE.width * scale;
   const height = PICTURE.height * scale;
   const left = (size.width - width) / 2;
-  const top = (size.height - height) / 2;
+  const top = (size.height - height) * look;
   const slide = width * DRIFT;
   return [
     image("mods/hd-kanban/sky/night.jpg").absolute().left(left).top(top).w(width).h(height),

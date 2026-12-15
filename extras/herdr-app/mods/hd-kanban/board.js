@@ -316,7 +316,7 @@ export class Board {
   }
 
   openCard(cardId) {
-    openOverlay({ mod: "hd-kanban", kind: "dialog", modal: true, width: 640, height: 0.8,
+    openOverlay({ mod: "hd-kanban", kind: "dialog", width: 800, height: 0.84,
       props: { view: "card", card: cardId } });
   }
 

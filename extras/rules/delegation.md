@@ -21,6 +21,8 @@ sub-agents.
 - Review every diff against the plan and the reference.
 - Rerun their tests myself. Never relay a delegate's pass counts as fact.
 - Fix gaps myself or with a focused follow-up brief.
+- Close each delegate's terminal once its work is accepted. None is left
+  open when I report.
 - Filter review findings before acting. Fix what can really break (wrong
   money, crashes, double counting, abuse, data loss) and what makes docs or
   tests untrue. Drop checks that restate an existing guarantee, speculative

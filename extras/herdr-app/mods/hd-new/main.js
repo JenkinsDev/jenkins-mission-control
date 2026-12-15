@@ -1,5 +1,5 @@
 // New dialog: start an agent in an existing space or in a new space.
-// Opened as a modal dialog overlay by the title bar's New button.
+// Opened as a dialog overlay by the title bar's New button.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle } from "gpui-base";

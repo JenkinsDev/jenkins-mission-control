@@ -13,7 +13,7 @@ My setup for Claude Code, Codex, OpenCode, Antigravity and Herdr. The
   as planning a change with me, exploring a design in rounds, or briefing
   delegates.
 - **hc templates** (`extras/hc-templates/`): named agents that `hc run` can
-  start, like the cheap DeepSeek implementer.
+  start, like the cheap DeepSeek implementer and an Opus delegate.
 - **Herdr app** (`extras/herdr-app/`): three views with their own mods. Inbox
   shows every agent as a card grouped by what it needs from me, with plan
   usage across the top. Workspace is the terminal view, with spaces as cards
