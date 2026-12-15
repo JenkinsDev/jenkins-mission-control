@@ -55,7 +55,8 @@
                     11
                   ],
                   "outside": "chrome"
-                }
+                },
+                "background": "background"
               }
             }
           },
@@ -97,7 +98,8 @@
                     11
                   ],
                   "outside": "chrome"
-                }
+                },
+                "background": "background"
               }
             }
           },
@@ -139,7 +141,8 @@
                     11
                   ],
                   "outside": "chrome"
-                }
+                },
+                "background": "background"
               }
             }
           },
@@ -358,7 +361,7 @@
                             "height": 32,
                             "program_background": true
                           },
-                          "background": "background",
+                          "background": "#00000000",
                           "border": {
                             "width": 1,
                             "color": "background"
@@ -373,7 +376,10 @@
                           "lone": true
                         }
                       },
-                      "background": "border"
+                      "background": {
+                        "image": "mods/hd-tabs/sea.jpg",
+                        "fit": "cover"
+                      }
                     },
                     {
                       "id": "panel",
@@ -459,5 +465,6 @@
       ],
       "id": "body"
     }
-  ]
+  ],
+  "terminal_opacity": 0
 }

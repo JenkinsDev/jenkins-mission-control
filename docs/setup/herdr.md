@@ -26,6 +26,11 @@ every start: don't track them.
   (`features/herdr-redesign/`). `workspace` is a clone of Herdr's `main`
   with the `hd-bar` title bar on top. Its sidebar is one list: a card per
   space with that space's agents inside (`hd-side`), then usage. `main` is untouched.
+- `workspace` shows a night sea picture behind its panes. The tab block's
+  background is `mods/hd-tabs/sea.jpg`, which is dark at the left and shows
+  the sea and sky at the right, the pane frames are transparent, and
+  `terminal_opacity` is 0. With the pane gaps option on, panes are solid
+  again and the picture is not shown.
 - `kanban` is the project view: the title bar and the `hd-kanban` board,
   with no usage meters. See [kanban.md](kanban.md) for the server behind it.
 - ⌘1 shows Inbox, ⌘2 Workspace, ⌘3 Kanban. ⌘⌥1–9 select tabs, ⌃1–9 spaces.
