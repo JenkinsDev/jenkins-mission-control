@@ -5,7 +5,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, run, theme, shared, setShared, openOverlay, closeOverlay, nextCommand, checking, window, settings, layout } from "herdr";
 
-const VIEWS = [["inbox", "Inbox", "⌘1"], ["workspace", "Workspace", "⌘2"]];
+const VIEWS = [["inbox", "Inbox", "1"], ["workspace", "Workspace", "2"]];
 
 export default class Bar extends View {
   init(_props, cx) {
@@ -26,6 +26,7 @@ export default class Bar extends View {
     const shown = shared("layout");
     const waiting = agents().filter((a) => a.status === "blocked").length;
     const w = window();
+    const viewKey = w?.platform === "macos" ? "⌘" : "Ctrl+Alt+";
     const lights = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen
       ? ((layout()?.traffic_lights?.[0] ?? 14) + 64) / settings().zoom : 12;
     const seg = h_flex().p(2).gap(2).rounded(6).bg(t.raised).border(1).border_color(t.border).children(
@@ -40,7 +41,7 @@ export default class Bar extends View {
           .child(label)
           .when(name === "inbox" && waiting > 0, (el) => el.child(
             div().px(6).rounded(9).text_size(11).font_semibold().bg(t.blocked).text_color(t.background).child(String(waiting))))
-          .child(div().text_size(11).text_color(t.dim).child(key));
+          .child(div().text_size(11).text_color(t.dim).child(viewKey + key));
       }));
     const newBtn = h_flex().id("new").h(28).px(12).gap(6).items_center().rounded(6).cursor_pointer()
       .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))

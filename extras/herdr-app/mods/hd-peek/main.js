@@ -4,7 +4,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, terminals, panes, spaces, run, theme, props, closeOverlay, shared, setShared, checking } from "herdr";
+import { agents, terminals, panes, spaces, run, theme, props, closeOverlay, shared, setShared, checking, window } from "herdr";
 import { openPeek } from "./open.js";
 
 function toolLabel(program, template) {
@@ -174,7 +174,7 @@ export default class PeekBar extends View {
           run("terminal.keep", { terminal: address });
           closeOverlay(overlay);
         })))
-      .child(this.button(t, "close", svg("mods/workspace-chrome/x.svg").size(14), () => closeOverlay(overlay), "ghost").tooltip("Close (⌘W)"));
+      .child(this.button(t, "close", svg("mods/workspace-chrome/x.svg").size(14), () => closeOverlay(overlay), "ghost").tooltip(window()?.platform === "macos" ? "Close (⌘W)" : "Close (Ctrl+Shift+W)"));
 
     return h_flex().id("peek-bar").size_full().px(12).gap(8).items_center().bg(t.surface)
       .border_b(1).border_color(t.border).text_size(12)

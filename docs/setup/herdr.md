@@ -27,6 +27,11 @@ every start: don't track them.
   with the `hd-bar` title bar on top. Its sidebar is one list: a card per
   space with that space's agents inside (`hd-side`), then usage. `main` is untouched.
 - ⌘1 shows Inbox, ⌘2 Workspace. ⌘⌥1–9 select tabs, ⌃1–9 spaces.
+- Linux has its own keys file, `keys.linux.json`, because Cmd is the Super
+  key there and the desktop takes it. It is Herdr's Linux keymap plus ours:
+  Ctrl+Alt+1 shows Inbox, Ctrl+Alt+2 Workspace, Ctrl+Shift+S settles a tab.
+  Tabs are Ctrl+1–9 and spaces Alt+1–9, as in Herdr. `install.sh` links the
+  one for this machine as `keys.json`. A key change goes in both files.
 - `ctrl-alt-shift-escape` always goes back to `main`.
 - Both views use our `hd-indigo` theme (`themes/hd-indigo.json`): indigo
   surfaces, lilac for buttons and selection, aqua for working agents and usage

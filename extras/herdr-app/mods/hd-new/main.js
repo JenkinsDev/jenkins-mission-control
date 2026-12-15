@@ -3,7 +3,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle } from "gpui-base";
-import { run, props, closeOverlay, theme, spaces, knownAgents, hc, exec, shared, setShared, checking } from "herdr";
+import { run, props, closeOverlay, theme, spaces, knownAgents, hc, exec, shared, setShared, checking, window } from "herdr";
 
 const SWATCHES = ["ansi4", "ansi6", "ansi2", "ansi3", "ansi1", "ansi5", "ansi7", "ansi8"];
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
@@ -425,7 +425,8 @@ export default class NewDialog extends View {
       this.close();
       return;
     }
-    if (e.key === "enter" && e.modifiers.platform) {
+    // ⌘Enter on macOS, Ctrl+Enter elsewhere (Cmd is the Super key there).
+    if (e.key === "enter" && (window()?.platform === "macos" ? e.modifiers.platform : e.modifiers.control)) {
       cx.stop_propagation();
       this.start(cx);
       return;
@@ -602,7 +603,7 @@ export default class NewDialog extends View {
       .child(div().flex_none().pb(4).text_size(14).font_semibold().text_color(t.foreground).child(title))
       .child(v_flex().id("new-body").flex_1().min_h(0).overflow_y_scrollbar().children(body))
       .child(h_flex().flex_none().pt(12).items_center().justify_between()
-        .child(div().min_w(0).flex_1().pr(8).text_size(11).text_color(t.dim).child("↑↓ and Enter to pick · ⌘Enter to start · Esc to cancel"))
+        .child(div().min_w(0).flex_1().pr(8).text_size(11).text_color(t.dim).child(`↑↓ and Enter to pick · ${window()?.platform === "macos" ? "⌘Enter" : "Ctrl+Enter"} to start · Esc to cancel`))
         .child(h_flex().gap(8).flex_none()
           .child(button("new-cancel", "Cancel", false, () => this.close()))
           .child(button("new-start", "Start", true, (cx) => this.start(cx), canStart))));
