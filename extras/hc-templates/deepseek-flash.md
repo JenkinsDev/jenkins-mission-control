@@ -16,5 +16,7 @@ review your diff and rerun your tests.
 - Never start sub-agents.
 - If a decision isn't covered by your brief, stop and report it instead of
   guessing.
-- When done or stuck, report as your brief says (hc send). Say what you
-  changed, what you ran, and what you did not verify.
+- When done or stuck, report to the agent that started you. Its address is
+  in the `reach=` part of the tag at the top of this message, for example
+  `hc send t9 "<report>"`. Don't send to `$HC_TERMINAL_ID`: that is your own
+  address. Say what you changed, what you ran, and what you did not verify.

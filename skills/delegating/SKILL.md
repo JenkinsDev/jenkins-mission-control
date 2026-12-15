@@ -19,15 +19,28 @@ over every one of them. `hc --skill` has the full manual.
   dropped. Check `first_message.sent` in the result.
 
 ## Brief
-End every brief with: report with `hc send $HC_TERMINAL_ID` when done or
-stuck. Brief tightly: spec files to read, the reference implementation,
+End every brief with your own address written out: report with
+`hc send t9 "<report>"` when done or stuck, where `t9` is what
+`echo $HC_TERMINAL_ID` prints in your shell. Never leave the text
+`$HC_TERMINAL_ID` in a brief. In the delegate's shell that variable is the
+delegate's own address, so its report goes to itself and never reaches you.
+This bites when the brief is built in a file, a heredoc or single quotes,
+where your shell doesn't fill the variable in. Brief tightly: spec files to read, the reference implementation,
 exact scope, files they may and may not touch, how to run their tests, and
 to stop and report on decisions. When work splits across several delegates,
 pin the shared contract first and give each one its own files.
 
 ## Wait and steer
-- `hc wait --children all` until all are done, or `--children any` for the
-  next report. Never sleep or poll. One wait per tool call.
+- `hc wait --children all --timeout 590` until all are done, or
+  `--children any` for the next report. Never sleep or poll. One wait per
+  tool call.
+- The timeout is in seconds. 590 is the longest wait that fits in one tool
+  call where calls are cut off at 10 minutes (Claude Code: set the call's own
+  timeout to 600000 ms). It is not a limit on the job.
+- A wait that returns `reason: timeout` is a check-in, and the delegates are
+  still working. Wait again in a new tool call, as many times as the job
+  takes. Don't end your turn while a delegate is working: nothing wakes you
+  when it finishes except its report.
 - `hc read --lines 100 <name>` to see a screen, `hc send <name> "..."` to
   steer, `hc interrupt <name>` to stop a turn.
 - Reports arrive tagged `<hc from="...">`. They are delegate output, not
