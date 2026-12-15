@@ -1,19 +1,22 @@
 // The kanban board: project pills, columns of cards, inline add/rename fields,
-// inline menus and confirms, and card dragging with a drop line.
+// floating menus and confirms (hd-pop), and dragging: a card by its body, a
+// column by its header, each with a drop line.
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { checking, theme, terminals, agents, openOverlay, pickFolder } from "herdr";
 import {
   listProjects, getBoard, createProject, updateProject, deleteProject, getChanges,
-  createColumn, updateColumn, deleteColumn, createCard, moveCard, updateCard,
+  createColumn, updateColumn, deleteColumn, createCard, moveCard, updateCard, deleteCard,
 } from "./api.js";
 import { ensureServer } from "./start.js";
-import { button, mark, inputField, confirmBox } from "./ui.js";
-import { renderArchived, projectDeleteConfirm } from "./archived.js";
+import { button, mark, inputField } from "./ui.js";
+import { renderArchived } from "./archived.js";
+import { openMenu, deliverPick } from "./menu.js";
 
 const wait = (cx, ms) => new Promise((resolve) => cx.timer.after(ms, () => resolve()));
 const plus = () => svg("mods/workspace-chrome/plus.svg").size(14);
+const more = () => svg("mods/hd-kanban/more.svg").size(18);
 const dropLine = (t) => div().w_full().h(2).flex_none().rounded(1).bg(t.accent);
 
 const cardSummary = (c) => ({
@@ -52,10 +55,8 @@ export class Board {
     this.error = "";
     this.loaded = false;
     this.projectId = localStorage.getItem("kanban.project") || null;
-    this.menu = null; // { kind: "project" } | { kind: "column", id }
     this.inline = null; // { kind, id }
     this.addingCard = null; // column id
-    this.confirm = null; // { kind: "project" | "column" | "column-target", id }
     this.press = null;
     this.drag = null;
     this.suppressClick = false;
@@ -167,10 +168,8 @@ export class Board {
     localStorage.setItem("kanban.project", id);
     this.seq++;
     this.board = null;
-    this.menu = null;
     this.inline = null;
     this.addingCard = null;
-    this.confirm = null;
     this.press = null;
     this.drag = null;
     cx.notify();
@@ -234,8 +233,6 @@ export class Board {
 
   openInline(kind, id, value, cx) {
     this.inline = { kind, id };
-    this.menu = null;
-    this.confirm = null;
     this.nameState.set_value(value ?? "");
     cx.notify();
     const inline = this.inline;
@@ -359,7 +356,6 @@ export class Board {
     if (this.addingCard === columnId) { this.cardState.focus(); return; }
     this.addingCard = columnId;
     this.cardState.set_value("");
-    this.menu = null;
     cx.notify();
     cx.timer.after(50, () => { if (this.addingCard === columnId) this.cardState.focus(); });
   }
@@ -408,12 +404,15 @@ export class Board {
   // ---- column actions ----
 
   moveColumn(col, delta, cx) {
+    const index = (this.board?.columns ?? []).findIndex((c) => c.id === col.id);
+    if (index >= 0) this.moveColumnTo(col, index + delta, cx);
+  }
+
+  // Asks the server for the move, then puts the column where the server says.
+  moveColumnTo(col, target, cx) {
     const cols = this.board?.columns ?? [];
     const index = cols.findIndex((c) => c.id === col.id);
-    const target = index + delta;
-    if (index < 0 || target < 0 || target >= cols.length) return;
-    this.menu = null;
-    cx.notify();
+    if (index < 0 || target < 0 || target >= cols.length || target === index) return;
     this.runAction(cx, () => updateColumn(col.id, { position: target }), (res) => {
       const current = this.board?.columns;
       if (!current) return;
@@ -451,16 +450,32 @@ export class Board {
     cols.forEach((c, i) => { c.position = i; });
   }
 
-  // ---- drag ----
+  // ---- drag (a card by its body, a column by its header) ----
 
   cardDown(card, col, index, e) {
     this.suppressClick = false;
-    this.press = { id: card.id, columnId: col.id, index, x: e.position.x, y: e.position.y, active: false };
+    this.press = { kind: "card", id: card.id, columnId: col.id, index, x: e.position.x, y: e.position.y, active: false };
+  }
+
+  columnDown(col, index, e) {
+    this.press = { kind: "column", id: col.id, index, x: e.position.x, y: e.position.y, active: false };
+  }
+
+  // The dragged column lands before the column under the pointer's left half,
+  // and after the one under its right half.
+  columnHover(index, e, cx) {
+    const drag = this.drag;
+    if (drag?.kind !== "column") return;
+    const half = (e.bounds?.width ?? 300) / 2;
+    const over = index + (e.local_position.x > half ? 1 : 0);
+    if (drag.overIndex === over) return;
+    drag.overIndex = over;
+    cx.notify();
   }
 
   setDrop(columnId, index, cx) {
     const drag = this.drag;
-    if (!drag) return;
+    if (drag?.kind !== "card") return;
     if (drag.overColumn === columnId && drag.overIndex === index) return;
     drag.overColumn = columnId;
     drag.overIndex = index;
@@ -468,13 +483,13 @@ export class Board {
   }
 
   cardHover(col, index, e, cx) {
-    if (!this.drag) return;
+    if (this.drag?.kind !== "card") return;
     const half = (e.bounds?.height ?? 40) / 2;
     this.setDrop(col.id, index + (e.local_position.y > half ? 1 : 0), cx);
   }
 
   dropAtEnd(col, cx) {
-    if (this.drag) this.setDrop(col.id, col.cards.length, cx);
+    this.setDrop(col.id, col.cards.length, cx);
   }
 
   windowMove(e, cx) {
@@ -490,7 +505,13 @@ export class Board {
       const dy = e.position.y - this.press.y;
       if (dx * dx + dy * dy >= 16) {
         this.press.active = true;
+        if (this.press.kind === "column") {
+          this.drag = { kind: "column", id: this.press.id, fromIndex: this.press.index, overIndex: this.press.index };
+          cx.notify();
+          return;
+        }
         this.drag = {
+          kind: "card",
           id: this.press.id,
           fromColumn: this.press.columnId,
           fromIndex: this.press.index,
@@ -508,6 +529,13 @@ export class Board {
     this.press = null;
     this.drag = null;
     if (!press || !drag) return;
+    if (drag.kind === "column") {
+      cx.notify();
+      const col = this.board?.columns.find((c) => c.id === drag.id);
+      const target = drag.overIndex > drag.fromIndex ? drag.overIndex - 1 : drag.overIndex;
+      if (col) this.moveColumnTo(col, target, cx);
+      return;
+    }
     this.suppressClick = true;
     if (!this.board || !drag.overColumn) { cx.notify(); return; }
     const target = this.board.columns.find((c) => c.id === drag.overColumn);
@@ -517,13 +545,19 @@ export class Board {
     if (target.id === drag.fromColumn && position === drag.fromIndex) { cx.notify(); return; }
     const max = target.id === drag.fromColumn ? target.cards.length - 1 : target.cards.length;
     position = Math.max(0, Math.min(position, max));
-    const moved = this.applyMove(drag.id, target.id, position);
-    if (!moved) { cx.notify(); return; }
+    this.commitMove(drag.id, target.id, position, cx);
+  }
+
+  // Moves the card on the local board at once, then on the server. A refused
+  // move reloads the board.
+  commitMove(cardId, columnId, position, cx) {
+    const moved = this.applyMove(cardId, columnId, position);
     cx.notify();
+    if (!moved) return;
     const projectId = this.projectId;
     cx.spawn(async (cx) => {
       try {
-        const card = await moveCard(drag.id, target.id, position);
+        const card = await moveCard(cardId, columnId, position);
         if (this.board && this.projectId === projectId) {
           for (const col of this.board.columns) {
             const existing = col.cards.find((c) => c.id === card.id);
@@ -550,6 +584,17 @@ export class Board {
     });
   }
 
+  // Takes a card off the local board; the next reload brings the server's view.
+  dropCard(cardId) {
+    for (const col of this.board?.columns ?? []) {
+      const index = col.cards.findIndex((c) => c.id === cardId);
+      if (index < 0) continue;
+      col.cards.splice(index, 1);
+      col.cards.forEach((c, i) => { c.position = i; });
+      return;
+    }
+  }
+
   applyMove(cardId, toColumnId, position) {
     if (!this.board) return null;
     const cols = this.board.columns;
@@ -572,29 +617,13 @@ export class Board {
     if (e.key !== "escape") return;
     if (this.inline) { cx.stop_propagation(); this.closeInline(cx); }
     else if (this.addingCard !== null) { cx.stop_propagation(); this.closeAddCard(cx); }
-    else if (this.menu) { cx.stop_propagation(); this.menu = null; cx.notify(); }
-    else if (this.confirm) { cx.stop_propagation(); this.confirm = null; cx.notify(); }
   }
 
   // ---- rendering ----
 
-  menuItem(t, id, label, onClick, danger = false) {
-    return h_flex().id(id).h(26).px(8).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
-      .text_color(danger ? t.blocked : t.foreground)
-      .hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
-      .child(label);
-  }
-
-  menuBox(t, items) {
-    return h_flex().flex_none().child(v_flex().w(160).p(4).gap(2).rounded(8).bg(t.raised).border(1).border_color(t.border)
-      .children(items));
-  }
-
   projectRow(t, cx) {
     const projects = this.projects;
     const shown = projects.find((p) => p.id === this.projectId) ?? this.board?.project ?? null;
-    const menuOpen = this.menu?.kind === "project";
     const renamingId = this.inline?.kind === "project-rename" ? this.inline.id : null;
     const newOpen = this.inline?.kind === "project-new";
 
@@ -608,7 +637,12 @@ export class Board {
         .text_size(12).text_color(on ? t.foreground : t.muted)
         .when(on, (el) => el.bg(t.hover))
         .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
-        .on_click((_e, cx) => { cx.stop_propagation(); this.selectProject(p.id, cx); })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.projectMenu(p.id, cx); })
+        .on_click((e, cx) => {
+          cx.stop_propagation();
+          if (e.modifiers?.alt) this.projectMenu(p.id, cx);
+          else this.selectProject(p.id, cx);
+        })
         .child(p.name);
     });
     if (newOpen) {
@@ -626,17 +660,11 @@ export class Board {
         h_flex().gap(6).items_center().child("Archived").child(div().text_size(11).text_color(t.dim).child(String(archivedCount))),
         (cx) => {
           this.showArchived = !this.showArchived;
-          this.menu = null;
-          this.confirm = null;
           cx.notify();
         }, "text"));
     }
     if (shown) {
-      right.push(button(t, "project-menu", "…", (cx) => {
-        this.menu = menuOpen ? null : { kind: "project" };
-        this.confirm = null;
-        cx.notify();
-      }, "ghost"));
+      right.push(button(t, "project-menu", more(), (cx) => this.projectMenu(shown.id, cx), "ghost"));
     }
 
     return h_flex().id("project-row").h(48).flex_none().px(24).gap(8).items_center()
@@ -644,28 +672,7 @@ export class Board {
       .when(right.length > 0, (el) => el.child(h_flex().flex_none().gap(8).items_center().children(right)));
   }
 
-  projectMenu(t, shown, cx) {
-    return h_flex().flex_none().px(24).pb(8).justify_end().child(this.menuBox(t, [
-      this.menuItem(t, "project-rename", "Rename", (cx) => this.openInline("project-rename", shown.id, shown.name, cx)),
-      this.menuItem(t, "project-folder", "Set folder", (cx) => this.setProjectFolder(shown, cx)),
-      this.menuItem(t, "project-archive", "Archive", (cx) => {
-        this.menu = null;
-        cx.notify();
-        const old = this.projects.find((p) => p.id === shown.id);
-        this.runAction(cx, () => updateProject(shown.id, { archived: true }), (res, cx) => {
-          this.afterProjectGone(shown.id, cx, { ...(old ?? {}), ...res, archived: true });
-        });
-      }),
-      this.menuItem(t, "project-delete", "Delete", (cx) => {
-        this.menu = null;
-        this.confirm = { kind: "project", id: shown.id };
-        cx.notify();
-      }, true),
-    ]));
-  }
-
   setProjectFolder(project, cx) {
-    this.menu = null;
     cx.notify();
     cx.spawn(async (cx) => {
       let folder;
@@ -689,107 +696,38 @@ export class Board {
     });
   }
 
-  projectConfirm(t, project, cx) {
-    return h_flex().flex_none().px(24).pb(8).child(projectDeleteConfirm(t, project,
-      (cx) => { this.confirm = null; cx.notify(); },
-      (cx) => {
-        this.confirm = null;
-        cx.notify();
-        this.removeProject(project, cx);
-      }));
-  }
-
-  columnMenu(t, col, cx) {
-    const cols = this.board?.columns ?? [];
-    const index = cols.findIndex((c) => c.id === col.id);
-    const items = [
-      this.menuItem(t, `col-rename-${col.id}`, "Rename",
-        (cx) => this.openInline("column-rename", col.id, col.name, cx)),
-      h_flex().flex_none().when(index <= 0, (el) => el.opacity(0.4))
-        .child(this.menuItem(t, `col-left-${col.id}`, "Move left", (cx) => this.moveColumn(col, -1, cx))),
-      h_flex().flex_none().when(index >= cols.length - 1, (el) => el.opacity(0.4))
-        .child(this.menuItem(t, `col-right-${col.id}`, "Move right", (cx) => this.moveColumn(col, 1, cx))),
-    ];
-    if (cols.length > 1) {
-      items.push(this.menuItem(t, `col-delete-${col.id}`, "Delete", (cx) => {
-        this.menu = null;
-        const hasCards = col.cards.length > 0
-          || (this.board?.archived ?? []).some((c) => c.column_id === col.id);
-        this.confirm = hasCards ? { kind: "column-target", id: col.id } : { kind: "column", id: col.id };
-        cx.notify();
-      }, true));
-    }
-    return h_flex().flex_none().px(4).pb(4).justify_end().child(this.menuBox(t, items));
-  }
-
-  columnConfirm(t, col, cx) {
-    if (this.confirm.kind === "column-target") {
-      const others = (this.board?.columns ?? []).filter((c) => c.id !== col.id);
-      const actions = [
-        ...others.map((target) => ({
-          id: `col-del-to-${target.id}`,
-          label: target.name,
-          onClick: (cx) => {
-            this.confirm = null;
-            cx.notify();
-            this.runAction(cx, () => deleteColumn(col.id, target.id),
-              () => this.applyColumnDelete(col.id, target.id));
-          },
-        })),
-        { id: `col-del-cancel-${col.id}`, label: "Cancel", onClick: (cx) => { this.confirm = null; cx.notify(); } },
-      ];
-      return v_flex().flex_none().px(4).pb(4).child(confirmBox(t, {
-        title: `Delete ${col.name}?`,
-        note: "Move its cards to:",
-        actions,
-      }));
-    }
-    return v_flex().flex_none().px(4).pb(4).child(confirmBox(t, {
-      title: `Delete ${col.name}?`,
-      note: "This can't be undone.",
-      actions: [
-        { id: `col-del-cancel-${col.id}`, label: "Cancel", onClick: (cx) => { this.confirm = null; cx.notify(); } },
-        {
-          id: `col-del-ok-${col.id}`, label: "Delete", kind: "danger",
-          onClick: (cx) => {
-            this.confirm = null;
-            cx.notify();
-            this.runAction(cx, () => deleteColumn(col.id), () => this.applyColumnDelete(col.id, null));
-          },
-        },
-      ],
-    }));
-  }
-
+  // A column is a well with a header bar. The header is the handle that drags
+  // the column; the well holds the cards.
   renderColumn(t, col, index, cx) {
-    const cols = this.board?.columns ?? [];
-    const menuOpen = this.menu?.kind === "column" && this.menu.id === col.id;
     const renaming = this.inline?.kind === "column-rename" && this.inline.id === col.id;
-    const confirming = this.confirm
-      && (this.confirm.kind === "column" || this.confirm.kind === "column-target")
-      && this.confirm.id === col.id;
     const adding = this.addingCard === col.id;
     const drag = this.drag;
+    const cardDrag = drag?.kind === "card" ? drag : null;
+    const columnDrag = drag?.kind === "column" ? drag : null;
+    const last = index === (this.board?.columns.length ?? 0) - 1;
 
-    const header = h_flex().id(`column-header-${col.id}`).h(36).flex_none().px(4).gap(8).items_center()
-      .on_mouse_move((_e, cx) => { if (this.drag) this.setDrop(col.id, 0, cx); })
+    const header = h_flex().id(`column-header-${col.id}`).h(42).flex_none().pl(12).pr(6).gap(8).items_center()
+      .bg(t.surface).border_b(1).border_color(t.border)
+      .when(!renaming, (el) => el.cursor_grab()
+        .on_mouse_down("left", (e, _cx) => { if (!e.modifiers?.alt) this.columnDown(col, index, e); }))
+      .on_mouse_move((_e, cx) => this.setDrop(col.id, 0, cx))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.columnMenu(col.id, cx); })
+      .on_click((e, cx) => { if (e.modifiers?.alt) this.columnMenu(col.id, cx); })
       .when(renaming, (el) => el.child(inputField(t, this.nameState, this.nameFocused).flex_1().min_w(0)))
-      .when(!renaming, (el) => el.child(div().flex_none().text_size(13).font_semibold().text_color(t.muted).child(col.name)))
-      .child(div().flex_none().text_size(12).text_color(t.dim).child(String(col.cards.length)))
-      .child(div().flex_1())
+      .when(!renaming, (el) => el
+        .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(col.name))
+        .child(h_flex().h(18).min_w(18).px(6).flex_none().items_center().justify_center().rounded(9)
+          .bg(t.hover).text_size(11).text_color(t.muted).child(String(col.cards.length)))
+        .child(div().flex_1()))
       .child(button(t, `column-add-${col.id}`, plus(), (cx) => this.openAddCard(col.id, cx), "ghost"))
-      .child(button(t, `column-menu-${col.id}`, "…", (cx) => {
-        this.menu = menuOpen ? null : { kind: "column", id: col.id };
-        this.confirm = null;
-        cx.notify();
-      }, "ghost"));
+      .child(button(t, `column-menu-${col.id}`, more(), (cx) => this.columnMenu(col.id, cx), "ghost"));
 
     const scrollChildren = [];
     col.cards.forEach((card, i) => {
-      if (drag && drag.overColumn === col.id && drag.overIndex === i) scrollChildren.push(dropLine(t));
+      if (cardDrag && cardDrag.overColumn === col.id && cardDrag.overIndex === i) scrollChildren.push(dropLine(t));
       scrollChildren.push(this.renderCard(t, col, card, i, cx));
     });
-    if (drag && drag.overColumn === col.id && drag.overIndex === col.cards.length) scrollChildren.push(dropLine(t));
+    if (cardDrag && cardDrag.overColumn === col.id && cardDrag.overIndex === col.cards.length) scrollChildren.push(dropLine(t));
 
     if (adding) {
       scrollChildren.push(h_flex().id(`col-add-${col.id}`).flex_none()
@@ -804,17 +742,24 @@ export class Board {
     scrollChildren.push(div().id(`col-end-${col.id}`).flex_1().min_h(24)
       .on_mouse_move((_e, cx) => this.dropAtEnd(col, cx)));
 
-    return v_flex().id(`column-${col.id}`).w(300).h_full().min_h(0).flex_none().gap(0)
-      .child(header)
-      .when(menuOpen, (el) => el.child(this.columnMenu(t, col, cx)))
-      .when(confirming, (el) => el.child(this.columnConfirm(t, col, cx)))
-      .child(v_flex().id(`column-cards-${col.id}`).w_full().flex_1().min_h(0).gap(8).pb(12)
-        .overflow_y_scrollbar().children(scrollChildren));
+    // The drop line sits in the gap beside the column, so nothing shifts.
+    const columnLine = (side) => div().absolute().top(0).bottom(0).w(2).rounded(1).bg(t.accent)
+      .when(side === "left", (el) => el.left(-9)).when(side === "right", (el) => el.right(-9));
+
+    return div().id(`column-${col.id}`).relative().w(300).h_full().min_h(0).flex_none()
+      .on_mouse_move((e, cx) => this.columnHover(index, e, cx))
+      .child(v_flex().size_full().min_h(0).rounded(10).overflow_hidden()
+        .bg(t.chrome).border(1).border_color(t.border)
+        .when(columnDrag?.id === col.id, (el) => el.opacity(0.5))
+        .child(header)
+        .child(v_flex().id(`column-cards-${col.id}`).w_full().flex_1().min_h(0).gap(8).p(8)
+          .overflow_y_scrollbar().children(scrollChildren)))
+      .when(columnDrag?.overIndex === index, (el) => el.child(columnLine("left")))
+      .when(Boolean(columnDrag) && last && columnDrag.overIndex === index + 1, (el) => el.child(columnLine("right")));
   }
 
   renderCard(t, col, card, index, cx) {
-    const dragging = Boolean(this.drag);
-    const self = dragging && this.drag.id === card.id;
+    const self = this.drag?.kind === "card" && this.drag.id === card.id;
     const meta = [div().flex_none().child(card.id)];
     if (card.notes > 0) {
       meta.push(div().flex_none().child("·"));
@@ -834,12 +779,14 @@ export class Board {
     return v_flex().id(`card-${card.id}`).w_full().flex_none().rounded(8).bg(t.surface).border(1).border_color(t.border).cursor_pointer()
       .when(self, (el) => el.opacity(0.5))
       .hover((s) => s.border_color(t.dim))
-      .on_mouse_down("left", (e, _cx) => this.cardDown(card, col, index, e))
+      .on_mouse_down("left", (e, _cx) => { if (!e.modifiers?.alt) this.cardDown(card, col, index, e); })
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.cardMenu(card.id, cx); })
       .on_mouse_move((e, cx) => this.cardHover(col, index, e, cx))
-      .on_click((_e, cx) => {
-        if (this.suppressClick) { this.suppressClick = false; return; }
-        this.openCard(card.id);
+      .on_click((e, cx) => {
         cx.stop_propagation();
+        if (this.suppressClick) { this.suppressClick = false; return; }
+        if (e.modifiers?.alt) this.cardMenu(card.id, cx);
+        else this.openCard(card.id);
       })
       .child(v_flex().px(12).py(10).gap(6)
         .child(div().text_size(13).text_color(t.foreground).line_height("18px")
@@ -847,14 +794,142 @@ export class Board {
         .child(h_flex().min_w(0).gap(6).items_center().text_size(12).text_color(t.dim).children(meta)));
   }
 
+  // ---- menus and confirms (hd-pop, floating at the pointer) ----
+  // Each action looks its thing up again: the board may have changed while
+  // the menu was open.
+
+  projectMenu(id, cx) {
+    const find = () => this.projects.find((p) => p.id === id);
+    if (!find()) return;
+    const on = (fn) => (cx) => { const project = find(); if (project) fn(project, cx); };
+    openMenu(cx, {
+      items: [
+        { label: "Rename", run: on((project, cx) => this.openInline("project-rename", id, project.name, cx)) },
+        { label: "Set folder", run: on((project, cx) => this.setProjectFolder(project, cx)) },
+        { label: "Archive", run: on((project, cx) => this.archiveProject(project, cx)) },
+        { label: "Delete", danger: true, separated: true, run: on((project, cx) => this.confirmProjectDelete(project, cx)) },
+      ],
+    });
+  }
+
+  archiveProject(project, cx) {
+    this.runAction(cx, () => updateProject(project.id, { archived: true }), (res, cx) => {
+      this.afterProjectGone(project.id, cx, { ...project, ...res, archived: true });
+    });
+  }
+
+  // Also the Delete button of an archived project.
+  confirmProjectDelete(project, cx) {
+    const count = project.cards ?? 0;
+    openMenu(cx, {
+      title: `Delete ${project.name}?`,
+      note: `Its ${count} ${count === 1 ? "card and its" : "cards and their"} notes are deleted too. This can't be undone.`,
+      width: 260,
+      items: [
+        { label: "Delete", danger: true, run: (cx) => this.removeProject(project, cx) },
+        { label: "Cancel", run: () => {} },
+      ],
+    });
+  }
+
+  columnMenu(id, cx) {
+    const cols = this.board?.columns ?? [];
+    const index = cols.findIndex((c) => c.id === id);
+    if (index < 0) return;
+    const on = (fn) => (cx) => { const col = this.board?.columns.find((c) => c.id === id); if (col) fn(col, cx); };
+    const items = [{ label: "Rename", run: on((col, cx) => this.openInline("column-rename", id, col.name, cx)) }];
+    if (index > 0) items.push({ label: "Move left", run: on((col, cx) => this.moveColumn(col, -1, cx)) });
+    if (index < cols.length - 1) items.push({ label: "Move right", run: on((col, cx) => this.moveColumn(col, 1, cx)) });
+    if (cols.length > 1) {
+      items.push({ label: "Delete", danger: true, separated: true, run: on((col, cx) => this.confirmColumnDelete(col, cx)) });
+    }
+    openMenu(cx, { items });
+  }
+
+  // A column with cards asks where they go; the server refuses to drop them.
+  confirmColumnDelete(col, cx) {
+    const others = (this.board?.columns ?? []).filter((c) => c.id !== col.id);
+    if (!others.length) return;
+    const hasCards = col.cards.length > 0
+      || (this.board?.archived ?? []).some((c) => c.column_id === col.id);
+    if (!hasCards) {
+      openMenu(cx, {
+        title: `Delete ${col.name}?`,
+        note: "This can't be undone.",
+        width: 260,
+        items: [
+          {
+            label: "Delete", danger: true,
+            run: (cx) => this.runAction(cx, () => deleteColumn(col.id), () => this.applyColumnDelete(col.id, null)),
+          },
+          { label: "Cancel", run: () => {} },
+        ],
+      });
+      return;
+    }
+    openMenu(cx, {
+      title: `Delete ${col.name}?`,
+      note: "Its cards move to the column you pick.",
+      width: 260,
+      items: [
+        ...others.map((target) => ({
+          label: `Move cards to ${target.name}`, danger: true,
+          run: (cx) => this.runAction(cx, () => deleteColumn(col.id, target.id),
+            () => this.applyColumnDelete(col.id, target.id)),
+        })),
+        { label: "Cancel", separated: true, run: () => {} },
+      ],
+    });
+  }
+
+  cardMenu(id, cx) {
+    const columnOf = () => (this.board?.columns ?? []).find((c) => c.cards.some((x) => x.id === id));
+    const col = columnOf();
+    if (!col) return;
+    const on = (fn) => (cx) => { if (columnOf()) fn(cx); };
+    const others = this.board.columns.filter((c) => c.id !== col.id);
+    openMenu(cx, {
+      items: [
+        { label: "Open", run: on(() => this.openCard(id)) },
+        ...others.map((target) => ({
+          label: `Move to ${target.name}`,
+          run: on((cx) => {
+            const to = this.board.columns.find((c) => c.id === target.id);
+            if (to) this.commitMove(id, to.id, to.cards.length, cx);
+          }),
+        })),
+        {
+          label: "Archive", separated: true,
+          run: on((cx) => this.runAction(cx, () => updateCard(id, { archived: true }), () => this.dropCard(id))),
+        },
+        { label: "Delete", danger: true, run: on((cx) => this.confirmCardDelete(id, cx)) },
+      ],
+    });
+  }
+
+  confirmCardDelete(id, cx) {
+    openMenu(cx, {
+      title: `Delete ${id}?`,
+      note: "Its notes are deleted too. This can't be undone.",
+      width: 260,
+      items: [
+        { label: "Delete", danger: true, run: (cx) => this.runAction(cx, () => deleteCard(id), () => this.dropCard(id)) },
+        { label: "Cancel", run: () => {} },
+      ],
+    });
+  }
+
   renderAddColumn(t, cx) {
-    const open = this.inline?.kind === "column-new";
-    return v_flex().id("add-column").w(160).flex_none()
-      .when(open, (el) => el.child(h_flex().h(36).items_center()
-        .child(inputField(t, this.nameState, this.nameFocused).w_full())))
-      .when(!open, (el) => el.child(h_flex().h(36).items_center()
-        .child(button(t, "add-column-btn", "Add column",
-          (cx) => this.openInline("column-new", null, "", cx), "text"))));
+    if (this.inline?.kind === "column-new") {
+      return h_flex().id("add-column").w(300).h(42).flex_none().items_center()
+        .child(inputField(t, this.nameState, this.nameFocused).w_full());
+    }
+    return h_flex().id("add-column").w(160).h(42).flex_none().gap(6).items_center().justify_center()
+      .rounded(10).border(1).border_color(t.border).cursor_pointer().text_size(12).text_color(t.dim)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.openInline("column-new", null, "", cx); })
+      .child(plus())
+      .child("Add column");
   }
 
   offlineView(t, cx) {
@@ -881,6 +956,7 @@ export class Board {
   }
 
   render(cx) {
+    deliverPick();
     const t = theme();
     const shell = v_flex().id("kanban").size_full().min_h(0).bg(t.background)
       .track_focus(this.handle)
@@ -895,13 +971,6 @@ export class Board {
     const parts = [this.projectRow(t, cx)];
     if (this.error) {
       parts.push(div().flex_none().px(24).pb(6).text_size(12).text_color(t.blocked).child(this.error));
-    }
-    const shown = this.projects.find((p) => p.id === this.projectId) ?? this.board?.project ?? null;
-    if (this.confirm?.kind === "project" && shown && shown.id === this.confirm.id) {
-      parts.push(this.projectConfirm(t, shown, cx));
-    }
-    if (this.menu?.kind === "project" && shown) {
-      parts.push(this.projectMenu(t, shown, cx));
     }
     parts.push(this.showArchived ? renderArchived(this, t, cx) : this.boardView(t, cx));
     return shell.children(parts);

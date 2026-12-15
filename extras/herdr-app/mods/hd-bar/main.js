@@ -6,16 +6,21 @@ import { h_flex } from "gpui-base";
 import { agents, run, theme, shared, setShared, openOverlay, closeOverlay, nextCommand, checking, window, settings, layout } from "herdr";
 import { ensureServer } from "./start.js";
 
+// The New button and its key (hd-bar.new in keys.json) open the same dialog.
+const openNew = () => openOverlay({ mod: "hd-new", kind: "dialog", modal: true, width: 560, height: 600 });
+
 const VIEWS = [["inbox", "Inbox", "1"], ["workspace", "Workspace", "2"], ["kanban", "Kanban", "3"]];
 
 export default class Bar extends View {
   init(_props, cx) {
     if (checking()) return;
     cx.spawn(async (cx) => { try { await ensureServer(cx); } catch {} });
-    // ⌘W: close an open peek (hd-peek), else the tab as usual.
+    // Key commands. new: the New dialog. close (⌘W): an open peek (hd-peek), else the tab as usual.
     cx.spawn(async () => {
       for (;;) {
-        if ((await nextCommand()) !== "close") continue;
+        const command = await nextCommand();
+        if (command === "new") { openNew(); continue; }
+        if (command !== "close") continue;
         const peek = shared("hd.peek");
         if (peek) { setShared("hd.peek", null); closeOverlay(peek); }
         else run("tab.close");
@@ -48,7 +53,7 @@ export default class Bar extends View {
     const newBtn = h_flex().id("new").h(28).px(12).gap(6).items_center().rounded(6).cursor_pointer()
       .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click(() => openOverlay({ mod: "hd-new", kind: "dialog", modal: true, width: 560, height: 600 }))
+      .on_click(() => openNew())
       .child(svg("mods/workspace-chrome/plus.svg").size(14))
       .child("New");
     return h_flex().id("root").size_full().items_center().pl(lights).pr(12).bg(t.surface).border_b(1).border_color(t.border)

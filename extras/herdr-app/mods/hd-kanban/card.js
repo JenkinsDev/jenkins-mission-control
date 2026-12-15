@@ -8,7 +8,8 @@ import {
   getCard, getBoard, getChanges, updateCard, moveCard, deleteCard,
   addNote, deleteNote,
 } from "./api.js";
-import { button, mark, inputField, confirmBox } from "./ui.js";
+import { button, mark, inputField } from "./ui.js";
+import { openMenu, deliverPick } from "./menu.js";
 import { openPeek } from "./open.js";
 
 const wait = (cx, ms) => new Promise((resolve) => cx.timer.after(ms, () => resolve()));
@@ -42,7 +43,6 @@ export class CardDialog {
     this.error = "";
     this.loadError = "";
     this.conflict = false;
-    this.confirmDelete = false;
     this.hoveredNote = null;
     this.titleFocused = false;
     this.descFocused = false;
@@ -248,6 +248,18 @@ export class CardDialog {
     });
   }
 
+  confirmDelete(card, cx) {
+    openMenu(cx, {
+      title: `Delete ${card.id}?`,
+      note: "Its notes are deleted too. This can't be undone.",
+      width: 260,
+      items: [
+        { label: "Delete", danger: true, run: (cx) => this.removeCard(card, cx) },
+        { label: "Cancel", run: () => {} },
+      ],
+    });
+  }
+
   removeCard(card, cx) {
     cx.spawn(async (cx) => {
       try {
@@ -317,6 +329,7 @@ export class CardDialog {
   }
 
   render(cx) {
+    deliverPick();
     const t = theme();
     const card = this.card;
     const shell = v_flex().id("card-dialog").track_focus(this.handle)
@@ -385,28 +398,10 @@ export class CardDialog {
 
     shell.child(v_flex().id("card-body").flex_1().min_h(0).overflow_y_scrollbar().children(body));
 
-    if (this.confirmDelete) {
-      shell.child(v_flex().flex_none().pt(12).child(confirmBox(t, {
-        title: `Delete ${card.id}?`,
-        note: "Its notes are deleted too. This can't be undone.",
-        actions: [
-          { id: "card-del-cancel", label: "Cancel", onClick: (cx) => { this.confirmDelete = false; cx.notify(); } },
-          {
-            id: "card-del-ok", label: "Delete", kind: "danger",
-            onClick: (cx) => {
-              this.confirmDelete = false;
-              cx.notify();
-              this.removeCard(card, cx);
-            },
-          },
-        ],
-      })));
-    } else {
-      shell.child(h_flex().flex_none().pt(12).gap(8).justify_end()
-        .when(card.archived, (el) => el.child(button(t, "card-restore", "Restore", (cx) => this.restore(card, cx))))
-        .when(!card.archived, (el) => el.child(button(t, "card-archive", "Archive", (cx) => this.archive(card, cx))))
-        .child(button(t, "card-delete", "Delete", (cx) => { this.confirmDelete = true; cx.notify(); }, "danger")));
-    }
+    shell.child(h_flex().flex_none().pt(12).gap(8).justify_end()
+      .when(card.archived, (el) => el.child(button(t, "card-restore", "Restore", (cx) => this.restore(card, cx))))
+      .when(!card.archived, (el) => el.child(button(t, "card-archive", "Archive", (cx) => this.archive(card, cx))))
+      .child(button(t, "card-delete", "Delete", (cx) => this.confirmDelete(card, cx), "danger")));
     return shell;
   }
 }

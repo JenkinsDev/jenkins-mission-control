@@ -1,20 +1,9 @@
 // The archived panel: archived cards for the shown project and archived
-// projects, each with Restore; archived projects also Delete with confirm.
+// projects, each with Restore; archived projects also Delete, which asks first.
 
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { button, confirmBox } from "./ui.js";
-
-export function projectDeleteConfirm(t, project, onCancel, onConfirm) {
-  return confirmBox(t, {
-    title: `Delete ${project.name}?`,
-    note: `Its ${project.cards ?? 0} cards and their notes are deleted too. This can't be undone.`,
-    actions: [
-      { id: `project-del-cancel-${project.id}`, label: "Cancel", onClick: (cx) => onCancel(cx) },
-      { id: `project-del-ok-${project.id}`, label: "Delete", kind: "danger", onClick: (cx) => onConfirm(cx) },
-    ],
-  });
-}
+import { button } from "./ui.js";
 
 function sectionHead(t, title, count) {
   return h_flex().h(32).flex_none().gap(8).items_center()
@@ -34,22 +23,15 @@ function archivedCardRow(board, t, card, cx) {
 }
 
 function archivedProjectRow(board, t, project, cx) {
-  const confirming = board.confirm?.kind === "project" && board.confirm.id === project.id;
   const count = project.cards ?? 0;
-  return v_flex().id(`archived-project-${project.id}`).flex_none().gap(6)
-    .child(h_flex().w_full().p(10).gap(10).items_center().rounded(8)
-      .bg(t.surface).border(1).border_color(t.border)
-      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(project.name))
-      .child(div().flex_none().text_size(12).text_color(t.dim).child(`${count} card${count === 1 ? "" : "s"}`))
-      .child(button(t, `archived-project-restore-${project.id}`, "Restore",
-        (cx) => board.restoreProject(project, cx)))
-      .child(button(t, `archived-project-delete-${project.id}`, "Delete", (cx) => {
-        board.confirm = { kind: "project", id: project.id };
-        cx.notify();
-      }, "danger")))
-    .when(confirming, (el) => el.child(projectDeleteConfirm(t, project,
-      (cx) => { board.confirm = null; cx.notify(); },
-      (cx) => { board.confirm = null; cx.notify(); board.removeProject(project, cx); })));
+  return h_flex().id(`archived-project-${project.id}`).w_full().flex_none().p(10).gap(10).items_center().rounded(8)
+    .bg(t.surface).border(1).border_color(t.border)
+    .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(project.name))
+    .child(div().flex_none().text_size(12).text_color(t.dim).child(`${count} card${count === 1 ? "" : "s"}`))
+    .child(button(t, `archived-project-restore-${project.id}`, "Restore",
+      (cx) => board.restoreProject(project, cx)))
+    .child(button(t, `archived-project-delete-${project.id}`, "Delete",
+      (cx) => board.confirmProjectDelete(project, cx), "danger"));
 }
 
 export function renderArchived(board, t, cx) {

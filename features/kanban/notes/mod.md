@@ -19,7 +19,8 @@ extras/herdr-app/mods/hd-kanban/
   start.js      starts the server through hc
   board.js      project row, columns, cards, drag
   card.js       the card dialog
-  ui.js         small shared pieces: button, mark, text field frame, confirm box
+  ui.js         small shared pieces: button, mark, text field frame
+  menu.js       opens the hd-pop floating menu and runs the pick
   open.js       a copy of hd-peek/open.js (mods can't import each other)
 extras/herdr-app/mods/hd-bar/main.js     third view entry, starts the server
 extras/herdr-app/mods/hd-bar/start.js    a copy of hd-kanban/start.js
@@ -113,8 +114,8 @@ Inline name fields (new project, rename project, new column, rename
 column) are one `InputState` reused, Enter saves, Esc cancels, an empty
 value cancels.
 
-Deleting: a project, a column or a card asks first with an inline confirm
-box like the Inbox's close confirm. A column that has cards also asks
+Deleting: a project, a column or a card asks first in a floating
+`hd-pop` popup at the pointer. A column that has cards also asks
 which column takes them (the others listed as buttons); if it is the only
 column the delete is not offered. Text for a project: `Delete <name>?` and
 `Its <n> cards and their notes are deleted too. This can't be undone.`

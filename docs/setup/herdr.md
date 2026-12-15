@@ -29,10 +29,12 @@ every start: don't track them.
 - `kanban` is the project view: the title bar and the `hd-kanban` board,
   with no usage meters. See [kanban.md](kanban.md) for the server behind it.
 - ⌘1 shows Inbox, ⌘2 Workspace, ⌘3 Kanban. ⌘⌥1–9 select tabs, ⌃1–9 spaces.
+- ⌘N opens our New dialog (`hd-bar.new`), the same one as the New button in
+  the title bar. On Linux it is Ctrl+Shift+N. Herdr's own `space.new` has no
+  key now.
 - Linux has its own keys file, `keys.linux.json`, because Cmd is the Super
   key there and the desktop takes it. It is Herdr's Linux keymap plus ours:
-  Ctrl+Alt+1 shows Inbox, Ctrl+Alt+2 Workspace, Ctrl+Alt+3 Kanban,
-  Ctrl+Shift+S settles a tab.
+  Ctrl+Alt+1 shows Inbox, Ctrl+Alt+2 Workspace, Ctrl+Alt+3 Kanban.
   Tabs are Ctrl+1–9 and spaces Alt+1–9, as in Herdr. `install.sh` links the
   one for this machine as `keys.json`. A key change goes in both files.
 - `ctrl-alt-shift-escape` always goes back to `main`.
@@ -49,15 +51,17 @@ every start: don't track them.
 | `hd-inbox` | Inbox: lead agents as state cards with their sub-agents, Reply/Peek/Open, ✕ with a confirm |
 | `hd-peek` | Our peek: a dialog with a bar (Next waiting, Open or Keep as tab, close) over the live terminal |
 | `hd-new` | New dialog: pick a space or search folders, agent or hc template, first message, space name and colour. Opens prefilled when given `folder` and `brief` props |
-| `hd-kanban` | Kanban: projects as pills, columns of cards with drag between them, a card dialog with description, notes and Start agent, and an Archived panel |
-| `hd-tabs` | Clone of Herdr's `sheet-tabs`: hides settled tabs behind "N settled", auto-settles idle tabs, `hd-tabs.settle` (⌃⇧S) |
-| `hd-menu` | Clone of Herdr's `menu` with Settle in the tab menu |
+| `hd-kanban` | Kanban: projects as pills, columns as wells with a header bar that drags to reorder them, cards that drag between columns, a card dialog with description, notes and Start agent, and an Archived panel. A right click, a click with Alt held, or the three-dot button opens a floating menu for a card, a column or a project, and deletes ask in the same kind of popup |
+| `hd-pop` | The floating menu our mods share: a popup at the pointer that shows the items it is given, with an optional title and note for confirms, and reports the pick. `hd-kanban/menu.js` opens it |
+| `hd-tabs` | Clone of Herdr's `sheet-tabs` that sits under `hd-bar`: no room left for the window buttons, a ring for working tabs, and our tab menu. It lists every tab and settles none |
+| `hd-menu` | Clone of Herdr's `menu`. It is the same as Herdr's now that Settle is gone from the tab menu |
 | `hd-side` | Clone of Herdr's `sheet-side`: spaces as cards with their agents nested inside, each agent under its own name, helpers under their lead; a still ring for working |
 | `hd-usage` | What's left on each plan, as cards (Inbox) or horizontal bar rows (Workspace sidebar); meters are aqua, yellow at 30% left, red at 10% |
 
 - Mods can't import each other's files: `hd-inbox/open.js` is a copy of
   `hd-peek/open.js`, and so is `hd-kanban/open.js`. `hd-bar/start.js` is a
-  copy of `hd-kanban/start.js`. Keep each pair the same.
+  copy of `hd-kanban/start.js`. Keep each pair the same. To use the `hd-pop`
+  menu from another mod, copy `hd-kanban/menu.js` into it.
 - `hd-tabs`, `hd-menu` and `hd-side` are ours now; Herdr's updates to
   `sheet-tabs`, `menu` and `sheet-side` don't reach them.
 - `hd-usage` runs `extras/herdr-usage/collect.mjs` every 5 minutes on each

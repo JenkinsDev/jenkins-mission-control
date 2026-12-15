@@ -1,14 +1,18 @@
 // Small shared pieces for the kanban board and card dialog: buttons, the Inbox
-// status mark, the text field frame, and the inline confirm box.
+// status mark, and the text field frame.
 
 import { div } from "gpui-kit";
-import { h_flex, v_flex, Input } from "gpui-base";
+import { h_flex, Input } from "gpui-base";
+
+// A press on a button stays with the button: it never starts a drag of what is under it.
+const keepPress = (_e, cx) => cx.stop_propagation();
 
 export function button(t, id, child, onClick, kind = "plain") {
   if (kind === "text") {
     return h_flex().id(id).h(28).px(8).flex_none().items_center().rounded(6).cursor_pointer()
       .text_size(12).text_color(t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", keepPress)
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
       .child(child);
   }
@@ -19,6 +23,7 @@ export function button(t, id, child, onClick, kind = "plain") {
     .bg(ghost ? "#00000000" : danger ? t.blocked + "26" : primary ? t.accent + "26" : t.raised)
     .text_color(ghost ? t.dim : t.foreground)
     .hover((s) => s.border_color(t.dim).text_color(t.foreground))
+    .on_mouse_down("left", keepPress)
     .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
     .child(child);
 }
@@ -35,12 +40,4 @@ export function mark(t, status, size = 16) {
 export function inputField(t, state, focused) {
   return Input.new(state).h(32).px(10).items_center().rounded(6).border(1)
     .border_color(focused ? t.accent : t.input).bg(t.background).text_size(13).text_color(t.foreground);
-}
-
-export function confirmBox(t, { title, note, actions = [] }) {
-  return v_flex().w_full().p(12).gap(8).rounded(8).bg(t.raised).border(1).border_color(t.border)
-    .child(div().text_size(13).font_semibold().text_color(t.foreground).child(title))
-    .when(Boolean(note), (el) => el.child(div().text_size(12).text_color(t.dim).child(note)))
-    .child(h_flex().gap(8).flex_wrap().justify_end()
-      .children(actions.map((a) => button(t, a.id, a.label, a.onClick, a.kind ?? "plain"))));
 }

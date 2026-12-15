@@ -1,6 +1,6 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, nextCommand } from "herdr";
+import { spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
@@ -57,61 +57,12 @@ export default class Tabs extends View {
       this.menu.focus.focus();
       return;
     }
-    // Opened as the popup listing settled tabs.
-    if (props()?.settled) {
-      this.menu = { settled: true, at: 0, focus: cx.focus_handle(), scroll: ScrollHandle.new() };
-      this.menu.focus.focus();
-      return;
-    }
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
     this.shown = [];
     this.widths = new Map();
     this.edges = { left: [], right: [] };
-    this.settling = new Set();
-    if (!checking()) {
-      cx.timer.every(60000, (cx) => { if (this.autoSettle()) cx.notify(); });
-      cx.spawn(async (cx) => {
-        for (;;) {
-          const command = await nextCommand();
-          if (command === "settle" && this.settleShown()) cx.notify();
-        }
-      });
-    }
-  }
-
-  // Settle idle tabs of the shown space that are not shown. Shells have null status and never settle.
-  autoSettle() {
-    if (checking()) return false;
-    const space = spaces().find(p => p.active);
-    if (!space) return false;
-    const ids = new Set(space.tabs.map(tab => tab.id));
-    for (const id of this.settling) if (!ids.has(id)) this.settling.delete(id);
-    for (const tab of space.tabs)
-      if (tab.settled || tab.active || tab.status !== "idle") this.settling.delete(tab.id);
-    let ran = false;
-    for (const tab of space.tabs) {
-      if (tab.active || tab.settled || tab.status !== "idle" || this.settling.has(tab.id)) continue;
-      this.settling.add(tab.id);
-      run("tab.settle", { id: tab.id });
-      ran = true;
-    }
-    return ran;
-  }
-
-  // ⌃⇧S: settle the shown tab and show the next unsettled one.
-  settleShown() {
-    const space = spaces().find(p => p.active);
-    if (!space) return false;
-    const shown = space.tabs.find(tab => tab.active);
-    if (!shown) return false;
-    const next = space.tabs.find(tab => tab.id !== shown.id && !tab.settled);
-    if (!next) return false;
-    this.settling.add(shown.id);
-    run("tab.settle", { id: shown.id });
-    run("tab.select", { id: next.id });
-    return true;
   }
 
   // The scroll position only settles after layout: look once things have moved.
@@ -238,11 +189,9 @@ export default class Tabs extends View {
     const close = () => closeOverlay(props().overlay);
     const allPanes = panes();
     const spaceTabs = spaces().find(s => s.active)?.tabs ?? [];
-    const tabs = this.menu.settled
-      ? spaceTabs.filter(tab => tab.settled)
-      : spaceTabs.filter(tab => this.menu.ids.includes(tab.id));
+    const tabs = spaceTabs.filter(tab => this.menu.ids.includes(tab.id));
     const pick = tab => { close(); run("tab.select", { id: tab.id }); };
-    return v_flex().id(this.menu.settled ? "settled-tabs" : "hidden-tabs").track_focus(this.menu.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
+    return v_flex().id("hidden-tabs").track_focus(this.menu.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .when(tabs.length > 9, el => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.menu.scroll))
       .on_key_down((e, cx) => {
         if (e.key === "escape") close();
@@ -271,11 +220,10 @@ export default class Tabs extends View {
   render(cx) {
     const t = theme();
     if (this.menu) return this.renderMenu(t);
-    this.autoSettle();
     const space = spaces().find(p => p.active);
     const allTabs = space?.tabs ?? [];
-    const shown = allTabs.filter(tab => !tab.settled);
-    const settled = allTabs.filter(tab => tab.settled);
+    // Every tab is listed: we don't settle tabs, and one Herdr still marks settled stays in the strip.
+    const shown = allTabs;
     const active = shown.findIndex(tab => tab.active);
     const selected = shown[active]?.id;
     const allPanes = panes();
@@ -418,14 +366,6 @@ export default class Tabs extends View {
         .when(hiddenLeft.length > 0, el => el.child(fade("left")))
         .when(hiddenRight.length > 0, el => el.child(fade("right"))))
       .when(hiddenRight.length > 0, el => el.child(more("right", hiddenRight)))
-      .when(settled.length > 0, el => el.child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center().ml(6)
-        .child(h_flex().id("tab-settled").h(22).px(8).items_center().rounded(6).border(1).border_color(t.border)
-          .text_size(11).text_color(t.dim).cursor_pointer().hover(s => s.text_color(t.foreground))
-          .accessibility_label(`${settled.length} settled tabs`).tooltip(`${settled.length} settled`)
-          .on_mouse_down("left", stop)
-          .on_click(() => openOverlay({ mod: "hd-tabs", kind: "popup", width: 220,
-            height: Math.min(310, settled.length * 31 + 10), props: { settled: true } }))
-          .child(`${settled.length} settled`))))
       .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
         .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))))
       .child(div().flex_1())
