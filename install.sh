@@ -37,21 +37,37 @@ if [ -e "$SHARE" ] && [ ! -L "$SHARE" ]; then
 fi
 [ "$REPO" = "$SHARE" ] || link "$SHARE" "$REPO"
 
-command -v skillshare >/dev/null || brew install skillshare
+# skillshare: Homebrew when it's there (macOS, or Linux if you use it),
+# otherwise upstream's install script, which works on any Linux and puts the
+# binary in ~/.local/bin without sudo.
+export PATH="$HOME/.local/bin:$PATH"
+if ! command -v skillshare >/dev/null; then
+  if command -v brew >/dev/null; then brew install skillshare
+  else curl -fsSL https://raw.githubusercontent.com/runkids/skillshare/main/install.sh | sh
+  fi
+fi
+command -v skillshare >/dev/null || { echo "Couldn't install skillshare. See https://github.com/runkids/skillshare" >&2; exit 1; }
 link "$SKILLSHARE_FILE" "$REPO/config/skillshare.yaml"
 git -C "$REPO" config core.hooksPath .githooks
 
 # Herdr recreates missing config files instantly, and its layouts/ and mods/
 # folders also hold Herdr's own files, so link each of ours one by one.
 for f in "$REPO"/extras/herdr-app/*; do
-  case "$(basename "$f")" in layouts|themes|mods) continue ;; esac
+  case "$(basename "$f")" in layouts|themes|mods|keys*.json) continue ;; esac
   link "$HERDR_HOME/$(basename "$f")" "$f"
 done
+# keys.json uses macOS's Cmd; Linux gets its own file in Herdr's Linux style.
+if [ "$(uname)" = Darwin ]; then keys="keys.json"; else keys="keys.linux.json"; fi
+link "$HERDR_HOME/keys.json" "$REPO/extras/herdr-app/$keys"
 for f in "$REPO"/extras/herdr-app/layouts/*.json "$REPO"/extras/herdr-app/themes/*.json "$REPO"/extras/herdr-app/mods/*/; do
   [ -e "$f" ] || continue
   f="${f%/}"
   link "$HERDR_HOME/$(basename "$(dirname "$f")")/$(basename "$f")" "$f"
 done
+
+# The usage meters (hd-usage) run extras/herdr-usage/collect.mjs, which needs its packages.
+if command -v npm >/dev/null; then npm install --prefix "$REPO/extras/herdr-usage" --no-audit --no-fund
+else echo "npm not found: install Node 20+ for the usage meters, then run ./install.sh again" >&2; fi
 
 "$REPO/scripts/normalize-config.sh"
 "$REPO/scripts/build-agents-md.sh"

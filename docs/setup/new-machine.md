@@ -12,7 +12,8 @@
      paths stay fixed.
 2. Install the agents you use (Claude Code, Codex, OpenCode, Antigravity)
    and Herdr. Start Herdr once so `~/.config/herdr-app` exists.
-3. Run `./install.sh`. It installs skillshare with Homebrew if needed.
+3. Run `./install.sh`. It installs skillshare if needed: with Homebrew when
+   present, otherwise with skillshare's own install script (`~/.local/bin`).
    Anything it replaces is backed up next to the original as
    `<file>.bak-<timestamp>`.
 4. Set by hand (not managed by the repo):
