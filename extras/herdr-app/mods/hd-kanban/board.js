@@ -14,6 +14,7 @@ import { button, mark, inputField } from "./ui.js";
 import { renderArchived } from "./archived.js";
 import { openMenu, deliverPick } from "./menu.js";
 import { sky } from "./sky.js";
+import { startAgentOn } from "./agent.js";
 
 const wait = (cx, ms) => new Promise((resolve) => cx.timer.after(ms, () => resolve()));
 const plus = () => svg("mods/workspace-chrome/plus.svg").size(14);
@@ -922,11 +923,13 @@ export class Board {
     const columnOf = () => (this.board?.columns ?? []).find((c) => c.cards.some((x) => x.id === id));
     const col = columnOf();
     if (!col) return;
+    const card = col.cards.find((x) => x.id === id);
     const on = (fn) => (cx) => { if (columnOf()) fn(cx); };
     const others = this.board.columns.filter((c) => c.id !== col.id);
     openMenu(cx, {
       items: [
         { label: "Open", run: on(() => this.openCard(id)) },
+        ...(card.agent ? [] : [{ label: "Start agent", run: on(() => startAgentOn(card, this.board.project)) }]),
         ...others.map((target) => ({
           label: `Move to ${target.name}`,
           run: on((cx) => {

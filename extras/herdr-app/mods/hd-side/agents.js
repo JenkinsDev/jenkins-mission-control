@@ -1,6 +1,7 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
+import { openMenu } from "./menu.js";
 
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = status => rank[status] ?? 0;
@@ -185,6 +186,37 @@ export class AgentList {
     if (this.persist) localStorage.setItem("agents.changed", JSON.stringify(this.changed));
   }
 
+  // Right click or Alt click on an agent or a helper. `open` shows it; closing ends
+  // it and every helper under it (`kids`, addresses), and takes them off hc's list.
+  agentMenu(cx, name, address, kids, open) {
+    openMenu(cx, { items: [
+      { label: "Open", run: open },
+      { label: "Close", danger: true, separated: true, run: cx => this.confirmCloseOut(cx, name, address, kids) },
+    ] });
+  }
+
+  confirmCloseOut(cx, name, address, kids) {
+    const helpers = kids.length ? ` and its ${kids.length} ${kids.length === 1 ? "helper" : "helpers"}` : "";
+    openMenu(cx, {
+      title: `Close ${name}?`, note: `This ends it${helpers}. It can't be undone.`, width: 260,
+      items: [
+        { label: "Close", danger: true, run: cx => this.closeOut(cx, address, kids) },
+        { label: "Cancel", run: () => {} },
+      ],
+    });
+  }
+
+  closeOut(cx, address, kids) {
+    // Herdr ends the terminal and what it started, and closes its pane. It spares a helper
+    // that has its own pane, and closing out means those too, so each one is ended by name.
+    run("terminal.kill", { terminal: address });
+    cx.spawn(async () => {
+      for (const target of [...kids].reverse().concat(address)) {
+        try { await hc(["kill", target]); await hc(["rm", target]); } catch {}
+      }
+    });
+  }
+
   row(t, a, { label, detail }, members, now, byPriority, folded, forced) {
     const toggle = (_e, cx) => {
       cx.stop_propagation();
@@ -196,6 +228,8 @@ export class AgentList {
     const pic = appIcon(a.program, 15, t);
     const full = byPriority || a.pinned;
     const title = full ? a.space_name || label : detail ?? (/^\d+$/.test(label) ? a.program?.name || label : label);
+    const open = () => run("pane.focus", { pane: a.pane });
+    const menu = cx => this.agentMenu(cx, title, a.address, members.map(m => m.terminal.address), open);
     const helperStatus = members.reduce((top, kid) => urgency(kid.status) > urgency(top) ? kid.status : top, null);
     return h_flex().id(`agent-${a.address}`).h(30).px(8).gap(7).rounded(7).flex_none().items_center()
       .when(a.focused, el => el.bg(t.selected))
@@ -206,7 +240,8 @@ export class AgentList {
         else if (this.hovered === a.address) this.hovered = null;
         cx.notify();
       })
-      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .on_click((e, cx) => e.modifiers?.alt ? menu(cx) : open())
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); menu(cx); })
       .when(Boolean(pic), el => el.child(div().id(`agent-icon-${a.address}`).flex_none().child(pic)
         .when(members.length > 0 && !forced, icon => icon.on_click(toggle))))
       .child(h_flex().flex_1().min_w(0).items_center().gap(5)
@@ -233,16 +268,20 @@ export class AgentList {
       .child(mark(t, a.status, byPriority && !a.pinned));
   }
 
-  subRow(t, parent, { terminal: k, status, lines }, shown, listed, byPriority) {
+  subRow(t, parent, { terminal: k, status, lines, kids = [] }, shown, listed, byPriority) {
     const pic = appIcon(k.program, 14, t);
+    const name = k.name || k.template || k.program?.name || k.address;
+    const open = () => run(listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address });
+    const menu = cx => this.agentMenu(cx, name, k.address, kids, open);
     return h_flex().id(`helper-${parent}-${k.address}`).h(26).pl(28).pr(8).rounded(7).flex_none().items_center()
       .when(k.address === shown, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
-      .on_click(() => run(listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }))
+      .on_click((e, cx) => e.modifiers?.alt ? menu(cx) : open())
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); menu(cx); })
       .children(lines.map(line => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(line), el => el.border_l(1.5).border_color(t.input))
         .when(line === "└" || line === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
-      .child(div().flex_1().min_w(0).truncate().text_color(k.address === shown ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .child(div().flex_1().min_w(0).truncate().text_color(k.address === shown ? t.foreground : t.muted).child(name))
       .child(mark(t, status, byPriority));
   }
 
@@ -260,7 +299,8 @@ export class AgentList {
       return members.flatMap((k, i) => {
         const last = i === members.length - 1;
         const status = listed.get(k.address) ?? (k.status === "error" ? "blocked" : k.status === "done" ? "idle" : k.status);
-        return [{ terminal: k, status, lines: [...lead, last ? "└" : "├"] }, ...tree(k.address, [...lead, last ? "" : "│"])];
+        const under = tree(k.address, [...lead, last ? "" : "│"]);
+        return [{ terminal: k, status, lines: [...lead, last ? "└" : "├"], kids: under.map(u => u.terminal.address) }, ...under];
       });
     };
     const helpers = new Map(list.map(a => [a.address, tree(a.address)]));

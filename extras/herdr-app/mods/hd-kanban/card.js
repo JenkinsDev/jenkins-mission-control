@@ -14,6 +14,7 @@ import {
 import { button, mark } from "./ui.js";
 import { openMenu, deliverPick } from "./menu.js";
 import { openPeek } from "./open.js";
+import { startAgentOn } from "./agent.js";
 import { sky } from "./sky.js";
 
 const HERO = 116; // the sky strip's height
@@ -211,15 +212,8 @@ export class CardDialog {
   startAgent(card) {
     const project = this.board?.project;
     if (!project) return;
-    const parts = [`Work on kanban card ${card.id}: ${card.title}`];
-    if (card.description) parts.push(card.description);
-    parts.push("The card is on the mc-kanban MCP server. Read it with get_card. Claim it with claim_card, giving your $HC_TERMINAL_ID as the agent. Add a note when you start, when you finish and when you are blocked, and move the card to the column that fits as you go.");
-    const brief = parts.join("\n\n");
     closeOverlay(props().overlay);
-    openOverlay({
-      mod: "hd-new", kind: "dialog", width: 560, height: 600,
-      props: { folder: project.folder, brief },
-    });
+    startAgentOn(card, project);
   }
 
   submitNote(cx) {

@@ -57,18 +57,19 @@ every start: don't track them.
 | `hd-bar` | Title bar on all three views: Inbox/Workspace/Kanban switch with the waiting count, New. Starts the kanban server when it isn't running |
 | `hd-inbox` | Inbox: lead agents as state cards with their sub-agents, Reply/Peek/Open, ✕ with a confirm |
 | `hd-peek` | Our peek: a dialog with a bar (Next waiting, Open or Keep as tab, close) over the live terminal |
-| `hd-new` | New dialog: pick a space or search folders, agent or hc template, first message, space name and colour. Opens prefilled when given `folder` and `brief` props |
+| `hd-new` | New dialog: pick a space or search folders, agent or hc template, first message, space name and colour. Opens prefilled when given `folder` and `brief` props. With a `show` prop it switches to that view once the agent starts, which is how a start from a kanban card lands on the new tab in Workspace |
 | `hd-kanban` | Kanban: projects as pills, columns as wells with a header bar that drags to reorder them, cards that drag between columns (the dragged card or column follows the pointer and an outlined slot shows where it lands), a card dialog (a strip of the sky on top, the card's title, description and notes on the left, its column, agent, Archive and Delete on the right), and an Archived panel. A right click or a click with Alt held opens a floating menu for a card, a column or a project, and a column also has a three-dot button for it, and deletes ask in the same kind of popup. Behind the board is a night sky picture (`sky/night.jpg`) with an aurora: three transparent layers that Herdr fades and drifts with its native loops, since mods have no shaders. `scripts/make-aurora.py` draws the layers |
 | `hd-pop` | The floating menu our mods share: a popup at the pointer that shows the items it is given, with an optional title and note for confirms, and reports the pick. `hd-kanban/menu.js` opens it |
 | `hd-tabs` | Clone of Herdr's `sheet-tabs` that sits under `hd-bar`: no room left for the window buttons, a ring for working tabs, and our tab menu. It lists every tab and settles none |
 | `hd-menu` | Clone of Herdr's `menu`. It is the same as Herdr's now that Settle is gone from the tab menu |
-| `hd-side` | Clone of Herdr's `sheet-side`: spaces as cards with their agents nested inside, each agent under its own name, helpers under their lead; a still ring for working |
+| `hd-side` | Clone of Herdr's `sheet-side`: spaces as cards with their agents nested inside, each agent under its own name, helpers under their lead; a still ring for working. It has no search field and no Spaces heading: the list of spaces starts at the top, and new spaces and agents come from the New dialog. A right click or Alt click on an agent or helper opens a menu with Open and Close, which asks first and then ends that terminal and every helper under it. It can't be folded or hidden: there is no fold button or shortcut, and the layout keeps it between 220 and 480 wide |
 | `hd-usage` | What's left on each plan, as cards (Inbox) or horizontal bar rows (Workspace sidebar); meters are aqua, yellow at 30% left, red at 10% |
 
 - Mods can't import each other's files: `hd-inbox/open.js` is a copy of
   `hd-peek/open.js`, and so is `hd-kanban/open.js`. `hd-bar/start.js` is a
   copy of `hd-kanban/start.js`. Keep each pair the same. To use the `hd-pop`
-  menu from another mod, copy `hd-kanban/menu.js` into it.
+  menu from another mod, copy `hd-kanban/menu.js` into it. `hd-side/menu.js`
+  is such a copy; keep the two the same.
 - `hd-tabs`, `hd-menu` and `hd-side` are ours now; Herdr's updates to
   `sheet-tabs`, `menu` and `sheet-side` don't reach them.
 - `hd-usage` runs `extras/herdr-usage/collect.mjs` every 5 minutes on each

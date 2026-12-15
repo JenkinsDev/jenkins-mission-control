@@ -22,6 +22,7 @@ extras/herdr-app/mods/hd-kanban/
   ui.js         small shared pieces: button, mark, text field frame
   menu.js       opens the hd-pop floating menu and runs the pick
   open.js       a copy of hd-peek/open.js (mods can't import each other)
+  agent.js      opens the New dialog to start an agent on a card
 extras/herdr-app/mods/hd-bar/main.js     third view entry, starts the server
 extras/herdr-app/mods/hd-bar/start.js    a copy of hd-kanban/start.js
 extras/herdr-app/mods/hd-new/main.js     accepts prefill props
@@ -156,9 +157,14 @@ replaces text the person is editing.
 - Footer: `Archive` and `Delete` (delete asks first).
 
 ### Start agent
-Closes the card dialog and opens the New dialog:
-`openOverlay({ mod: "hd-new", kind: "dialog", modal: true, width: 560,
-height: 600, props: { folder: project.folder, brief } })`, where `brief` is:
+`agent.js` has `startAgentOn(card, project)`. The card dialog's button uses
+it after closing itself, and so does `Start agent` in a card's menu on the
+board, which is offered when the card has no agent. It opens the New dialog:
+`openOverlay({ mod: "hd-new", kind: "dialog", width: 560, height: 600,
+props: { folder: project.folder, brief, show: "workspace" } })`. `show` makes
+the New dialog switch to the Workspace view once the agent starts, where its
+new tab is the shown one. From the board the card has no description loaded,
+so the brief leaves it out and the agent reads it with get_card. `brief` is:
 ```
 Work on kanban card <id>: <title>
 

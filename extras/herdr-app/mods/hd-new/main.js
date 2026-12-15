@@ -133,7 +133,7 @@ export default class NewDialog extends View {
     this.whereScroll = ScrollHandle.new();
     this.handle = cx.focus_handle();
 
-    this.where = InputState.new({ placeholder: "Search spaces and folders, or type a path" });
+    this.where = InputState.new({ placeholder: "Search spaces, or type a folder to make a new one" });
     this.whereFocused = true;
     this.where.on("change", (_e, cx) => this.onQuery(cx));
     this.where.on("submit", (_e, cx) => {
@@ -376,7 +376,7 @@ export default class NewDialog extends View {
     if (this.started) return;
     const target = this.target;
     if (!target) {
-      this.error = "Pick where it should go.";
+      this.error = "Pick a space first.";
       cx.notify();
       return;
     }
@@ -397,6 +397,7 @@ export default class NewDialog extends View {
       if (tabName) args.name = tabName;
       closeOverlay(overlay);
       run("tab.new", args);
+      this.showStarted();
       return;
     }
     const spaceName = (this.spaceName?.value() ?? "").trim() || base(target.folder);
@@ -408,6 +409,7 @@ export default class NewDialog extends View {
     const before = new Set(spaces().map((s) => s.id));
     this.started = true;
     run("space.new", args);
+    this.showStarted();
     const created = () => spaces().find((s) => !before.has(s.id) && s.name === spaceName
       && sameFolder(s.folder, folder) && (s.machine ?? null) === machine);
     const found = created();
@@ -429,6 +431,12 @@ export default class NewDialog extends View {
       }
       closeOverlay(overlay);
     });
+  }
+
+  // Opened from another view with `show`: go to that view, where the new tab is.
+  showStarted() {
+    const name = props()?.show;
+    if (typeof name === "string" && name && shared("layout") !== name) run("layout.switch", { name });
   }
 
   key(e, cx) {
@@ -544,12 +552,14 @@ export default class NewDialog extends View {
       const note = this.folderLoading ? "Searching folders…"
         : this.foldersError ? "Could not search folders."
         : q ? `No folder matches "${q}".`
-        : "No spaces open. Type a folder name or path.";
+        : "No spaces are open. Type a folder name or path to make one.";
       items.push(div().flex_none().px(8).py(6).text_size(12).text_color(t.dim).child(note));
     }
     const heights = rows.reduce((n, r) => n + (r.kind === "head" ? 26 : 30), 0);
     const listHeight = Math.min(160, Math.max(32, heights));
     return v_flex().flex_none().gap(0)
+      .child(div().flex_none().pb(8).text_size(12).line_height("17px").text_color(t.dim)
+        .child("Pick an open space and the agent starts in a new tab there. For a new space, type a folder name or path and pick the folder."))
       .child(Input.new(this.where).h(32).px(10).items_center().rounded(6).border(1)
         .border_color(this.whereFocused ? t.accent : t.input).bg(t.background).text_size(13).text_color(t.foreground))
       // The frame keeps its padding; only the rows inside scroll.
@@ -579,7 +589,7 @@ export default class NewDialog extends View {
     const chosen = this.selectedChoice();
     const label = (text) => div().flex_none().pt(12).pb(4).text_size(11).text_color(t.dim).child(text);
     const body = [];
-    body.push(div().flex_none().text_size(11).text_color(t.dim).child("Where"));
+    body.push(div().flex_none().text_size(11).text_color(t.dim).child(target?.kind === "folder" ? "New space" : "Space"));
     body.push(div().flex_none().h(4));
     body.push(this.renderWhere(t, cx));
     body.push(label("Agent"));

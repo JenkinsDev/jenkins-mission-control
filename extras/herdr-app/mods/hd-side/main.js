@@ -1,10 +1,11 @@
-import { View, div, image } from "gpui-kit";
+import { View, div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { agents, checking, keys, layout, openOverlay, props, run, spaces, theme, updates, window } from "herdr";
+import { agents, checking, layout, openOverlay, props, run, spaces, theme, updates } from "herdr";
 import { AgentList, groupedBySpace } from "./agents.js";
-import { SidebarMenu, formatShortcut, icon } from "./menus.js";
+import { SidebarMenu, icon } from "./menus.js";
 import { SpaceList } from "./spaces.js";
-import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
+import { deliverPick } from "./menu.js";
+import { SIDEBAR, findNode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
 export default class SheetSide extends View {
   init(_props, cx) {
@@ -28,31 +29,9 @@ export default class SheetSide extends View {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action).child(icon(glyph, 15));
   }
 
-  search(t, mac, width) {
-    const hint = formatShortcut(keys().find(k => k.section === "global" && k.action === "app.palette")?.keys, mac);
-    return h_flex().id("sheet-search").h(28).flex_1().min_w(0).items_center().px(9).gap(8).rounded(7)
-      .bg(t.hover).text_color(t.dim).hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer()
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => run("app.palette"))
-      .child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none())
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).child("Search or run"))
-      .when(Boolean(hint) && width >= 210, el => el.child(div().flex_none().text_size(11).child(hint)));
-  }
-
-  top(t, narrow, mac, width) {
-    const label = narrow ? "Expand sidebar" : sidebarMode() === "hide" ? "Hide sidebar" : "Fold sidebar";
-    const toggle = this.button(t, "sheet-sidebar-toggle", "sidebar", label,
-      toggleSidebar);
-    const hasLights = mac && !window()?.fullscreen;
-    if (narrow) {
-      // The bottom expand button stays clear of the native title bar at any zoom.
-      const rail = h_flex().size_full().justify_center();
-      return hasLights && window()?.titlebar === "none" ? rail : rail.pt(11).items_center().child(toggle);
-    }
-
-    // The window buttons take this row's left side, so the search field sits under them.
-    // pt(11): the row's middle meets the tab labels' (46 - 35/2), one line across the top.
-    if (hasLights) return h_flex().size_full().pt(11).pr(8).items_center().justify_end().child(toggle);
-    return h_flex().size_full().pt(11).pl(10).pr(8).gap(3).items_center().child(this.search(t, mac, width)).child(toggle);
+  // Only the window's drag area: the row keeps the first space clear of the window buttons.
+  top() {
+    return div().size_full();
   }
 
   // "Agents 12": the window has no status row to count them. Grouped by space, no
@@ -62,15 +41,6 @@ export default class SheetSide extends View {
     const needs = groupedBySpace() ? list.filter(a => a.status === "blocked").length : 0;
     return h_flex().gap(6).items_center().child("Agents")
       .when(list.length > 0, el => el.child(div().text_color(t.dim).opacity(0.8).child(String(list.length))))
-      .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`${needs} ${needs === 1 ? "needs" : "need"} you`)));
-  }
-
-  // "Spaces 5 agents 1 needs you": the agents live in the space cards, so the heading counts them.
-  spacesTitle(t) {
-    const list = agents();
-    const needs = list.filter(a => a.status === "blocked").length;
-    return h_flex().gap(6).items_center().child("Spaces")
-      .when(list.length > 0, el => el.child(div().text_color(t.dim).opacity(0.8).child(`${list.length} agent${list.length === 1 ? "" : "s"}`)))
       .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`${needs} ${needs === 1 ? "needs" : "need"} you`)));
   }
 
@@ -110,8 +80,7 @@ export default class SheetSide extends View {
     cx.notify();
   }
 
-  spaceList(t, narrow, mac, width) {
-    const searchRow = mac && !narrow && !window()?.fullscreen;
+  spaceList(t, narrow) {
     const allSpaces = spaces();
     this.spaces.agentRows = narrow ? null : this.agents.bySpace(t, allSpaces.map(s => s.id));
     const spaceRows = this.spaces.rows(t, narrow, allSpaces);
@@ -126,11 +95,7 @@ export default class SheetSide extends View {
       .on_window_mouse_move((e, cx) => {
         if (e.pressed_button !== "left") this.cancelSpaceDrag(cx);
       })
-      .when(searchRow, el => el.child(h_flex().flex_none().px(8).child(this.search(t, mac, width))))
-      .child(this.heading(t, narrow ? "" : this.spacesTitle(t)).mt(1).mx(narrow ? 0 : 8)
-        .when(narrow, el => el.justify_center().px(0))
-        .child(this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new"))))
-      .child(v_flex().id("sheet-spaces").flex_1().min_h(0).px(narrow ? 0 : 8)
+      .child(v_flex().id("sheet-spaces").flex_1().min_h(0).pt(4).px(narrow ? 0 : 8)
         .overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
         .on_size_change((_size, cx) => {
           if (this.spaces.activeAt < 0) return;
@@ -159,18 +124,19 @@ export default class SheetSide extends View {
   }
 
   render() {
+    deliverPick();
     const t = theme();
     if (this.menu) return this.menu.render(t);
     const root = layout();
     const node = findNode(root, SIDEBAR.id);
-    const width = node?.size?.px ?? DEFAULT_SIDEBAR_WIDTH;
-    const narrow = !expanded(width);
+    // The layout keeps the sidebar at 220 or wider, so the folded rail is never drawn.
+    const narrow = false;
     if (this.part === "top") rememberWidth(root, node);
     switch (this.part) {
-      case "top": return this.top(t, narrow, window()?.platform === "macos", width);
+      case "top": return this.top();
       case "foot": return this.footer(t, narrow);
       case "agents": return this.agents ? this.agentList(t, narrow) : div().size_full();
-      default: return this.spaces ? this.spaceList(t, narrow, window()?.platform === "macos", width) : div().size_full();
+      default: return this.spaces ? this.spaceList(t, narrow) : div().size_full();
     }
   }
 }
