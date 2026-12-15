@@ -13,9 +13,12 @@ import { ensureServer } from "./start.js";
 import { button, mark, inputField } from "./ui.js";
 import { renderArchived } from "./archived.js";
 import { openMenu, deliverPick } from "./menu.js";
+import { sky } from "./sky.js";
 
 const wait = (cx, ms) => new Promise((resolve) => cx.timer.after(ms, () => resolve()));
 const plus = () => svg("mods/workspace-chrome/plus.svg").size(14);
+// How solid a column is over the sky behind it (hex alpha).
+const WELL = "c4";
 const more = () => svg("mods/hd-kanban/more.svg").size(18);
 // The place a dragged card or column will land: an empty outline of its size.
 const slot = (t, height) => div().flex_none().rounded(8).border(1).border_dashed().border_color(t.accent + "99").bg(t.accent + "14")
@@ -726,7 +729,7 @@ export class Board {
     const target = cardDrag?.overColumn === col.id;
 
     const header = h_flex().id(`column-header-${col.id}`).h(42).flex_none().pl(12).pr(6).gap(8).items_center()
-      .bg(t.surface).border_b(1).border_color(t.border)
+      .bg(t.surface + "cc").border_b(1).border_color(t.border)
       .when(!renaming, (el) => el.cursor_grab()
         .on_mouse_down("left", (e, _cx) => { if (!e.modifiers?.alt) this.columnDown(col, index, e); }))
       .on_mouse_move((_e, cx) => this.setDrop(col.id, 0, cx))
@@ -759,7 +762,7 @@ export class Board {
       .on_mouse_move((_e, cx) => this.dropAtEnd(col, cx)));
 
     return v_flex().id(`column-${col.id}`).w(300).h_full().min_h(0).flex_none().rounded(10).overflow_hidden()
-      .bg(t.chrome).border(1).border_color(target ? t.accent + "80" : t.border)
+      .bg(t.chrome + WELL).border(1).border_color(target ? t.accent + "80" : t.border)
       .on_mouse_move((e, cx) => this.columnHover(place, e, cx))
       .child(header)
       .child(v_flex().id(`column-cards-${col.id}`).w_full().flex_1().min_h(0).gap(8).p(8)
@@ -958,7 +961,7 @@ export class Board {
         .child(inputField(t, this.nameState, this.nameFocused).w_full());
     }
     return h_flex().id("add-column").w(160).h(42).flex_none().gap(6).items_center().justify_center()
-      .rounded(10).border(1).border_color(t.border).cursor_pointer().text_size(12).text_color(t.dim)
+      .rounded(10).bg(t.chrome + "99").border(1).border_color(t.border).cursor_pointer().text_size(12).text_color(t.muted)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => { cx.stop_propagation(); this.openInline("column-new", null, "", cx); })
       .child(plus())
@@ -1010,7 +1013,13 @@ export class Board {
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
       .on_window_mouse_move((e, cx) => this.windowMove(e, cx))
-      .on_window_mouse_up("left", (e, cx) => this.windowUp(e, cx));
+      .on_window_mouse_up("left", (e, cx) => this.windowUp(e, cx))
+      .on_size_change((size, cx) => {
+        if (this.size?.width === size.width && this.size?.height === size.height) return;
+        this.size = size;
+        cx.notify();
+      })
+      .children(sky(this.size));
     if (this.offline) return shell.child(this.offlineView(t, cx));
     if (!this.loaded) return shell;
     const archivedCards = this.board?.archived?.length ?? 0;
