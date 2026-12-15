@@ -13,6 +13,7 @@
 - [x] Docs: docs/setup/kanban.md, docs/setup/herdr.md, docs/INDEX.md, README.md
 - [x] Menus and delete confirms float at the pointer through the shared `hd-pop` mod, opened by a right click, an Alt click or the three-dot button (`herdr-app check` passes; not clicked in the live window)
 - [x] Columns are wells with a header bar, and a column drags by its header to a new place (`herdr-app check` passes; not dragged in the live window)
+- [x] Dragging shows the card or column at the pointer and a slot where it lands; column moves apply at once like card moves (`herdr-app check` passes; not dragged in the live window)
 - [ ] User tries in the app: ⌘3, new project, columns, cards, drag, notes, Start agent, an agent editing a card over MCP
 - [x] Archived projects and archived cards have a panel in the view with Restore
 - [ ] If the view shows the server as not running while `curl http://127.0.0.1:4317/health` answers, Herdr's `fetch` is sending an `Origin` header and the guard in extras/kanban/src/http.mjs needs to allow it

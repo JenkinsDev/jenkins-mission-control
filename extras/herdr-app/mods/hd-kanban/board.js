@@ -1,6 +1,6 @@
 // The kanban board: project pills, columns of cards, inline add/rename fields,
 // floating menus and confirms (hd-pop), and dragging: a card by its body, a
-// column by its header, each with a drop line.
+// column by its header, each as a ghost at the pointer with a slot where it lands.
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
@@ -17,7 +17,9 @@ import { openMenu, deliverPick } from "./menu.js";
 const wait = (cx, ms) => new Promise((resolve) => cx.timer.after(ms, () => resolve()));
 const plus = () => svg("mods/workspace-chrome/plus.svg").size(14);
 const more = () => svg("mods/hd-kanban/more.svg").size(18);
-const dropLine = (t) => div().w_full().h(2).flex_none().rounded(1).bg(t.accent);
+// The place a dragged card or column will land: an empty outline of its size.
+const slot = (t, height) => div().flex_none().rounded(8).border(1).border_dashed().border_color(t.accent + "99").bg(t.accent + "14")
+  .when(height !== undefined, (el) => el.w_full().h(height));
 
 const cardSummary = (c) => ({
   id: c.id,
@@ -408,23 +410,39 @@ export class Board {
     if (index >= 0) this.moveColumnTo(col, index + delta, cx);
   }
 
-  // Asks the server for the move, then puts the column where the server says.
+  // Moves the column on the local board at once, then on the server. A refused
+  // move reloads the board.
   moveColumnTo(col, target, cx) {
     const cols = this.board?.columns ?? [];
     const index = cols.findIndex((c) => c.id === col.id);
     if (index < 0 || target < 0 || target >= cols.length || target === index) return;
-    this.runAction(cx, () => updateColumn(col.id, { position: target }), (res) => {
-      const current = this.board?.columns;
-      if (!current) return;
-      const from = current.findIndex((c) => c.id === col.id);
-      if (from < 0) return;
-      const [moved] = current.splice(from, 1);
-      moved.name = res.name ?? moved.name;
-      const at = Math.max(0, Math.min(res.position ?? target, current.length));
-      moved.position = at;
-      current.splice(at, 0, moved);
-      current.forEach((c, i) => { c.position = i; });
+    cols.splice(target, 0, cols.splice(index, 1)[0]);
+    cols.forEach((c, i) => { c.position = i; });
+    cx.notify();
+    const projectId = this.projectId;
+    cx.spawn(async (cx) => {
+      try {
+        await updateColumn(col.id, { position: target });
+        this.error = "";
+        this.offline = false;
+      } catch (e) {
+        this.fail(e, cx);
+        if (e?.code !== "offline") await this.refetchBoard(projectId);
+      }
+      cx.notify();
     });
+  }
+
+  // Puts the server's board back after a move it refused.
+  async refetchBoard(projectId) {
+    try {
+      const board = await getBoard(projectId);
+      if (this.projectId !== projectId) return;
+      this.board = board;
+      if (typeof board.rev === "number") this.rev = Math.max(this.rev, board.rev);
+    } catch (err) {
+      if (err?.code === "offline") this.offline = true;
+    }
   }
 
   applyColumnDelete(columnId, targetId) {
@@ -451,23 +469,34 @@ export class Board {
   }
 
   // ---- drag (a card by its body, a column by its header) ----
+  // The dragged thing leaves the board and follows the pointer as a ghost. A
+  // slot of its size shows where it will land. Drop places count the board
+  // without the dragged thing, so a slot's index is the position it gets.
+
+  // Where in the pressed element the pointer took hold, and how big it is.
+  grip(e) {
+    return {
+      x: e.position.x, y: e.position.y, active: false,
+      gx: e.local_position?.x ?? 0, gy: e.local_position?.y ?? 0,
+      w: e.bounds?.width ?? 284, h: e.bounds?.height ?? 64,
+    };
+  }
 
   cardDown(card, col, index, e) {
     this.suppressClick = false;
-    this.press = { kind: "card", id: card.id, columnId: col.id, index, x: e.position.x, y: e.position.y, active: false };
+    this.press = { kind: "card", id: card.id, columnId: col.id, index, ...this.grip(e) };
   }
 
   columnDown(col, index, e) {
-    this.press = { kind: "column", id: col.id, index, x: e.position.x, y: e.position.y, active: false };
+    this.press = { kind: "column", id: col.id, index, ...this.grip(e) };
   }
 
-  // The dragged column lands before the column under the pointer's left half,
-  // and after the one under its right half.
-  columnHover(index, e, cx) {
+  // Over a column's left half the slot goes before it, over its right half after.
+  columnHover(place, e, cx) {
     const drag = this.drag;
     if (drag?.kind !== "column") return;
     const half = (e.bounds?.width ?? 300) / 2;
-    const over = index + (e.local_position.x > half ? 1 : 0);
+    const over = place + (e.local_position.x > half ? 1 : 0);
     if (drag.overIndex === over) return;
     drag.overIndex = over;
     cx.notify();
@@ -482,45 +511,47 @@ export class Board {
     cx.notify();
   }
 
-  cardHover(col, index, e, cx) {
+  // Over a card's top half the slot goes before it, over its bottom half after.
+  cardHover(col, place, e, cx) {
     if (this.drag?.kind !== "card") return;
     const half = (e.bounds?.height ?? 40) / 2;
-    this.setDrop(col.id, index + (e.local_position.y > half ? 1 : 0), cx);
+    this.setDrop(col.id, place + (e.local_position.y > half ? 1 : 0), cx);
   }
 
   dropAtEnd(col, cx) {
-    this.setDrop(col.id, col.cards.length, cx);
+    const drag = this.drag;
+    if (drag?.kind !== "card") return;
+    this.setDrop(col.id, col.cards.filter((c) => c.id !== drag.id).length, cx);
   }
 
   windowMove(e, cx) {
-    if (!this.press) return;
+    const press = this.press;
+    if (!press) return;
     if (e.pressed_button !== "left") {
       this.press = null;
       this.drag = null;
       cx.notify();
       return;
     }
-    if (!this.press.active) {
-      const dx = e.position.x - this.press.x;
-      const dy = e.position.y - this.press.y;
-      if (dx * dx + dy * dy >= 16) {
-        this.press.active = true;
-        if (this.press.kind === "column") {
-          this.drag = { kind: "column", id: this.press.id, fromIndex: this.press.index, overIndex: this.press.index };
-          cx.notify();
-          return;
-        }
-        this.drag = {
-          kind: "card",
-          id: this.press.id,
-          fromColumn: this.press.columnId,
-          fromIndex: this.press.index,
-          overColumn: this.press.columnId,
-          overIndex: this.press.index,
-        };
-        cx.notify();
+    if (!press.active) {
+      const dx = e.position.x - press.x;
+      const dy = e.position.y - press.y;
+      if (dx * dx + dy * dy < 16) return;
+      press.active = true;
+      this.drag = {
+        kind: press.kind, id: press.id, fromIndex: press.index, overIndex: press.index,
+        gx: press.gx, gy: press.gy, w: press.w, h: press.h,
+      };
+      if (press.kind === "card") {
+        this.drag.fromColumn = press.columnId;
+        this.drag.overColumn = press.columnId;
       }
     }
+    // The ghost follows the pointer; positions here are against the view's box.
+    const at = e.local_position ?? e.position;
+    this.drag.x = at.x;
+    this.drag.y = at.y;
+    cx.notify();
   }
 
   windowUp(_e, cx) {
@@ -529,23 +560,17 @@ export class Board {
     this.press = null;
     this.drag = null;
     if (!press || !drag) return;
+    cx.notify();
     if (drag.kind === "column") {
-      cx.notify();
       const col = this.board?.columns.find((c) => c.id === drag.id);
-      const target = drag.overIndex > drag.fromIndex ? drag.overIndex - 1 : drag.overIndex;
-      if (col) this.moveColumnTo(col, target, cx);
+      if (col) this.moveColumnTo(col, drag.overIndex, cx);
       return;
     }
     this.suppressClick = true;
-    if (!this.board || !drag.overColumn) { cx.notify(); return; }
-    const target = this.board.columns.find((c) => c.id === drag.overColumn);
-    if (!target) { cx.notify(); return; }
-    let position = drag.overIndex;
-    if (target.id === drag.fromColumn && position > drag.fromIndex) position--;
-    if (target.id === drag.fromColumn && position === drag.fromIndex) { cx.notify(); return; }
-    const max = target.id === drag.fromColumn ? target.cards.length - 1 : target.cards.length;
-    position = Math.max(0, Math.min(position, max));
-    this.commitMove(drag.id, target.id, position, cx);
+    const target = this.board?.columns.find((c) => c.id === drag.overColumn);
+    if (!target) return;
+    if (target.id === drag.fromColumn && drag.overIndex === drag.fromIndex) return;
+    this.commitMove(drag.id, target.id, drag.overIndex, cx);
   }
 
   // Moves the card on the local board at once, then on the server. A refused
@@ -568,17 +593,7 @@ export class Board {
         this.offline = false;
       } catch (e) {
         this.fail(e, cx);
-        if (e?.code !== "offline") {
-          try {
-            const board = await getBoard(projectId);
-            if (this.projectId === projectId) {
-              this.board = board;
-              if (typeof board.rev === "number") this.rev = Math.max(this.rev, board.rev);
-            }
-          } catch (err) {
-            if (err?.code === "offline") this.offline = true;
-          }
-        }
+        if (e?.code !== "offline") await this.refetchBoard(projectId);
       }
       cx.notify();
     });
@@ -623,7 +638,6 @@ export class Board {
 
   projectRow(t, cx) {
     const projects = this.projects;
-    const shown = projects.find((p) => p.id === this.projectId) ?? this.board?.project ?? null;
     const renamingId = this.inline?.kind === "project-rename" ? this.inline.id : null;
     const newOpen = this.inline?.kind === "project-new";
 
@@ -663,9 +677,6 @@ export class Board {
           cx.notify();
         }, "text"));
     }
-    if (shown) {
-      right.push(button(t, "project-menu", more(), (cx) => this.projectMenu(shown.id, cx), "ghost"));
-    }
 
     return h_flex().id("project-row").h(48).flex_none().px(24).gap(8).items_center()
       .child(h_flex().flex_1().min_w(0).gap(8).items_center().overflow_x_scrollbar().children(items))
@@ -698,13 +709,21 @@ export class Board {
 
   // A column is a well with a header bar. The header is the handle that drags
   // the column; the well holds the cards.
-  renderColumn(t, col, index, cx) {
+  columnHeader(t, col) {
+    return [
+      div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(col.name),
+      h_flex().h(18).min_w(18).px(6).flex_none().items_center().justify_center().rounded(9)
+        .bg(t.hover).text_size(11).text_color(t.muted).child(String(col.cards.length)),
+    ];
+  }
+
+  // `index` is the column's place on the board, `place` its place among the
+  // columns that aren't being dragged.
+  renderColumn(t, col, index, place, cx) {
     const renaming = this.inline?.kind === "column-rename" && this.inline.id === col.id;
     const adding = this.addingCard === col.id;
-    const drag = this.drag;
-    const cardDrag = drag?.kind === "card" ? drag : null;
-    const columnDrag = drag?.kind === "column" ? drag : null;
-    const last = index === (this.board?.columns.length ?? 0) - 1;
+    const cardDrag = this.drag?.kind === "card" ? this.drag : null;
+    const target = cardDrag?.overColumn === col.id;
 
     const header = h_flex().id(`column-header-${col.id}`).h(42).flex_none().pl(12).pr(6).gap(8).items_center()
       .bg(t.surface).border_b(1).border_color(t.border)
@@ -714,20 +733,17 @@ export class Board {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.columnMenu(col.id, cx); })
       .on_click((e, cx) => { if (e.modifiers?.alt) this.columnMenu(col.id, cx); })
       .when(renaming, (el) => el.child(inputField(t, this.nameState, this.nameFocused).flex_1().min_w(0)))
-      .when(!renaming, (el) => el
-        .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(col.name))
-        .child(h_flex().h(18).min_w(18).px(6).flex_none().items_center().justify_center().rounded(9)
-          .bg(t.hover).text_size(11).text_color(t.muted).child(String(col.cards.length)))
-        .child(div().flex_1()))
+      .when(!renaming, (el) => el.children(this.columnHeader(t, col)).child(div().flex_1()))
       .child(button(t, `column-add-${col.id}`, plus(), (cx) => this.openAddCard(col.id, cx), "ghost"))
       .child(button(t, `column-menu-${col.id}`, more(), (cx) => this.columnMenu(col.id, cx), "ghost"));
 
+    const shown = cardDrag ? col.cards.filter((c) => c.id !== cardDrag.id) : col.cards;
     const scrollChildren = [];
-    col.cards.forEach((card, i) => {
-      if (cardDrag && cardDrag.overColumn === col.id && cardDrag.overIndex === i) scrollChildren.push(dropLine(t));
-      scrollChildren.push(this.renderCard(t, col, card, i, cx));
+    shown.forEach((card, i) => {
+      if (target && cardDrag.overIndex === i) scrollChildren.push(slot(t, cardDrag.h));
+      scrollChildren.push(this.renderCard(t, col, card, col.cards.indexOf(card), i));
     });
-    if (cardDrag && cardDrag.overColumn === col.id && cardDrag.overIndex === col.cards.length) scrollChildren.push(dropLine(t));
+    if (target && cardDrag.overIndex >= shown.length) scrollChildren.push(slot(t, cardDrag.h));
 
     if (adding) {
       scrollChildren.push(h_flex().id(`col-add-${col.id}`).flex_none()
@@ -742,24 +758,15 @@ export class Board {
     scrollChildren.push(div().id(`col-end-${col.id}`).flex_1().min_h(24)
       .on_mouse_move((_e, cx) => this.dropAtEnd(col, cx)));
 
-    // The drop line sits in the gap beside the column, so nothing shifts.
-    const columnLine = (side) => div().absolute().top(0).bottom(0).w(2).rounded(1).bg(t.accent)
-      .when(side === "left", (el) => el.left(-9)).when(side === "right", (el) => el.right(-9));
-
-    return div().id(`column-${col.id}`).relative().w(300).h_full().min_h(0).flex_none()
-      .on_mouse_move((e, cx) => this.columnHover(index, e, cx))
-      .child(v_flex().size_full().min_h(0).rounded(10).overflow_hidden()
-        .bg(t.chrome).border(1).border_color(t.border)
-        .when(columnDrag?.id === col.id, (el) => el.opacity(0.5))
-        .child(header)
-        .child(v_flex().id(`column-cards-${col.id}`).w_full().flex_1().min_h(0).gap(8).p(8)
-          .overflow_y_scrollbar().children(scrollChildren)))
-      .when(columnDrag?.overIndex === index, (el) => el.child(columnLine("left")))
-      .when(Boolean(columnDrag) && last && columnDrag.overIndex === index + 1, (el) => el.child(columnLine("right")));
+    return v_flex().id(`column-${col.id}`).w(300).h_full().min_h(0).flex_none().rounded(10).overflow_hidden()
+      .bg(t.chrome).border(1).border_color(target ? t.accent + "80" : t.border)
+      .on_mouse_move((e, cx) => this.columnHover(place, e, cx))
+      .child(header)
+      .child(v_flex().id(`column-cards-${col.id}`).w_full().flex_1().min_h(0).gap(8).p(8)
+        .overflow_y_scrollbar().children(scrollChildren));
   }
 
-  renderCard(t, col, card, index, cx) {
-    const self = this.drag?.kind === "card" && this.drag.id === card.id;
+  cardBody(t, card) {
     const meta = [div().flex_none().child(card.id)];
     if (card.notes > 0) {
       meta.push(div().flex_none().child("·"));
@@ -776,22 +783,48 @@ export class Board {
         meta.push(div().flex_none().text_color(t.dim).child("agent ended"));
       }
     }
+    return v_flex().px(12).py(10).gap(6)
+      .child(div().text_size(13).text_color(t.foreground).line_height("18px")
+        .whitespace_normal().max_h(54).overflow_hidden().child(card.title))
+      .child(h_flex().min_w(0).gap(6).items_center().text_size(12).text_color(t.dim).children(meta));
+  }
+
+  // `index` is the card's place in its column, `place` its place among the
+  // cards that aren't being dragged.
+  renderCard(t, col, card, index, place) {
     return v_flex().id(`card-${card.id}`).w_full().flex_none().rounded(8).bg(t.surface).border(1).border_color(t.border).cursor_pointer()
-      .when(self, (el) => el.opacity(0.5))
       .hover((s) => s.border_color(t.dim))
       .on_mouse_down("left", (e, _cx) => { if (!e.modifiers?.alt) this.cardDown(card, col, index, e); })
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.cardMenu(card.id, cx); })
-      .on_mouse_move((e, cx) => this.cardHover(col, index, e, cx))
+      .on_mouse_move((e, cx) => this.cardHover(col, place, e, cx))
       .on_click((e, cx) => {
         cx.stop_propagation();
         if (this.suppressClick) { this.suppressClick = false; return; }
         if (e.modifiers?.alt) this.cardMenu(card.id, cx);
         else this.openCard(card.id);
       })
-      .child(v_flex().px(12).py(10).gap(6)
-        .child(div().text_size(13).text_color(t.foreground).line_height("18px")
-          .whitespace_normal().max_h(54).overflow_hidden().child(card.title))
-        .child(h_flex().min_w(0).gap(6).items_center().text_size(12).text_color(t.dim).children(meta)));
+      .child(this.cardBody(t, card));
+  }
+
+  // What is being dragged, drawn over the board at the pointer. It has no id
+  // and no handlers, so the pointer still reaches the drop places under it.
+  ghost(t) {
+    const drag = this.drag;
+    if (!drag || drag.x === undefined || !this.board) return null;
+    const lifted = (el) => el.absolute().left(drag.x - drag.gx).top(drag.y - drag.gy).w(drag.w)
+      .border(1).border_color(t.accent).shadow_lg().opacity(0.96);
+    if (drag.kind === "card") {
+      const card = this.board.columns.flatMap((c) => c.cards).find((c) => c.id === drag.id);
+      return card ? lifted(v_flex().rounded(8).bg(t.raised)).child(this.cardBody(t, card)) : null;
+    }
+    const col = this.board.columns.find((c) => c.id === drag.id);
+    if (!col) return null;
+    const count = col.cards.length;
+    return lifted(v_flex().rounded(10).overflow_hidden().bg(t.chrome))
+      .child(h_flex().h(42).flex_none().px(12).gap(8).items_center().bg(t.raised).border_b(1).border_color(t.border)
+        .children(this.columnHeader(t, col)))
+      .child(div().px(12).py(10).text_size(12).text_color(t.dim)
+        .child(count === 0 ? "No cards" : `${count} ${count === 1 ? "card" : "cards"}`));
   }
 
   // ---- menus and confirms (hd-pop, floating at the pointer) ----
@@ -951,14 +984,29 @@ export class Board {
     if (!this.board) return div().flex_1();
     return h_flex().id("board").w_full().flex_1().min_h(0).items_stretch().gap(16)
       .px(24).pt(16).pb(20).overflow_x_scrollbar()
-      .children(this.board.columns.map((col, i) => this.renderColumn(t, col, i, cx)))
+      .children(this.boardColumns(t, cx))
       .child(this.renderAddColumn(t, cx));
+  }
+
+  // The columns in order. While one is dragged it is left out and a slot of
+  // its width stands where it will land.
+  boardColumns(t, cx) {
+    const cols = this.board.columns;
+    const drag = this.drag?.kind === "column" ? this.drag : null;
+    if (!drag) return cols.map((col, i) => this.renderColumn(t, col, i, i, cx));
+    const out = [];
+    cols.filter((col) => col.id !== drag.id).forEach((col, place) => {
+      if (drag.overIndex === place) out.push(slot(t).w(300).h_full().rounded(10));
+      out.push(this.renderColumn(t, col, cols.indexOf(col), place, cx));
+    });
+    if (drag.overIndex >= cols.length - 1) out.push(slot(t).w(300).h_full().rounded(10));
+    return out;
   }
 
   render(cx) {
     deliverPick();
     const t = theme();
-    const shell = v_flex().id("kanban").size_full().min_h(0).bg(t.background)
+    const shell = v_flex().id("kanban").relative().size_full().min_h(0).overflow_hidden().bg(t.background)
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
       .on_window_mouse_move((e, cx) => this.windowMove(e, cx))
@@ -973,6 +1021,8 @@ export class Board {
       parts.push(div().flex_none().px(24).pb(6).text_size(12).text_color(t.blocked).child(this.error));
     }
     parts.push(this.showArchived ? renderArchived(this, t, cx) : this.boardView(t, cx));
+    const ghost = this.ghost(t);
+    if (ghost) parts.push(ghost);
     return shell.children(parts);
   }
 }
