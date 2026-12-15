@@ -26,14 +26,17 @@ every start: don't track them.
   (`features/herdr-redesign/`). `workspace` is a clone of Herdr's `main`
   with the `hd-bar` title bar on top. Its sidebar is one list: a card per
   space with that space's agents inside (`hd-side`), then usage. `main` is untouched.
-- ⌘1 shows Inbox, ⌘2 Workspace. ⌘⌥1–9 select tabs, ⌃1–9 spaces.
+- `kanban` is the project view: the title bar and the `hd-kanban` board,
+  with no usage meters. See [kanban.md](kanban.md) for the server behind it.
+- ⌘1 shows Inbox, ⌘2 Workspace, ⌘3 Kanban. ⌘⌥1–9 select tabs, ⌃1–9 spaces.
 - Linux has its own keys file, `keys.linux.json`, because Cmd is the Super
   key there and the desktop takes it. It is Herdr's Linux keymap plus ours:
-  Ctrl+Alt+1 shows Inbox, Ctrl+Alt+2 Workspace, Ctrl+Shift+S settles a tab.
+  Ctrl+Alt+1 shows Inbox, Ctrl+Alt+2 Workspace, Ctrl+Alt+3 Kanban,
+  Ctrl+Shift+S settles a tab.
   Tabs are Ctrl+1–9 and spaces Alt+1–9, as in Herdr. `install.sh` links the
   one for this machine as `keys.json`. A key change goes in both files.
 - `ctrl-alt-shift-escape` always goes back to `main`.
-- Both views use our `hd-indigo` theme (`themes/hd-indigo.json`): indigo
+- All three views use our `hd-indigo` theme (`themes/hd-indigo.json`): indigo
   surfaces, lilac for buttons and selection, aqua for working agents and usage
   meters. It sets the terminal colours and every panel colour. Picking another
   theme in Herdr's menu changes the shown layout's `theme`; set it back to
@@ -42,17 +45,19 @@ every start: don't track them.
 ## Our mods
 | Mod | What it is |
 |---|---|
-| `hd-bar` | Title bar on both views: Inbox/Workspace switch with the waiting count, New |
+| `hd-bar` | Title bar on all three views: Inbox/Workspace/Kanban switch with the waiting count, New. Starts the kanban server when it isn't running |
 | `hd-inbox` | Inbox: lead agents as state cards with their sub-agents, Reply/Peek/Open, ✕ with a confirm |
 | `hd-peek` | Our peek: a dialog with a bar (Next waiting, Open or Keep as tab, close) over the live terminal |
-| `hd-new` | New dialog: pick a space or search folders, agent or hc template, first message, space name and colour |
+| `hd-new` | New dialog: pick a space or search folders, agent or hc template, first message, space name and colour. Opens prefilled when given `folder` and `brief` props |
+| `hd-kanban` | Kanban: projects as pills, columns of cards with drag between them, a card dialog with description, notes and Start agent, and an Archived panel |
 | `hd-tabs` | Clone of Herdr's `sheet-tabs`: hides settled tabs behind "N settled", auto-settles idle tabs, `hd-tabs.settle` (⌃⇧S) |
 | `hd-menu` | Clone of Herdr's `menu` with Settle in the tab menu |
 | `hd-side` | Clone of Herdr's `sheet-side`: spaces as cards with their agents nested inside, each agent under its own name, helpers under their lead; a still ring for working |
 | `hd-usage` | What's left on each plan, as cards (Inbox) or horizontal bar rows (Workspace sidebar); meters are aqua, yellow at 30% left, red at 10% |
 
 - Mods can't import each other's files: `hd-inbox/open.js` is a copy of
-  `hd-peek/open.js`. Keep them the same.
+  `hd-peek/open.js`, and so is `hd-kanban/open.js`. `hd-bar/start.js` is a
+  copy of `hd-kanban/start.js`. Keep each pair the same.
 - `hd-tabs`, `hd-menu` and `hd-side` are ours now; Herdr's updates to
   `sheet-tabs`, `menu` and `sheet-side` don't reach them.
 - `hd-usage` runs `extras/herdr-usage/collect.mjs` every 5 minutes on each

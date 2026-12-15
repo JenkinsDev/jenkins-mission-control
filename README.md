@@ -14,10 +14,14 @@ My setup for Claude Code, Codex, OpenCode, Antigravity and Herdr. The
   delegates.
 - **hc templates** (`extras/hc-templates/`): named agents that `hc run` can
   start, like the cheap DeepSeek implementer.
-- **Herdr app** (`extras/herdr-app/`): two views with their own mods. Inbox
+- **Herdr app** (`extras/herdr-app/`): three views with their own mods. Inbox
   shows every agent as a card grouped by what it needs from me, with plan
   usage across the top. Workspace is the terminal view, with spaces as cards
-  holding their agents. Both use the Indigo theme.
+  holding their agents. Kanban is a board per project. All three use the
+  Indigo theme.
+- **Kanban server** (`extras/kanban/`): a local server that stores the
+  boards in SQLite and gives every agent the same cards through MCP. An
+  agent can be started from a card.
 - **Usage collector** (`extras/herdr-usage/`): reads what's left on each
   subscription (Claude, Codex, Antigravity, OpenCode Go) through each tool's
   own documented interface, for the usage meters.

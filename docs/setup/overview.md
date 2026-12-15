@@ -10,6 +10,7 @@ read it through symlinks; nothing is copied.
 | `skills/<name>/SKILL.md` | Skills, loaded when needed | Claude `~/.claude/skills/`, Codex `~/.agents/skills/`, OpenCode `~/.config/opencode/skills/`, Antigravity `~/.gemini/config/skills/` |
 | `extras/hc-templates/*.md` | Delegate roles for `hc run` | `~/.config/herdr-core/templates/` |
 | `extras/herdr-app/*` | Herdr app settings, keys, local notes | `~/.config/herdr-app/` |
+| `extras/kanban/` | Kanban server, started by Herdr | MCP at `http://127.0.0.1:4317/mcp`, written into each agent's config by skillshare |
 | `config/skillshare.yaml` | Skillshare's config | `~/.config/skillshare/config.yaml` |
 
 `install.sh` ties it together: it links the skillshare config and the Herdr

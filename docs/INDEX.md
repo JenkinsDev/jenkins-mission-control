@@ -8,4 +8,5 @@ explain the machinery around them.
 - [setup/changing-things.md](setup/changing-things.md): adding or editing a rule, skill, template or Herdr file
 - [setup/skillshare.md](setup/skillshare.md): how skillshare is used here, and its quirks
 - [setup/herdr.md](setup/herdr.md): Herdr files, hc templates, and the OpenCode model pin
+- [setup/kanban.md](setup/kanban.md): the kanban server, its data and the MCP entry
 - [decisions/2026-12-14-rules-audit.md](decisions/2026-12-14-rules-audit.md): what was removed and why, and the rulings behind the rules

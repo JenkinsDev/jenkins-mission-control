@@ -4,12 +4,14 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, run, theme, shared, setShared, openOverlay, closeOverlay, nextCommand, checking, window, settings, layout } from "herdr";
+import { ensureServer } from "./start.js";
 
-const VIEWS = [["inbox", "Inbox", "1"], ["workspace", "Workspace", "2"]];
+const VIEWS = [["inbox", "Inbox", "1"], ["workspace", "Workspace", "2"], ["kanban", "Kanban", "3"]];
 
 export default class Bar extends View {
   init(_props, cx) {
     if (checking()) return;
+    cx.spawn(async (cx) => { try { await ensureServer(cx); } catch {} });
     // ⌘W: close an open peek (hd-peek), else the tab as usual.
     cx.spawn(async () => {
       for (;;) {

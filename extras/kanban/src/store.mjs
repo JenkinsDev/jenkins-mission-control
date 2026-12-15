@@ -1,0 +1,888 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { KanbanError } from './errors.mjs';
+import {
+  checkFields,
+  isPlainObject,
+  invalid,
+  projectName,
+  projectFolder,
+  projectKey,
+  columnName,
+  cardTitle,
+  description as descriptionValue,
+  noteBody,
+  noteAuthor,
+  agentValue,
+  positionValue,
+  revValue,
+  booleanValue,
+  positiveId,
+} from './validate.mjs';
+
+const SCHEMA_VERSION = 1;
+
+const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS projects (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  folder      TEXT,
+  next_number INTEGER NOT NULL DEFAULT 1,
+  archived_at INTEGER,
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS columns (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  position   INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cards (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  column_id   INTEGER NOT NULL REFERENCES columns(id),
+  position    INTEGER NOT NULL,
+  title       TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  agent       TEXT,
+  rev         INTEGER NOT NULL DEFAULT 1,
+  archived_at INTEGER,
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notes (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  card_id    TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  author     TEXT NOT NULL,
+  body       TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cards_by_column ON cards(column_id, position);
+CREATE INDEX IF NOT EXISTS notes_by_card ON notes(card_id, id);
+`;
+
+const CARD_SUMMARY_SELECT = `
+  SELECT c.id, c.project_id, c.column_id, c.position, c.title, c.agent, c.rev,
+         c.archived_at, c.updated_at, c.description,
+         (SELECT COUNT(*) FROM notes n WHERE n.card_id = c.id) AS note_count
+  FROM cards c
+`;
+
+function now() {
+  return Date.now();
+}
+
+function projectFromRow(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    folder: row.folder,
+    archived: row.archived_at !== null,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+function columnFromRow(row) {
+  return { id: row.id, name: row.name, position: row.position };
+}
+
+function noteFromRow(row) {
+  return { id: row.id, author: row.author, body: row.body, created_at: row.created_at };
+}
+
+function cardSummaryFromRow(row) {
+  return {
+    id: row.id,
+    column_id: row.column_id,
+    position: row.position,
+    title: row.title,
+    agent: row.agent,
+    rev: row.rev,
+    notes: row.note_count,
+    archived: row.archived_at !== null,
+    updated_at: row.updated_at,
+    has_description: row.description.length > 0,
+  };
+}
+
+function deriveBaseKey(name) {
+  if (!/[A-Za-z]/.test(name)) return 'PP';
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const initials = [];
+  for (const word of words) {
+    const first = [...word].find((ch) => /[A-Za-z0-9]/.test(ch));
+    if (first) initials.push(first.toUpperCase());
+  }
+  let base = initials.join('').replace(/[^A-Z0-9]/g, '');
+  if (base && !/^[A-Z]/.test(base)) base = `P${base}`;
+  if (base.length < 2) {
+    const chars = [...(words[0] || '')]
+      .map((ch) => ch.toUpperCase())
+      .filter((ch) => /[A-Z0-9]/.test(ch));
+    for (const ch of chars.slice(1)) {
+      if (base.length >= 2) break;
+      base += ch;
+    }
+    while (base.length < 2) base += 'P';
+  }
+  return base.slice(0, 6);
+}
+
+export function openStore(dbPath) {
+  if (dbPath !== ':memory:') {
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  }
+
+  let db;
+  try {
+    db = new DatabaseSync(dbPath);
+
+    const check = db.prepare('PRAGMA quick_check').get();
+    const checkResult = check ? Object.values(check)[0] : null;
+    if (checkResult !== 'ok') {
+      throw new Error(`database check failed: ${checkResult}`);
+    }
+
+    const metaTable = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'")
+      .get();
+    if (metaTable) {
+      const versionRow = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+      if (versionRow) {
+        const version = Number(versionRow.value);
+        if (!Number.isInteger(version) || version < 1) {
+          throw new Error(`unrecognized schema_version "${versionRow.value}"`);
+        }
+        if (version > SCHEMA_VERSION) {
+          throw new Error(
+            `schema_version ${version} is newer than this server supports (${SCHEMA_VERSION})`,
+          );
+        }
+      }
+    }
+
+    db.exec('PRAGMA journal_mode = WAL');
+    db.exec('PRAGMA foreign_keys = ON');
+    db.exec('PRAGMA busy_timeout = 3000');
+    db.exec(SCHEMA_SQL);
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)").run(
+        String(SCHEMA_VERSION),
+      );
+      db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('rev', '0')").run();
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  } catch (err) {
+    if (db) {
+      try {
+        db.close();
+      } catch {
+        // Closing a database that failed to open is best effort.
+      }
+    }
+    throw new Error(`Cannot use kanban database at ${dbPath}: ${err.message}`);
+  }
+
+  const listeners = new Set();
+
+  function getRev() {
+    return Number(db.prepare("SELECT value FROM meta WHERE key = 'rev'").get().value);
+  }
+
+  function bumpRev() {
+    const next = getRev() + 1;
+    db.prepare("UPDATE meta SET value = ? WHERE key = 'rev'").run(String(next));
+    return next;
+  }
+
+  function notify(rev) {
+    for (const listener of [...listeners]) {
+      try {
+        listener(rev);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  }
+
+  // Runs one mutation in BEGIN IMMEDIATE. The callback returns { value, changed };
+  // only a real change bumps the global rev.
+  function mutation(fn) {
+    db.exec('BEGIN IMMEDIATE');
+    let result;
+    let rev = null;
+    try {
+      result = fn();
+      if (result.changed !== false) rev = bumpRev();
+      db.exec('COMMIT');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // Ignore rollback errors and report the original failure.
+      }
+      throw err;
+    }
+    if (rev !== null) notify(rev);
+    return result.value;
+  }
+
+  function findProject(id) {
+    if (typeof id !== 'string' || id.length === 0) {
+      throw new KanbanError('not_found', `Project ${id} was not found.`);
+    }
+    const row = db.prepare('SELECT * FROM projects WHERE id = ? COLLATE NOCASE').get(id);
+    if (!row) throw new KanbanError('not_found', `Project ${id} was not found.`);
+    return row;
+  }
+
+  function findColumn(id) {
+    const row = db
+      .prepare(
+        `SELECT col.*, p.archived_at AS project_archived_at,
+                p.name AS project_name
+         FROM columns col
+         JOIN projects p ON p.id = col.project_id
+         WHERE col.id = ?`,
+      )
+      .get(id);
+    if (!row) throw new KanbanError('not_found', `Column ${id} was not found.`);
+    return row;
+  }
+
+  function findCard(id) {
+    if (typeof id !== 'string' || id.length === 0) {
+      throw new KanbanError('not_found', `Card ${id} was not found.`);
+    }
+    const row = db
+      .prepare(
+        `SELECT c.*, p.archived_at AS project_archived_at
+         FROM cards c
+         JOIN projects p ON p.id = c.project_id
+         WHERE c.id = ? COLLATE NOCASE`,
+      )
+      .get(id);
+    if (!row) throw new KanbanError('not_found', `Card ${id} was not found.`);
+    return row;
+  }
+
+  function assertProjectActive(project) {
+    if (project.archived_at !== null) {
+      throw new KanbanError(
+        'conflict',
+        `Project ${project.id} is archived. Unarchive it before changing it.`,
+      );
+    }
+  }
+
+  function assertCardProjectActive(card) {
+    if (card.project_archived_at !== null) {
+      throw new KanbanError(
+        'conflict',
+        `Project ${card.project_id} is archived. Unarchive it before changing it.`,
+      );
+    }
+  }
+
+  function keyTaken(id) {
+    return Boolean(db.prepare('SELECT 1 AS found FROM projects WHERE id = ?').get(id));
+  }
+
+  function deriveKey(base) {
+    if (!keyTaken(base)) return base;
+    for (let n = 2; n < 1000000; n += 1) {
+      const suffix = String(n);
+      const candidate = base.slice(0, 6 - suffix.length) + suffix;
+      if (!keyTaken(candidate)) return candidate;
+    }
+    throw new KanbanError('conflict', 'Could not find a free project key.');
+  }
+
+  function buildCard(id) {
+    const row = db
+      .prepare(
+        `SELECT c.*, (SELECT COUNT(*) FROM notes n WHERE n.card_id = c.id) AS note_count
+         FROM cards c WHERE c.id = ? COLLATE NOCASE`,
+      )
+      .get(id);
+    if (!row) throw new KanbanError('not_found', `Card ${id} was not found.`);
+    const notes = db
+      .prepare('SELECT id, author, body, created_at FROM notes WHERE card_id = ? ORDER BY id ASC')
+      .all(row.id)
+      .map(noteFromRow);
+    return {
+      id: row.id,
+      column_id: row.column_id,
+      position: row.position,
+      title: row.title,
+      agent: row.agent,
+      rev: row.rev,
+      archived: row.archived_at !== null,
+      updated_at: row.updated_at,
+      has_description: row.description.length > 0,
+      project_id: row.project_id,
+      description: row.description,
+      created_at: row.created_at,
+      notes,
+    };
+  }
+
+  function buildBoard(project, includeArchived) {
+    const columns = db
+      .prepare('SELECT * FROM columns WHERE project_id = ? ORDER BY position, id')
+      .all(project.id)
+      .map(columnFromRow);
+    const cardsByColumn = new Map();
+    const cardRows = db
+      .prepare(
+        `${CARD_SUMMARY_SELECT}
+         WHERE c.project_id = ? AND c.archived_at IS NULL
+         ORDER BY c.column_id, c.position, c.id`,
+      )
+      .all(project.id);
+    for (const row of cardRows) {
+      const summary = cardSummaryFromRow(row);
+      if (!cardsByColumn.has(summary.column_id)) cardsByColumn.set(summary.column_id, []);
+      cardsByColumn.get(summary.column_id).push(summary);
+    }
+    const board = {
+      project: projectFromRow(project),
+      columns: columns.map((column) => ({
+        ...column,
+        cards: cardsByColumn.get(column.id) || [],
+      })),
+      rev: getRev(),
+    };
+    if (includeArchived) {
+      const archivedRows = db
+        .prepare(
+          `${CARD_SUMMARY_SELECT}
+           WHERE c.project_id = ? AND c.archived_at IS NOT NULL
+           ORDER BY c.updated_at DESC, c.id ASC`,
+        )
+        .all(project.id);
+      board.archived = archivedRows.map(cardSummaryFromRow);
+    }
+    return board;
+  }
+
+  function setCardPositions(ids) {
+    const update = db.prepare('UPDATE cards SET position = ? WHERE id = ?');
+    ids.forEach((id, index) => update.run(index, id));
+  }
+
+  function unarchivedCardIds(columnId) {
+    return db
+      .prepare(
+        'SELECT id FROM cards WHERE column_id = ? AND archived_at IS NULL ORDER BY position, id',
+      )
+      .all(columnId)
+      .map((row) => row.id);
+  }
+
+  const store = {
+    getRev,
+
+    onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
+    close() {
+      listeners.clear();
+      db.close();
+    },
+
+    listProjects({ archived = false } = {}) {
+      const rows = db
+        .prepare(
+          `SELECT p.*,
+                  (SELECT COUNT(*) FROM cards c
+                   WHERE c.project_id = p.id AND c.archived_at IS NULL) AS card_count
+           FROM projects p
+           ${archived ? '' : 'WHERE p.archived_at IS NULL'}
+           ORDER BY p.name COLLATE NOCASE, p.id`,
+        )
+        .all();
+      return {
+        projects: rows.map((row) => ({ ...projectFromRow(row), cards: row.card_count })),
+        rev: getRev(),
+      };
+    },
+
+    createProject(input) {
+      if (!isPlainObject(input)) invalid('Request body must be a JSON object.');
+      checkFields(input, ['name', 'key', 'folder'], 'Project');
+      if (!('name' in input)) invalid('Project name is required.');
+      const name = projectName(input.name);
+      const folder = input.folder === undefined ? null : projectFolder(input.folder);
+      let newId = null;
+      mutation(() => {
+        if (input.key !== undefined) {
+          const key = projectKey(input.key);
+          if (keyTaken(key)) {
+            throw new KanbanError('conflict', `Project key ${key} is already taken.`);
+          }
+          newId = key;
+        } else {
+          newId = deriveKey(deriveBaseKey(name));
+        }
+        const ts = now();
+        db.prepare(
+          `INSERT INTO projects (id, name, folder, next_number, archived_at, created_at, updated_at)
+           VALUES (?, ?, ?, 1, NULL, ?, ?)`,
+        ).run(newId, name, folder, ts, ts);
+        const insertColumn = db.prepare(
+          'INSERT INTO columns (project_id, name, position) VALUES (?, ?, ?)',
+        );
+        insertColumn.run(newId, 'To do', 0);
+        insertColumn.run(newId, 'In progress', 1);
+        insertColumn.run(newId, 'Done', 2);
+        return { value: newId, changed: true };
+      });
+      return buildBoard(findProject(newId), false);
+    },
+
+    getBoard(id, { archived = false } = {}) {
+      return buildBoard(findProject(id), archived);
+    },
+
+    updateProject(id, patch) {
+      if (!isPlainObject(patch)) invalid('Request body must be a JSON object.');
+      checkFields(patch, ['name', 'folder', 'archived'], 'Project patch');
+      if (Object.keys(patch).length === 0) invalid('Project patch cannot be empty.');
+      const row = findProject(id);
+      const name = 'name' in patch ? projectName(patch.name) : row.name;
+      const folder = 'folder' in patch ? projectFolder(patch.folder) : row.folder;
+      const archived = 'archived' in patch ? booleanValue(patch.archived, 'archived') : row.archived_at !== null;
+      if (row.archived_at !== null && patch.archived !== false) {
+        throw new KanbanError(
+          'conflict',
+          `Project ${row.id} is archived. Unarchive it before changing it.`,
+        );
+      }
+      return mutation(() => {
+        const current = findProject(row.id);
+        let changed = false;
+        if (name !== current.name) changed = true;
+        if (folder !== current.folder) changed = true;
+        let archivedAt = current.archived_at;
+        if (archived !== (current.archived_at !== null)) {
+          changed = true;
+          archivedAt = archived ? now() : null;
+        }
+        if (!changed) return { value: projectFromRow(current), changed: false };
+        const ts = now();
+        db.prepare(
+          'UPDATE projects SET name = ?, folder = ?, archived_at = ?, updated_at = ? WHERE id = ?',
+        ).run(name, folder, archivedAt, ts, current.id);
+        const updated = db.prepare('SELECT * FROM projects WHERE id = ?').get(current.id);
+        return { value: projectFromRow(updated), changed: true };
+      });
+    },
+
+    deleteProject(id) {
+      // An archived project can be deleted as it is: nobody should have to
+      // bring it back first.
+      const row = findProject(id);
+      mutation(() => {
+        db.prepare(
+          'DELETE FROM notes WHERE card_id IN (SELECT id FROM cards WHERE project_id = ?)',
+        ).run(row.id);
+        db.prepare('DELETE FROM cards WHERE project_id = ?').run(row.id);
+        db.prepare('DELETE FROM columns WHERE project_id = ?').run(row.id);
+        db.prepare('DELETE FROM projects WHERE id = ?').run(row.id);
+        return { value: undefined, changed: true };
+      });
+    },
+
+    createColumn(projectId, input) {
+      if (!isPlainObject(input)) invalid('Request body must be a JSON object.');
+      checkFields(input, ['name'], 'Column');
+      if (!('name' in input)) invalid('Column name is required.');
+      const name = columnName(input.name);
+      const project = findProject(projectId);
+      assertProjectActive(project);
+      return mutation(() => {
+        const count = db
+          .prepare('SELECT COUNT(*) AS count FROM columns WHERE project_id = ?')
+          .get(project.id).count;
+        if (count >= 20) invalid('A project can have at most 20 columns.');
+        const others = db
+          .prepare('SELECT name FROM columns WHERE project_id = ?')
+          .all(project.id);
+        if (others.some((other) => other.name.toLowerCase() === name.toLowerCase())) {
+          throw new KanbanError(
+            'conflict',
+            `Column "${name}" already exists in project ${project.id}.`,
+          );
+        }
+        const result = db
+          .prepare('INSERT INTO columns (project_id, name, position) VALUES (?, ?, ?)')
+          .run(project.id, name, count);
+        return {
+          value: { id: Number(result.lastInsertRowid), name, position: count },
+          changed: true,
+        };
+      });
+    },
+
+    updateColumn(columnId, patch) {
+      if (!isPlainObject(patch)) invalid('Request body must be a JSON object.');
+      checkFields(patch, ['name', 'position'], 'Column patch');
+      if (Object.keys(patch).length === 0) invalid('Column patch cannot be empty.');
+      const column = findColumn(columnId);
+      assertProjectActive({
+        id: column.project_id,
+        archived_at: column.project_archived_at,
+      });
+      const newName = 'name' in patch ? columnName(patch.name) : column.name;
+      const hasPosition = 'position' in patch;
+      const newPosition = hasPosition ? positionValue(patch.position) : undefined;
+      return mutation(() => {
+        const columns = db
+          .prepare('SELECT * FROM columns WHERE project_id = ? ORDER BY position, id')
+          .all(column.project_id);
+        const nameChanged = newName !== column.name;
+        if (
+          nameChanged &&
+          columns.some(
+            (other) => other.id !== column.id && other.name.toLowerCase() === newName.toLowerCase(),
+          )
+        ) {
+          throw new KanbanError(
+            'conflict',
+            `Column "${newName}" already exists in project ${column.project_id}.`,
+          );
+        }
+        let order = columns.map((item) => item.id);
+        let orderChanged = false;
+        if (hasPosition) {
+          const original = order.slice();
+          const without = order.filter((item) => item !== column.id);
+          const index = Math.min(newPosition, without.length);
+          without.splice(index, 0, column.id);
+          if (without.some((item, i) => item !== original[i])) {
+            order = without;
+            orderChanged = true;
+          }
+        }
+        if (!nameChanged && !orderChanged) {
+          return { value: columnFromRow(column), changed: false };
+        }
+        if (nameChanged) {
+          db.prepare('UPDATE columns SET name = ? WHERE id = ?').run(newName, column.id);
+        }
+        if (orderChanged) {
+          const update = db.prepare('UPDATE columns SET position = ? WHERE id = ?');
+          order.forEach((item, index) => update.run(index, item));
+        }
+        const updated = db.prepare('SELECT * FROM columns WHERE id = ?').get(column.id);
+        return { value: columnFromRow(updated), changed: true };
+      });
+    },
+
+    deleteColumn(columnId, options = {}) {
+      const column = findColumn(columnId);
+      assertProjectActive({
+        id: column.project_id,
+        archived_at: column.project_archived_at,
+      });
+      const moveTo = options.moveTo;
+      if (moveTo !== undefined && moveTo !== null) positiveId(moveTo, 'move_to');
+      mutation(() => {
+        const columns = db
+          .prepare('SELECT * FROM columns WHERE project_id = ? ORDER BY position, id')
+          .all(column.project_id);
+        if (columns.length <= 1) {
+          throw new KanbanError(
+            'conflict',
+            `Project ${column.project_id} must keep at least one column.`,
+          );
+        }
+        const cards = db
+          .prepare('SELECT * FROM cards WHERE column_id = ? ORDER BY position, id')
+          .all(column.id);
+        if (cards.length > 0) {
+          if (moveTo === undefined || moveTo === null) {
+            throw new KanbanError(
+              'conflict',
+              `Column "${column.name}" still holds ${cards.length} card${cards.length === 1 ? '' : 's'}. Choose a column to move them to first.`,
+            );
+          }
+          const target = findColumn(moveTo);
+          if (target.id === column.id) {
+            invalid('The target column must be a different column.');
+          }
+          if (target.project_id !== column.project_id) {
+            invalid(`Column ${target.id} belongs to another project.`);
+          }
+          const targetActive = unarchivedCardIds(target.id);
+          const sourceActive = cards
+            .filter((card) => card.archived_at === null)
+            .map((card) => card.id);
+          const ts = now();
+          const moveCardRow = db.prepare(
+            'UPDATE cards SET column_id = ?, updated_at = ? WHERE id = ?',
+          );
+          for (const card of cards) moveCardRow.run(target.id, ts, card.id);
+          setCardPositions([...targetActive, ...sourceActive]);
+        }
+        db.prepare('DELETE FROM columns WHERE id = ?').run(column.id);
+        const remaining = columns.filter((item) => item.id !== column.id);
+        const updatePosition = db.prepare('UPDATE columns SET position = ? WHERE id = ?');
+        remaining.forEach((item, index) => updatePosition.run(index, item.id));
+        return { value: undefined, changed: true };
+      });
+    },
+
+    createCard(columnId, input) {
+      if (!isPlainObject(input)) invalid('Request body must be a JSON object.');
+      checkFields(input, ['title', 'description', 'position'], 'Card');
+      if (!('title' in input)) invalid('Card title is required.');
+      const title = cardTitle(input.title);
+      const description =
+        input.description === undefined ? '' : descriptionValue(input.description);
+      const position =
+        input.position === undefined ? undefined : positionValue(input.position);
+      const column = findColumn(columnId);
+      assertProjectActive({
+        id: column.project_id,
+        archived_at: column.project_archived_at,
+      });
+      return mutation(() => {
+        const project = findProject(column.project_id);
+        const id = `${project.id}-${project.next_number}`;
+        const ts = now();
+        const existing = unarchivedCardIds(column.id);
+        const index = position === undefined ? existing.length : Math.min(position, existing.length);
+        db.prepare(
+          `INSERT INTO cards
+             (id, project_id, column_id, position, title, description, agent, rev, archived_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, NULL, 1, NULL, ?, ?)`,
+        ).run(id, project.id, column.id, index, title, description, ts, ts);
+        db.prepare('UPDATE projects SET next_number = next_number + 1 WHERE id = ?').run(project.id);
+        existing.splice(index, 0, id);
+        setCardPositions(existing);
+        return { value: buildCard(id), changed: true };
+      });
+    },
+
+    getCard(cardId) {
+      return buildCard(cardId);
+    },
+
+    updateCard(cardId, patch) {
+      if (!isPlainObject(patch)) invalid('Request body must be a JSON object.');
+      checkFields(patch, ['title', 'description', 'rev', 'agent', 'archived'], 'Card patch');
+      if (Object.keys(patch).length === 0) invalid('Card patch cannot be empty.');
+      const row = findCard(cardId);
+      assertCardProjectActive(row);
+      const hasTitle = 'title' in patch;
+      const hasDescription = 'description' in patch;
+      const hasRev = 'rev' in patch;
+      const hasAgent = 'agent' in patch;
+      const hasArchived = 'archived' in patch;
+      const newTitle = hasTitle ? cardTitle(patch.title) : row.title;
+      const newDescription = hasDescription ? descriptionValue(patch.description) : row.description;
+      if (hasRev) revValue(patch.rev);
+      const requestedAgent = hasAgent ? agentValue(patch.agent) : undefined;
+      const requestedArchived = hasArchived ? booleanValue(patch.archived, 'archived') : undefined;
+      if ((hasTitle || hasDescription) && !hasRev) {
+        invalid('Changing a card title or description requires rev.');
+      }
+      if ((hasTitle || hasDescription) && patch.rev !== row.rev) {
+        throw new KanbanError(
+          'conflict',
+          `Card ${row.id} changed since you read it. Read it again and retry.`,
+        );
+      }
+      return mutation(() => {
+        const isArchived = row.archived_at !== null;
+        const willBeArchived = hasArchived ? requestedArchived : isArchived;
+        if (
+          hasAgent &&
+          requestedAgent !== null &&
+          isArchived &&
+          !(hasArchived && requestedArchived === false)
+        ) {
+          throw new KanbanError(
+            'conflict',
+            `Card ${row.id} is archived. Unarchive it before setting an agent.`,
+          );
+        }
+        const finalAgent = willBeArchived
+          ? null
+          : hasAgent
+            ? requestedAgent
+            : row.agent;
+        const titleChanged = newTitle !== row.title;
+        const descChanged = newDescription !== row.description;
+        const archiveChanged =
+          requestedArchived !== undefined && requestedArchived !== isArchived;
+        const agentChanged = finalAgent !== row.agent;
+        if (!titleChanged && !descChanged && !archiveChanged && !agentChanged) {
+          return { value: buildCard(row.id), changed: false };
+        }
+        const ts = now();
+        let nextPosition = row.position;
+        if (archiveChanged && requestedArchived) {
+          const others = db
+            .prepare(
+              'SELECT id FROM cards WHERE column_id = ? AND archived_at IS NULL AND id <> ? ORDER BY position, id',
+            )
+            .all(row.column_id, row.id)
+            .map((item) => item.id);
+          setCardPositions(others);
+        } else if (archiveChanged && !requestedArchived) {
+          const active = unarchivedCardIds(row.column_id);
+          active.push(row.id);
+          setCardPositions(active);
+          nextPosition = active.length - 1;
+        }
+        const nextRev = row.rev + (titleChanged || descChanged ? 1 : 0);
+        const archivedAt = hasArchived
+          ? requestedArchived
+            ? (row.archived_at ?? ts)
+            : null
+          : row.archived_at;
+        db.prepare(
+          `UPDATE cards
+           SET title = ?, description = ?, agent = ?, rev = ?, archived_at = ?,
+               position = ?, updated_at = ?
+           WHERE id = ?`,
+        ).run(
+          newTitle,
+          newDescription,
+          finalAgent,
+          nextRev,
+          archivedAt,
+          nextPosition,
+          ts,
+          row.id,
+        );
+        return { value: buildCard(row.id), changed: true };
+      });
+    },
+
+    moveCard(cardId, input) {
+      if (!isPlainObject(input)) invalid('Request body must be a JSON object.');
+      checkFields(input, ['column_id', 'position'], 'Move');
+      if (!('column_id' in input)) invalid('column_id is required.');
+      const columnId = positiveId(input.column_id, 'column_id');
+      const position =
+        input.position === undefined ? undefined : positionValue(input.position);
+      const row = findCard(cardId);
+      assertCardProjectActive(row);
+      if (row.archived_at !== null) {
+        throw new KanbanError(
+          'conflict',
+          `Card ${row.id} is archived. Unarchive it before moving it.`,
+        );
+      }
+      const target = findColumn(columnId);
+      if (target.project_id !== row.project_id) {
+        invalid(`Column ${target.id} belongs to another project.`);
+      }
+      return mutation(() => {
+        const source = unarchivedCardIds(row.column_id);
+        if (target.id === row.column_id) {
+          const original = source.slice();
+          const without = source.filter((id) => id !== row.id);
+          const index = position === undefined ? without.length : Math.min(position, without.length);
+          without.splice(index, 0, row.id);
+          if (without.every((id, i) => id === original[i])) {
+            return { value: buildCard(row.id), changed: false };
+          }
+          setCardPositions(without);
+          db.prepare('UPDATE cards SET updated_at = ? WHERE id = ?').run(now(), row.id);
+          return { value: buildCard(row.id), changed: true };
+        }
+        const targetList = unarchivedCardIds(target.id);
+        const newSource = source.filter((id) => id !== row.id);
+        setCardPositions(newSource);
+        const index = position === undefined ? targetList.length : Math.min(position, targetList.length);
+        targetList.splice(index, 0, row.id);
+        db.prepare('UPDATE cards SET column_id = ?, updated_at = ? WHERE id = ?').run(
+          target.id,
+          now(),
+          row.id,
+        );
+        setCardPositions(targetList);
+        return { value: buildCard(row.id), changed: true };
+      });
+    },
+
+    deleteCard(cardId) {
+      const row = findCard(cardId);
+      assertCardProjectActive(row);
+      mutation(() => {
+        db.prepare('DELETE FROM cards WHERE id = ?').run(row.id);
+        const remaining = unarchivedCardIds(row.column_id);
+        setCardPositions(remaining);
+        return { value: undefined, changed: true };
+      });
+    },
+
+    addNote(cardId, input) {
+      if (!isPlainObject(input)) invalid('Request body must be a JSON object.');
+      checkFields(input, ['author', 'body'], 'Note');
+      if (!('author' in input)) invalid('Note author is required.');
+      if (!('body' in input)) invalid('Note body is required.');
+      const author = noteAuthor(input.author);
+      const body = noteBody(input.body);
+      const row = findCard(cardId);
+      assertCardProjectActive(row);
+      return mutation(() => {
+        const ts = now();
+        const result = db
+          .prepare('INSERT INTO notes (card_id, author, body, created_at) VALUES (?, ?, ?, ?)')
+          .run(row.id, author, body, ts);
+        return {
+          value: { id: Number(result.lastInsertRowid), author, body, created_at: ts },
+          changed: true,
+        };
+      });
+    },
+
+    deleteNote(noteId) {
+      if (!Number.isInteger(noteId) || noteId < 1) {
+        throw new KanbanError('not_found', `Note ${noteId} was not found.`);
+      }
+      const note = db
+        .prepare(
+          `SELECT n.id, p.id AS project_id, p.archived_at AS project_archived_at
+           FROM notes n
+           JOIN cards c ON c.id = n.card_id
+           JOIN projects p ON p.id = c.project_id
+           WHERE n.id = ?`,
+        )
+        .get(noteId);
+      if (!note) throw new KanbanError('not_found', `Note ${noteId} was not found.`);
+      if (note.project_archived_at !== null) {
+        throw new KanbanError(
+          'conflict',
+          `Project ${note.project_id} is archived. Unarchive it before changing it.`,
+        );
+      }
+      mutation(() => {
+        db.prepare('DELETE FROM notes WHERE id = ?').run(noteId);
+        return { value: undefined, changed: true };
+      });
+    },
+  };
+
+  return store;
+}

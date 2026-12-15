@@ -5,10 +5,16 @@ syncs skills and "extras" (any folder or file) from this repo into each
 agent's folders as symlinks. Global mode only; the config is
 `config/skillshare.yaml`, linked from `~/.config/skillshare/config.yaml`.
 
+It also holds the MCP servers every agent gets (`mcp.servers` in the
+config), currently the [kanban server](kanban.md). Add one with
+`skillshare mcp add <name> --url <url> --target <agent>`.
+
 ## Quirks
 - **It writes absolute paths.** Every CLI change rewrites the config with
   `/Users/<name>/...`. `scripts/normalize-config.sh` (run by `install.sh`
   and the pre-commit hook) turns them back into `~/...`.
+- **`skillshare mcp add` strips the blank lines** between the config's
+  sections. Put them back before committing.
 - **It moves a top-level `rules/` folder** to `extras/rules/` on its own,
   even during `--dry-run`. That's why rules live in `extras/rules/`.
 - **A file named `skillshare/config.yaml` inside a repo** makes it treat the

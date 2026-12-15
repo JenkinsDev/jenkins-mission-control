@@ -71,6 +71,12 @@
       "args": {
         "name": "workspace"
       }
+    },
+    "ctrl-alt-3": {
+      "command": "layout.switch",
+      "args": {
+        "name": "kanban"
+      }
     }
   },
   "terminal": {

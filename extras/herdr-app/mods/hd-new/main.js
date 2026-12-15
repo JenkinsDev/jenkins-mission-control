@@ -3,7 +3,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle } from "gpui-base";
-import { run, props, closeOverlay, theme, spaces, knownAgents, hc, exec, shared, setShared, checking, window } from "herdr";
+import { run, props, closeOverlay, theme, spaces, knownAgents, hc, exec, shared, setShared, checking, window, home } from "herdr";
 
 const SWATCHES = ["ansi4", "ansi6", "ansi2", "ansi3", "ansi1", "ansi5", "ansi7", "ansi8"];
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
@@ -106,6 +106,7 @@ const sameFolder = (a, b) => normPath(a) === normPath(b);
 
 export default class NewDialog extends View {
   init(_props, cx) {
+    const initial = props() ?? {};
     this.target = null; // null | {kind:"space", id, name, machine} | {kind:"folder", folder, machine, home}
     this.query = "";
     this.at = 0;
@@ -141,7 +142,11 @@ export default class NewDialog extends View {
     this.where.on("focus", (_e, cx) => { this.whereFocused = true; cx.notify(); });
     this.where.on("blur", (_e, cx) => { this.whereFocused = false; cx.notify(); });
 
-    this.brief = TextareaState.new({ placeholder: "What should it do? The agent names its tab from this.", rows: 3 });
+    this.brief = TextareaState.new({
+      placeholder: "What should it do? The agent names its tab from this.",
+      rows: 3,
+      ...(typeof initial.brief === "string" ? { value: initial.brief } : {}),
+    });
     this.briefFocused = false;
     this.brief.on("focus", (_e, cx) => { this.briefFocused = true; cx.notify(); });
     this.brief.on("blur", (_e, cx) => { this.briefFocused = false; cx.notify(); });
@@ -154,8 +159,15 @@ export default class NewDialog extends View {
     this.where.focus();
     if (checking()) return;
     this.handle.focus();
-    cx.timer.after(100, () => this.where.focus());
-    this.loadAgents(this.machine, cx);
+    const folder = typeof initial.folder === "string" && initial.folder ? initial.folder : null;
+    if (folder) {
+      this.foldersHome = home();
+      const open = spaces().find((s) => sameFolder(s.folder, folder));
+      this.pick(open ? { kind: "space", space: open } : { kind: "folder", path: folder, machine: null }, cx);
+    } else {
+      cx.timer.after(100, () => this.where.focus());
+      this.loadAgents(this.machine, cx);
+    }
     cx.spawn(async (cx) => {
       try { this.templates = await loadTemplates(); }
       catch { this.templates = []; }

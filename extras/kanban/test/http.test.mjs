@@ -1,0 +1,457 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openStore } from '../src/store.mjs';
+import { createHttpServer } from '../src/http.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const serverEntry = path.join(__dirname, '..', 'server.mjs');
+
+async function startHttp(t) {
+  const store = openStore(':memory:');
+  const { server, shutdown } = createHttpServer(store, { version: '0.1.0' });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const port = server.address().port;
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    shutdown();
+    await new Promise((resolve) => server.close(() => resolve()));
+    try {
+      store.close();
+    } catch {
+      // Already closed by the test.
+    }
+  };
+  t.after(close);
+  return { store, server, port, base: `http://127.0.0.1:${port}`, shutdown, close };
+}
+
+async function api(base, method, pathname, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  let body;
+  if (options.json !== undefined) {
+    if (!Object.keys(headers).some((key) => key.toLowerCase() === 'content-type')) {
+      headers['content-type'] = 'application/json';
+    }
+    body = JSON.stringify(options.json);
+  } else if (options.body !== undefined) {
+    body = options.body;
+  }
+  const res = await fetch(base + pathname, { method, headers, body });
+  const raw = await res.text();
+  let data = null;
+  if (raw.length > 0) {
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      data = raw;
+    }
+  }
+  return { status: res.status, headers: res.headers, data, raw };
+}
+
+function rawRequest(port, { method = 'GET', path: pathname = '/health', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      { host: '127.0.0.1', port, method, path: pathname, headers },
+      (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          const raw = Buffer.concat(chunks).toString('utf8');
+          let data = null;
+          if (raw.length > 0) {
+            try {
+              data = JSON.parse(raw);
+            } catch {
+              data = raw;
+            }
+          }
+          resolve({ status: res.statusCode, headers: res.headers, raw, data });
+        });
+      },
+    );
+    req.on('error', reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+}
+
+test('REST routes, shapes, error bodies and method rules', async (t) => {
+  const { base } = await startHttp(t);
+
+  let res = await api(base, 'GET', '/health');
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /^application\/json; charset=utf-8/);
+  assert.deepEqual(res.data, { name: 'mc-kanban', version: '0.1.0', rev: 0 });
+
+  res = await api(base, 'POST', '/projects', {
+    json: { name: 'Mission Control', folder: '/tmp/mc' },
+  });
+  assert.equal(res.status, 201);
+  assert.equal(res.data.project.id, 'MC');
+  assert.equal(res.data.project.folder, '/tmp/mc');
+  assert.equal(res.data.rev, 1);
+  assert.deepEqual(
+    res.data.columns.map((column) => column.name),
+    ['To do', 'In progress', 'Done'],
+  );
+  const todo = res.data.columns[0].id;
+  const doing = res.data.columns[1].id;
+
+  res = await api(base, 'GET', '/projects');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.data.projects.map((project) => project.id), ['MC']);
+  assert.equal(res.data.projects[0].cards, 0);
+  assert.equal(res.data.rev, 1);
+
+  res = await api(base, 'GET', '/projects/mc');
+  assert.equal(res.status, 200);
+  assert.equal(res.data.project.name, 'Mission Control');
+
+  res = await api(base, 'PATCH', '/projects/MC', {
+    json: { name: 'Renamed', folder: null },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.name, 'Renamed');
+  assert.equal(res.data.folder, null);
+  res = await api(base, 'PATCH', '/projects/MC', { json: {} });
+  assert.equal(res.status, 400);
+  assert.equal(res.data.error.code, 'invalid');
+
+  res = await api(base, 'POST', '/projects/MC/columns', { json: { name: 'Later' } });
+  assert.equal(res.status, 201);
+  const later = res.data.id;
+  assert.equal(res.data.position, 3);
+  res = await api(base, 'PATCH', `/columns/${later}`, {
+    json: { name: 'Last', position: 0 },
+  });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.data, { id: later, name: 'Last', position: 0 });
+  res = await api(base, 'GET', '/projects/MC');
+  assert.equal(res.data.columns[0].id, later);
+
+  res = await api(base, 'POST', `/columns/${todo}/cards`, {
+    json: { title: 'First card', description: 'Details', position: 0 },
+  });
+  assert.equal(res.status, 201);
+  const card = res.data;
+  assert.equal(card.id, 'MC-1');
+  assert.equal(card.project_id, 'MC');
+  assert.equal(card.notes.length, 0);
+  assert.equal(card.has_description, true);
+  assert.equal(card.position, 0);
+
+  res = await api(base, 'GET', '/cards/mc-1');
+  assert.equal(res.status, 200);
+  assert.equal(res.data.id, 'MC-1');
+
+  res = await api(base, 'PATCH', '/cards/MC-1', {
+    json: { title: 'Edited', rev: card.rev },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.rev, card.rev + 1);
+  assert.equal(res.data.title, 'Edited');
+  res = await api(base, 'PATCH', '/cards/MC-1', {
+    json: { title: 'Stale', rev: card.rev },
+  });
+  assert.equal(res.status, 409);
+  assert.equal(res.data.error.code, 'conflict');
+  assert.match(res.data.error.message, /changed since you read it/);
+
+  res = await api(base, 'PATCH', '/cards/MC-1', { json: { agent: 'term-1' } });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.agent, 'term-1');
+  const revBeforeNoop = (await api(base, 'GET', '/health')).data.rev;
+  res = await api(base, 'PATCH', '/cards/MC-1', { json: { agent: 'term-1' } });
+  assert.equal(res.status, 200);
+  assert.equal((await api(base, 'GET', '/health')).data.rev, revBeforeNoop);
+  res = await api(base, 'PATCH', '/cards/MC-1', { json: { agent: 'term-1', extra: 1 } });
+  assert.equal(res.status, 400);
+  assert.equal(res.data.error.code, 'invalid');
+
+  res = await api(base, 'POST', '/cards/MC-1/move', {
+    json: { column_id: doing, position: 5 },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.column_id, doing);
+  assert.equal(res.data.position, 0);
+
+  res = await api(base, 'POST', '/cards/MC-1/notes', {
+    json: { author: 'you', body: 'Started  ' },
+  });
+  assert.equal(res.status, 201);
+  assert.equal(res.data.body, 'Started');
+  const note = res.data;
+  res = await api(base, 'GET', '/cards/MC-1');
+  assert.equal(res.data.notes.length, 1);
+  assert.equal(res.data.notes[0].id, note.id);
+
+  res = await api(base, 'POST', '/projects', { json: { name: 'Mission Control' } });
+  assert.equal(res.status, 201);
+  assert.equal(res.data.project.id, 'MC2');
+
+  res = await api(base, 'PATCH', '/cards/MC-1', { json: { archived: true } });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.archived, true);
+  res = await api(base, 'GET', '/projects/MC');
+  assert.equal(
+    res.data.columns.find((column) => column.id === doing).cards.length,
+    0,
+  );
+  res = await api(base, 'GET', '/projects/MC?archived=1');
+  assert.equal(res.data.archived.length, 1);
+  assert.equal(res.data.archived[0].id, 'MC-1');
+
+  res = await api(base, 'PATCH', '/projects/MC', { json: { archived: true } });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.archived, true);
+  res = await api(base, 'GET', '/projects');
+  assert.deepEqual(res.data.projects.map((project) => project.id), ['MC2']);
+  res = await api(base, 'GET', '/projects?archived=1');
+  assert.deepEqual(res.data.projects.map((project) => project.id).sort(), ['MC', 'MC2']);
+  res = await api(base, 'POST', '/projects/MC/columns', { json: { name: 'Nope' } });
+  assert.equal(res.status, 409);
+  assert.equal(res.data.error.code, 'conflict');
+  res = await api(base, 'PATCH', '/projects/MC', { json: { archived: false } });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.archived, false);
+
+  res = await api(base, 'DELETE', `/notes/${note.id}`);
+  assert.equal(res.status, 204);
+  assert.equal(res.raw, '');
+  res = await api(base, 'DELETE', '/notes/9999');
+  assert.equal(res.status, 404);
+  assert.equal(res.data.error.code, 'not_found');
+
+  res = await api(base, 'DELETE', '/cards/MC-1');
+  assert.equal(res.status, 204);
+  res = await api(base, 'GET', '/cards/MC-1');
+  assert.equal(res.status, 404);
+  assert.equal(res.data.error.code, 'not_found');
+
+  res = await api(base, 'POST', `/columns/${doing}/cards`, { json: { title: 'In doing' } });
+  assert.equal(res.status, 201);
+  const inDoing = res.data.id;
+  res = await api(base, 'DELETE', `/columns/${doing}`);
+  assert.equal(res.status, 409);
+  assert.equal(res.data.error.code, 'conflict');
+  res = await api(base, 'DELETE', `/columns/${doing}?move_to=${todo}`);
+  assert.equal(res.status, 204);
+  res = await api(base, 'GET', `/cards/${inDoing}`);
+  assert.equal(res.data.column_id, todo);
+
+  res = await api(base, 'DELETE', '/projects/MC2');
+  assert.equal(res.status, 204);
+  res = await api(base, 'GET', '/projects/MC2');
+  assert.equal(res.status, 404);
+  assert.equal(res.data.error.code, 'not_found');
+
+  res = await api(base, 'GET', '/nope');
+  assert.equal(res.status, 404);
+  assert.equal(res.data.error.code, 'not_found');
+  res = await api(base, 'POST', '/health', { json: {} });
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get('allow'), 'GET');
+});
+
+test('request guards: Host, Origin, content type, body size and JSON', async (t) => {
+  const { base, port } = await startHttp(t);
+
+  let res = await rawRequest(port, { path: '/health', headers: { Host: 'evil.example:1' } });
+  assert.equal(res.status, 403);
+  assert.equal(res.data.error.code, 'forbidden');
+  res = await rawRequest(port, { path: '/health', headers: { Host: `127.0.0.1:${port}` } });
+  assert.equal(res.status, 200);
+  res = await rawRequest(port, { path: '/health', headers: { Host: `localhost:${port}` } });
+  assert.equal(res.status, 200);
+  res = await rawRequest(port, {
+    path: '/health',
+    headers: { Host: `127.0.0.1:${port + 1}` },
+  });
+  assert.equal(res.status, 403);
+
+  res = await rawRequest(port, {
+    path: '/health',
+    headers: { Origin: `http://127.0.0.1:${port}` },
+  });
+  assert.equal(res.status, 403);
+  assert.equal(res.data.error.code, 'forbidden');
+
+  res = await rawRequest(port, {
+    method: 'POST',
+    path: '/projects',
+    headers: { 'content-type': 'text/plain' },
+    body: JSON.stringify({ name: 'X' }),
+  });
+  assert.equal(res.status, 400);
+  assert.equal(res.data.error.code, 'invalid');
+  res = await rawRequest(port, {
+    method: 'POST',
+    path: '/projects',
+    body: JSON.stringify({ name: 'X' }),
+  });
+  assert.equal(res.status, 400);
+  assert.equal(res.data.error.code, 'invalid');
+
+  for (const rawBody of ['{bad', '[]', 'null', '"text"', '42']) {
+    res = await rawRequest(port, {
+      method: 'POST',
+      path: '/projects',
+      headers: { 'content-type': 'application/json' },
+      body: rawBody,
+    });
+    assert.equal(res.status, 400, rawBody);
+    assert.equal(res.data.error.code, 'invalid');
+  }
+
+  const baseJson = JSON.stringify({ name: 'Padding' });
+  const atLimit = baseJson + ' '.repeat(256 * 1024 - Buffer.byteLength(baseJson));
+  assert.equal(Buffer.byteLength(atLimit), 256 * 1024);
+  res = await rawRequest(port, {
+    method: 'POST',
+    path: '/projects',
+    headers: { 'content-type': 'application/json' },
+    body: atLimit,
+  });
+  assert.equal(res.status, 201);
+  res = await rawRequest(port, {
+    method: 'POST',
+    path: '/projects',
+    headers: { 'content-type': 'application/json' },
+    body: atLimit + ' ',
+  });
+  assert.equal(res.status, 413);
+  assert.equal(res.data.error.code, 'too_large');
+
+  res = await api(base, 'POST', '/projects', { json: { name: 'X', nope: 1 } });
+  assert.equal(res.status, 400);
+  assert.equal(res.data.error.code, 'invalid');
+  res = await api(base, 'POST', '/projects', { json: { name: 5 } });
+  assert.equal(res.status, 400);
+  assert.equal(res.data.error.code, 'invalid');
+});
+
+test('/changes answers stale or missing since at once and wakes on mutations', async (t) => {
+  const { base, shutdown } = await startHttp(t);
+
+  let res = await api(base, 'GET', '/changes');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.data, { rev: 0 });
+  res = await api(base, 'GET', '/changes?since=abc');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.data, { rev: 0 });
+
+  res = await api(base, 'POST', '/projects', { json: { name: 'Changer' } });
+  assert.equal(res.status, 201);
+  const rev = (await api(base, 'GET', '/health')).data.rev;
+  assert.equal(rev, 1);
+
+  res = await api(base, 'GET', `/changes?since=0`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.data, { rev });
+  res = await api(base, 'GET', '/changes?since=nope');
+  assert.deepEqual(res.data, { rev });
+
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const pending = fetch(`${base}/changes?since=${rev}`, {
+    signal: controller.signal,
+  }).then(async (response) => ({ status: response.status, data: await response.json() }));
+  const early = await Promise.race([
+    pending.then(() => 'resolved'),
+    new Promise((resolve) => setTimeout(() => resolve('waiting'), 80)),
+  ]);
+  assert.equal(early, 'waiting');
+  await api(base, 'POST', '/projects', { json: { name: 'Waker' } });
+  const woke = await pending;
+  assert.equal(woke.status, 200);
+  assert.equal(woke.data.rev, rev + 1);
+
+  // Shutdown answers an open /changes request with the current rev first.
+  const second = await startHttp(t);
+  const secondRev = second.store.getRev();
+  const controller2 = new AbortController();
+  t.after(() => controller2.abort());
+  const openPoll = fetch(`${second.base}/changes?since=${secondRev}`, {
+    signal: controller2.signal,
+  }).then(async (response) => ({ status: response.status, data: await response.json() }));
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  second.shutdown();
+  const answered = await openPoll;
+  assert.equal(answered.status, 200);
+  assert.equal(answered.data.rev, secondRev);
+});
+
+test('server exits 0 when the port holds mc-kanban, otherwise 1', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-kanban-port-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  async function runWithDummy(healthBody, dataDir) {
+    const dummy = http.createServer((req, res) => {
+      if (req.url === '/health') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(healthBody));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise((resolve, reject) => {
+      dummy.once('error', reject);
+      dummy.listen(0, '127.0.0.1', resolve);
+    });
+    const port = dummy.address().port;
+    try {
+      return await new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, [serverEntry], {
+          cwd: path.join(__dirname, '..'),
+          env: {
+            ...process.env,
+            MC_KANBAN_PORT: String(port),
+            MC_KANBAN_DATA: dataDir,
+          },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        let stderr = '';
+        child.stderr.on('data', (chunk) => {
+          stderr += chunk;
+        });
+        const timer = setTimeout(() => {
+          child.kill('SIGKILL');
+          reject(new Error('server did not exit'));
+        }, 5000);
+        child.on('error', reject);
+        child.on('exit', (code) => {
+          clearTimeout(timer);
+          resolve({ code, stderr });
+        });
+      });
+    } finally {
+      await new Promise((resolve) => dummy.close(() => resolve()));
+    }
+  }
+
+  const healthy = await runWithDummy(
+    { name: 'mc-kanban', version: '0.1.0', rev: 0 },
+    path.join(dir, 'healthy'),
+  );
+  assert.equal(healthy.code, 0);
+  assert.equal(healthy.stderr.trim().split('\n').length, 1);
+  assert.match(healthy.stderr, /already in use/i);
+
+  const other = await runWithDummy({ name: 'something-else' }, path.join(dir, 'other'));
+  assert.equal(other.code, 1);
+  assert.equal(other.stderr.trim().split('\n').length, 1);
+  assert.match(other.stderr, /already in use/i);
+});

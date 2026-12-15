@@ -1,0 +1,31 @@
+{
+  "id": "root",
+  "type": "column",
+  "theme": "hd-indigo",
+  "titlebar": "none",
+  "traffic_lights": [
+    14,
+    13
+  ],
+  "background": "background",
+  "children": [
+    {
+      "id": "bar",
+      "type": "block",
+      "size": {
+        "px": 38
+      },
+      "window_drag": true,
+      "content": {
+        "mod": "hd-bar"
+      }
+    },
+    {
+      "id": "kanban",
+      "type": "block",
+      "content": {
+        "mod": "hd-kanban"
+      }
+    }
+  ]
+}
