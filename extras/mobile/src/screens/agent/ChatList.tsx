@@ -104,6 +104,7 @@ export const ChatList = memo(function ChatList({
   const listRef = useRef<FlatList<ChatEntry>>(null);
   const atNewestRef = useRef(true);
   const lastYRef = useRef(0);
+  const draggedRef = useRef(false);
   const [showJump, setShowJump] = useState(false);
 
   const inverted = useMemo(() => entries.slice().reverse(), [entries]);
@@ -119,6 +120,11 @@ export const ChatList = memo(function ChatList({
     (event: { nativeEvent: { contentOffset: { y: number } } }) => {
       const y = event.nativeEvent.contentOffset.y;
       const away = y > 64;
+      // Tall new content shifts the list by itself. Only a drag stops it following.
+      if (atNewestRef.current && !draggedRef.current && y > 0) {
+        if (y > lastYRef.current) listRef.current?.scrollToOffset({ offset: 0, animated: false });
+        if (away) return;
+      }
       if (away === atNewestRef.current) {
         atNewestRef.current = !away;
         setShowJump(away);
@@ -224,6 +230,12 @@ export const ChatList = memo(function ChatList({
         keyExtractor={keyExtractor}
         renderItem={renderItem}
         onScroll={onScroll}
+        onScrollBeginDrag={() => {
+          draggedRef.current = true;
+        }}
+        onMomentumScrollEnd={() => {
+          draggedRef.current = false;
+        }}
         scrollEventThrottle={32}
         onEndReached={handleEnd}
         onEndReachedThreshold={0.4}

@@ -45,7 +45,7 @@ export function QuestionCard({ question }: { question: QuestionInfo }) {
                         <Text style={[styles.optionLabel, on ? styles.optionLabelOn : null]}>
                           {option.label}
                         </Text>
-                        {option.description ? (
+                        {option.description && option.description !== option.label ? (
                           <Text style={styles.optionDescription}>{option.description}</Text>
                         ) : null}
                       </View>

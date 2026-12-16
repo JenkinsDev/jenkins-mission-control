@@ -101,6 +101,8 @@ desktop its size back. Revoking a device ends its open connections.
 | `chat.close` | `{chat}` | `{}` |
 | `agent.send` | `{terminal, text, files?: [path], clientId}` | `{status, started}`; a repeated `clientId` is not sent twice |
 | `agent.keys` | `{terminal, keys}` | `{}` |
+| `agent.menu` | `{terminal}` | `{menu}`: what a blocked agent is asking, or null when it isn't blocked or the screen can't be read for certain |
+| `agent.choose` | `{terminal, menu: id, picks: [key], text?}` | `{chosen, menu}`: the next menu, or null. `chosen` is false and nothing was submitted when the screen shows another menu now |
 | `agent.interrupt` | `{terminal}` | `{outcome}` |
 | `agent.upload` | `{terminal, name, data}` (base64, 8 MB) | `{path}` |
 | `agent.close` | `{terminal}` | `{}`; ends it and every helper under it |
@@ -162,7 +164,8 @@ Item = {
   text, clipped,                // clipped: the full text is in chat.item
   tool:     {name, title, status, added?, removed?, detail?},   // running | ok | error
              // added, removed: line counts for an edit or a new file
-  question: {questions: [{id, header, text, multi, options: [{label, description}]}], answers},
+  question: {questions: [{id, header, text, multi, options: [{label, description}]}], answers, reply?},
+             // reply: "message" when the next message answers it (Codex async questions)
   from,                         // sender, for messages another agent typed
   images                        // count
 }
@@ -175,7 +178,29 @@ kind = user | assistant | thinking | tool | question | agent | notice
 - `title` is one readable line: "Edited store.mjs", "Ran npm test".
 - `agent` is a message that starts with an `<hc from="...">` tag.
 - `notice` covers compaction, interruptions and errors.
+- A question with `reply: "message"` is answered with `agent.send`: the option's
+  label, or each question followed by its label on the next line. Without `reply`
+  it waits in the terminal.
+- Codex wraps its work in `exec` calls. Each command, edit, search and MCP call
+  inside one is an item of its own.
 - Helpers run by the agent itself (sidechains) are left out. Their tool call stays.
+
+### Menu
+The question, permission prompt or last check an agent is waiting on, read from
+its screen by `hc/menu.mjs`. It works the same for Claude, Codex, OpenCode and
+Antigravity, with or without a chat.
+```
+{id, kind: question | approval | review, text, detail, multi, more,
+ options: [{key, label, description, checked}], typed, next}
+```
+- `id` changes with anything on the menu, ticks included, so an answer to an old
+  menu is refused.
+- `picks` holds one key, or every key that should be ticked when `multi`.
+- `typed` is set when `text` may be sent instead of a pick.
+- `more` means other pages follow, ending in a `review`.
+- `detail` is the command or the reason in a permission prompt.
+- The phone falls back to the key buttons when `menu` is null or the bridge is too
+  old to know the method. The desktop answers in the terminal itself.
 
 ### Reader interface
 ```

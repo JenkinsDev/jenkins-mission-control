@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildEntries, countHelpers, summariseToolRun } from "../entries.ts";
+import { answerText, buildEntries, countHelpers, openQuestions, summariseToolRun } from "../entries.ts";
 import type { ChatItem, Terminal } from "../../../core/protocol.ts";
 import type { OutboxItem } from "../../../core/outbox.ts";
 
@@ -102,4 +102,34 @@ test("countHelpers counts every descendant and ignores other terminals", () => {
   assert.equal(countHelpers(list, "lead"), 2);
   assert.equal(countHelpers(list, "other"), 0);
   assert.equal(countHelpers(list, "missing"), 0);
+});
+
+test("an open question closes once the user has said something", () => {
+  const ask = (id: string, answers = {}): ChatItem => ({
+    id,
+    at: 1,
+    kind: "question",
+    question: {
+      questions: [{ id: "0", header: "", text: `${id}?`, options: [{ label: "Yes" }] }],
+      answers,
+      reply: "message",
+    },
+  });
+  const say = (id: string, kind: ChatItem["kind"]): ChatItem => ({ id, at: 1, kind, text: "hi" });
+  const ids = (items: ChatItem[], pending = false) =>
+    openQuestions(items, pending).map((item) => item.id);
+
+  assert.deepEqual(ids([ask("a"), say("m", "assistant"), say("h", "agent"), ask("b")]), ["a", "b"]);
+  assert.deepEqual(ids([ask("a"), say("u", "user"), ask("b")]), ["b"]);
+  assert.deepEqual(ids([ask("a", { 0: "Yes" })]), []);
+  assert.deepEqual(ids([ask("a")], true), []);
+  const waiting = ask("c");
+  waiting.question!.reply = undefined;
+  assert.deepEqual(ids([waiting]), []);
+
+  assert.equal(answerText([{ question: "a?", label: "Yes" }]), "Yes");
+  assert.equal(
+    answerText([{ question: "a?", label: "Yes" }, { question: "b?", label: "No" }]),
+    "a?\nYes\n\nb?\nNo",
+  );
 });

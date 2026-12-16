@@ -436,3 +436,26 @@ test('openOpencode follows database changes without polling', async (t) => {
   const after = await reader.latest(60);
   assert.equal(after.items.at(-1).text, 'live answer');
 });
+
+test('openOpencode shows questions with their answers', async (t) => {
+  const dbPath = path.join(tempDir(t), 'opencode.db');
+  const db = createDb(dbPath);
+  t.after(() => db.close());
+  const at = Date.parse('2026-12-16T15:00:00.000Z');
+  insertSession(db, { id: 'ses-q', directory: '/work/q', time_created: at });
+  insertMessage(db, { id: 'msg-q', sessionId: 'ses-q', type: 'assistant', seq: 1, time: at, data: { time: { created: at } } });
+  const questions = [
+    { header: 'Colour', question: 'Which colour?', options: [{ label: 'Blue', description: 'Blue' }, { label: 'Green', description: 'Like grass' }] },
+    { header: 'Extras', question: 'Which extras?', multiple: true, options: [{ label: 'Search' }, { label: 'Sort' }] },
+  ];
+  insertPart(db, {
+    messageId: 'msg-q', sessionId: 'ses-q', ordinal: 0, type: 'tool', time: at,
+    data: { type: 'tool', id: 'q-1', name: 'question', state: { status: 'completed', input: { questions }, metadata: { answers: [['Green'], ['Search', 'Sort']] } }, time: { created: at } },
+  });
+  const reader = await openOpencode({ sessionId: 'ses-q', db: dbPath, path: dbPath });
+  t.after(() => reader.close());
+  const [item] = (await reader.latest(10)).items;
+  assert.equal(item.kind, 'question');
+  assert.deepEqual(item.question.answers, { 0: 'Green', 1: ['Search', 'Sort'] });
+  assert.deepEqual(item.question.questions[0].options.map((option) => option.description), ['', 'Like grass']);
+});

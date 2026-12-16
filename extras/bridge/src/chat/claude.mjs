@@ -19,6 +19,7 @@ import { watchFile, unwatchFile } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { followJsonl } from './follow.mjs';
+import { readAnswer } from './question.mjs';
 
 const execFileAsync = promisify(execFile);
 const TEXT_LIMIT = 4000;
@@ -506,7 +507,7 @@ function answersFrom(toolUseResult, questions) {
       if (key !== undefined) value = raw[key];
     }
     if (value === undefined) continue;
-    answers[question.id] = Array.isArray(value) ? value.map(String) : String(value);
+    answers[question.id] = readAnswer(value, question);
   }
   return answers;
 }

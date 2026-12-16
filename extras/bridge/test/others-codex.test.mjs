@@ -145,6 +145,9 @@ test('matchCodex finds a conversation by its name, and reads /proc on Linux', as
   assert.equal((await look('Fix the gate | alpha')).path, file);
   assert.equal((await look('Fix the gate')).path, file);
   assert.equal(await look('Old name | alpha'), null);
+  // While it waits for an answer, and when it was started in another folder.
+  assert.equal((await look('[ ! ] Action Required | Fix the gate | alpha')).path, file);
+  assert.equal((await look('Fix the gate | alpha', '/home/someone')).path, file);
   assert.equal(await look('Fix the gate | beta', '/work/beta'), null);
 
   const procDir = path.join(root, 'proc');
@@ -184,7 +187,7 @@ test('openCodex maps modern records, dedupes, clips and returns full items', asy
     {
       timestamp: iso(45),
       type: 'event_msg',
-      payload: { type: 'item_completed', item: { type: 'CommandExecution', id: 'exec-cmd', command: ['npm', 'test'], status: 'completed', exit_code: 0 } },
+      payload: { type: 'item_completed', item: { type: 'CommandExecution', id: 'exec-cmd', command: ['npm', 'test'], aggregated_output: 'tests passed', status: 'completed', exit_code: 0 } },
     },
     {
       timestamp: iso(50),
@@ -282,7 +285,7 @@ test('openCodex maps modern records, dedupes, clips and returns full items', asy
   assert.equal(execTool.tool.status, 'ok');
   assert.equal('detail' in execTool.tool, false);
   const execFull = await reader.item(execTool.id);
-  assert.equal(execFull.tool.detail.input, 'tools.exec_command({cmd: "npm test"})');
+  assert.equal(execFull.tool.detail.input, 'npm test');
   assert.equal(execFull.tool.detail.output, 'tests passed');
 
   const patchTool = first.items[5];
@@ -392,4 +395,81 @@ test('openCodex pages older from the end without loading the whole file first', 
   const oldest = await reader.older(olderMore.items[0].id, 2);
   assert.deepEqual(oldest.items.map((item) => item.text), ['old one']);
   assert.equal(oldest.more, false);
+});
+
+const call = (name, input, id, offset) => ({
+  timestamp: iso(offset),
+  type: 'response_item',
+  payload: name === 'exec'
+    ? { type: 'custom_tool_call', name, input, call_id: id, status: 'completed' }
+    : { type: 'function_call', name, arguments: JSON.stringify(input), call_id: id },
+});
+const output = (id, text, offset) => ({
+  timestamp: iso(offset),
+  type: 'response_item',
+  payload: { type: 'custom_tool_call_output', call_id: id, output: [{ type: 'input_text', text }] },
+});
+const work = (item, offset) => ({ timestamp: iso(offset), type: 'event_msg', payload: { type: 'item_completed', item } });
+
+test('openCodex shows the work inside an exec call as rows of its own', async (t) => {
+  const file = path.join(tempDir(t), 'rollout.jsonl');
+  const run = (id, cmd, extra = {}) =>
+    ({ type: 'CommandExecution', id, command: ['/bin/zsh', '-lc', cmd], aggregated_output: `out ${id}`, status: 'completed', exit_code: 0, ...extra });
+  writeJsonl(file, [
+    metaRecord(),
+    { timestamp: iso(1), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '# AGENTS.md instructions' }], internal_chat_message_metadata_passthrough: { content_item_kinds: ['agents_md.instructions'] } } },
+    call('exec', 'await Promise.all([a, b, c])', 'c1', 10),
+    work(run('e1', 'export A="1"; set -e; npm test'), 11),
+    work(run('e2', 'cat docs/INDEX.md', { parsed_cmd: [{ type: 'read', name: 'INDEX.md' }] }), 12),
+    work({ type: 'McpToolCall', id: 'e3', server: 'kanban', tool: 'get_card', arguments: { card: 'X-1' }, status: 'completed', result: { content: [{ type: 'text', text: 'a card' }] } }, 13),
+    output('c1', 'Script completed', 14),
+    call('exec', 'text(await tools.exec_command({cmd:"false"}))', 'c2', 20),
+    work(run('e4', 'false', { status: 'failed', exit_code: 1 }), 21),
+    output('c2', 'Script completed', 22),
+    work({ type: 'Extension', kind: 'web.search', id: 'e5', query: 'tide times', results: [{ title: 'Tides', url: 'https://example.com' }] }, 30),
+    call('exec', 'store("a", 1)', 'c3', 40),
+    output('c3', 'Script completed', 41),
+  ]);
+  const reader = await openCodex({ path: file });
+  t.after(() => reader.close());
+  const { items } = await reader.latest(50);
+  assert.deepEqual(items.map((item) => [item.tool?.title, item.tool?.status]), [
+    ['Ran npm test', 'ok'],
+    ['Read INDEX.md', 'ok'],
+    ['Kanban: get card', 'ok'],
+    ['Ran false', 'error'],
+    ['Searched the web for tide times', 'ok'],
+    ['Ran code', 'ok'],
+  ]);
+  assert.equal(new Set(items.map((item) => item.id)).size, items.length);
+  assert.equal((await reader.item(items[2].id)).tool.detail.output, 'a card');
+  // The id a row had while its call was out of view still finds it.
+  assert.equal((await reader.item('codex:item:e1')).id, items[0].id);
+  assert.equal((await reader.older('codex:item:e4', 2)).items.length, 2);
+});
+
+test('openCodex shows questions and the answers to them', async (t) => {
+  const file = path.join(tempDir(t), 'rollout.jsonl');
+  const ask = (id, title, options, offset) =>
+    call('request_user_input_async', { questions: [{ title, options }] }, id, offset);
+  const reply = JSON.stringify([{ answer: 'Green', question: 'Colour?', questionItemId: JSON.stringify(['request_user_input_async', 'q1', 0]) }]);
+  writeJsonl(file, [
+    metaRecord(),
+    ask('q1', 'Colour?', ['Blue', 'Green'], 10),
+    output('q1', '{"accepted":true}', 11),
+    messageRecord('user', `<send_user_message_question_reply>\n${reply}\n</send_user_message_question_reply>`, 'u1', 12),
+    ask('q2', 'Ship it?', ['Yes', 'No'], 20),
+    ask('q3', 'Tag it?', ['Yes', 'No'], 21),
+    messageRecord('user', 'Yes', 'u2', 22),
+    ask('q4', 'Size?', ['Small', 'Large'], 30),
+    messageRecord('user', 'What do you suggest?', 'u3', 31),
+  ]);
+  const reader = await openCodex({ path: file });
+  t.after(() => reader.close());
+  const { items } = await reader.latest(50);
+  const asked = items.filter((item) => item.kind === 'question').map((item) => item.question);
+  assert.deepEqual(asked.map((question) => question.answers), [{ 0: 'Green' }, {}, { 0: 'Yes' }, {}]);
+  assert.equal(asked[0].reply, 'message');
+  assert.deepEqual(asked[0].questions[0].options.map((option) => option.label), ['Blue', 'Green']);
+  assert.deepEqual(items.filter((item) => item.kind === 'user').map((item) => item.text), ['Green', 'Yes', 'What do you suggest?']);
 });

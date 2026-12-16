@@ -60,16 +60,27 @@ slow on Android for long lists.
 - Words come from the desktop views wherever the same thing exists there.
 
 ## Questions and permission prompts
-Tested on 2026-12-16 with Claude Code 2.1.350: a question reaches the transcript
-only after it is answered, so it can't be drawn as buttons from there. While an
-agent is `blocked`, the Agent screen shows the live terminal strip tall enough for
-the whole prompt, with a key row under it, as in mock 5. Mock 4 is not built.
+Every agent's questions use one panel above the message box (`ChoicePanel.tsx`):
+the question, its options, and one button. A permission prompt shows the command
+or reason above the options. The down arrow hides it.
 
-Keys: esc, 1 to 9 as far as the prompt needs, left, right, up, down, space, and a
-wide Enter. In Claude's question dialog a number picks the answer and moves on, or
-ticks a box when several are allowed. Left and right move between questions. The
-last page is Submit, where 1 sends the answers. Keys go out as `agent.keys`, so the
-desktop keeps its size. An answered question shows in the chat with its answers.
+- Claude, OpenCode, Antigravity and Codex approvals wait in a menu on the terminal
+  screen. `MenuPanel` shows one page at a time, as the agent does, and ends with
+  a check of the answers when there were several questions. Claude writes nothing to
+  its transcript until a question is answered, so the bridge reads the screen
+  (`extras/bridge/src/hc/menu.mjs`). It reads the screen again before pressing a key
+  and refuses an answer to a menu that has changed.
+- Codex's own questions don't wait. `OpenQuestion` shows all of them together
+  and sends the answers as one message.
+- When the bridge isn't sure of a menu, or the panel is hidden, the page shows the
+  live terminal with a key row under it: esc, 1 to 9, the arrows, space and Enter.
+  OpenCode's permission prompts haven't been seen yet, so they are expected to land
+  here.
+
+Checked on 2026-12-16 with Claude Code 2.1.350, Codex 0.178.0, OpenCode and
+Antigravity. A new version that draws its menus differently falls back to the key
+row until `menu.mjs` and its test are updated. Answered questions show in the
+chat with the chosen options marked.
 
 ## Space colours
 `space.color` is a token (`ansi4`) or a `#rrggbb` value. Squares use the desktop's

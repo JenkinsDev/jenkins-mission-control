@@ -18,6 +18,7 @@ const READ_NAMES = new Set([
   "ls",
   "find",
   "view",
+  "view_image",
 ]);
 const EDIT_NAMES = new Set([
   "edit",
@@ -37,7 +38,9 @@ function categoryOf(tool: ToolInfo): ToolCategory {
     READ_NAMES.has(name) ||
     title.startsWith("read ") ||
     title.startsWith("read\n") ||
-    title === "read"
+    title === "read" ||
+    title.startsWith("listed files") ||
+    title.startsWith("searched for ")
   ) {
     return "read";
   }
@@ -131,6 +134,30 @@ export function buildEntries(
     entries.push({ type: "outbox", key: `o:${item.clientId}`, item });
   }
   return entries;
+}
+
+/**
+ * Questions the next message would answer. Anything the user has said since, or is
+ * about to send, closes them.
+ */
+export function openQuestions(items: ChatItem[], pending: boolean): ChatItem[] {
+  if (pending) return [];
+  const open: ChatItem[] = [];
+  for (let at = items.length - 1; at >= 0; at -= 1) {
+    const item = items[at];
+    if (item.kind === "user") break;
+    const question = item.question;
+    if (question?.reply === "message" && Object.keys(question.answers ?? {}).length === 0) {
+      open.unshift(item);
+    }
+  }
+  return open;
+}
+
+/** The message that answers them: the choice alone, or each question with its choice. */
+export function answerText(answers: { question: string; label: string }[]): string {
+  if (answers.length === 1) return answers[0].label;
+  return answers.map(({ question, label }) => `${question}\n${label}`).join("\n\n");
 }
 
 export function countHelpers(terminals: Terminal[], address: string): number {

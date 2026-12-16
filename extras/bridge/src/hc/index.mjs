@@ -12,6 +12,8 @@
 // Contract methods, grouped by namespace:
 //   hc.agent.send({terminal, text, files?, clientId}) -> {status, started}
 //   hc.agent.keys({terminal, keys}) -> {}
+//   hc.agent.menu({terminal}) -> {menu}
+//   hc.agent.choose({terminal, menu, picks, text?}) -> {chosen, menu}
 //   hc.agent.interrupt({terminal}) -> {outcome}
 //   hc.agent.upload({terminal, name, data}) -> {path}
 //   hc.agent.close({terminal}) -> {}          // ends it and every helper under it
@@ -55,16 +57,20 @@ import { createClient } from "./client.mjs";
 import { createState } from "./state.mjs";
 import { createTerminals } from "./terminals.mjs";
 import { createActions } from "./actions.mjs";
+import { createMenus } from "./menu.mjs";
 
 export function createHc({ socketPath, sharedPath, log } = {}) {
   const client = createClient({ socketPath, log });
   const terminals = createTerminals({ client, log });
   const actions = createActions({ client, terminals, log });
+  const menus = createMenus({ client });
   const state = createState({ client, sharedPath, log });
   return {
     agent: {
       send: actions.agentSend,
       keys: actions.agentKeys,
+      menu: menus.menu,
+      choose: menus.choose,
       interrupt: actions.agentInterrupt,
       upload: actions.agentUpload,
       close: actions.agentClose,

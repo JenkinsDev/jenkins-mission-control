@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
+import { readAnswer, readQuestions } from './question.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -341,6 +342,17 @@ function partItem(id, at, partData) {
     return baseItem(id, parseTime(partData.time?.created ?? at, at), 'assistant', text);
   }
   if (type === 'tool') {
+    const question = partData.name === 'question' ? readQuestions(partData.state?.input) : null;
+    if (question) {
+      const given = partData.state?.metadata?.answers;
+      question.questions.forEach((prompt, index) => {
+        const value = Array.isArray(given) ? given[index] : undefined;
+        if (value?.length > 0) question.answers[prompt.id] = readAnswer(value, prompt);
+      });
+      const item = baseItem(id, parseTime(partData.time?.created ?? at, at), 'question');
+      item.question = question;
+      return item;
+    }
     const item = baseItem(id, parseTime(partData.time?.created ?? at, at), 'tool');
     item.tool = toolView(partData.name, partData.state);
     return item;

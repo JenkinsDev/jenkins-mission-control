@@ -39,6 +39,8 @@ function errorFor(err) {
 const HC_METHODS = {
   'agent.send': ['agent', 'send'],
   'agent.keys': ['agent', 'keys'],
+  'agent.menu': ['agent', 'menu'],
+  'agent.choose': ['agent', 'choose'],
   'agent.interrupt': ['agent', 'interrupt'],
   'agent.upload': ['agent', 'upload'],
   'agent.close': ['agent', 'close'],

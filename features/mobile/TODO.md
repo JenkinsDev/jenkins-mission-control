@@ -23,7 +23,9 @@
 - [x] Pairing and machines, scanning or typing the code (not tried on a phone yet)
 - [x] Desktop: Pair a phone window with QR and code (the user still tries it)
 - [x] Inbox (code and tests; not seen on a phone yet)
-- [x] Agent: chat, live terminal, keys for a question, menu (not tried on a phone yet)
+- [x] Agent: chat, live terminal, menu
+- [x] One question panel for Claude, Codex, OpenCode and Antigravity (`notes/ui.md`)
+- [ ] OpenCode's permission prompt: see one, then read it in `menu.mjs`
 - [x] Kanban: board, priority, dependencies, card, columns, projects, archive (not tried on a phone yet)
 - [x] New (code and tests; not seen on a phone yet)
 - [x] Spaces (code and tests; not seen on a phone yet)

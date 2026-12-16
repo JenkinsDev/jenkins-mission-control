@@ -114,9 +114,30 @@ export interface QuestionPrompt {
   options: QuestionOption[];
 }
 
+export interface MenuOption {
+  key: string;
+  label: string;
+  description: string;
+  checked: boolean;
+}
+
+/** What a blocked agent is asking, read from its screen by the bridge. */
+export interface WaitingMenu {
+  id: string;
+  kind: "question" | "approval" | "review";
+  text: string;
+  detail: string;
+  multi: boolean;
+  more: boolean;
+  typed: string | null;
+  options: MenuOption[];
+}
+
 export interface QuestionInfo {
   questions: QuestionPrompt[];
   answers?: Record<string, string | string[]> | null;
+  /** "message": the next message answers it. Otherwise it waits in the terminal. */
+  reply?: string | null;
 }
 
 export interface ToolDetail {

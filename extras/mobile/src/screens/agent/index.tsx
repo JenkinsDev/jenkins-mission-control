@@ -43,7 +43,10 @@ import {
   getAgentDraft,
   setAgentDraft,
 } from "./drafts";
-import { buildEntries, countHelpers } from "./entries";
+import { buildEntries, countHelpers, openQuestions } from "./entries";
+import { MenuPanel } from "./MenuPanel";
+import { OpenQuestion } from "./OpenQuestion";
+import { useAgentMenu } from "./useAgentMenu";
 import { FullTerminal } from "./FullTerminal";
 import { TerminalOnly } from "./TerminalOnly";
 import {
@@ -142,10 +145,20 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
       : machineName;
 
   const chatItems = chat?.items ?? EMPTY_CHAT_ITEMS;
-  const entries = useMemo(
-    () => buildEntries(chatItems, outbox, environment, terminalAddress),
-    [chatItems, outbox, environment, terminalAddress],
-  );
+  const [hiddenQuestion, setHiddenQuestion] = useState<string | null>(null);
+  const asking = useMemo(() => {
+    const pending = outbox.some(
+      (item) => item.environment === environment && item.terminal === terminalAddress,
+    );
+    return openQuestions(chatItems, pending);
+  }, [chatItems, outbox, environment, terminalAddress]);
+  const askingKey = asking.map((item) => item.id).join(" ");
+  const showQuestion = asking.length > 0 && hiddenQuestion !== askingKey;
+  // A question shown above the message box isn't repeated in the list.
+  const entries = useMemo(() => {
+    const shown = showQuestion ? chatItems.filter((item) => !asking.includes(item)) : chatItems;
+    return buildEntries(shown, outbox, environment, terminalAddress);
+  }, [chatItems, asking, showQuestion, outbox, environment, terminalAddress]);
   const helperCount = useMemo(
     () => countHelpers(terminals, terminalAddress),
     [terminals, terminalAddress],
@@ -265,6 +278,18 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
     }
   }, [core, environment, terminalAddress, canAct]);
 
+  const answerQuestion = useCallback(
+    (answer: string) => {
+      try {
+        core.outbox.enqueue({ environment, terminal: terminalAddress, text: answer });
+        setSendError(null);
+      } catch (err) {
+        setSendError(`Couldn't queue the answer: ${errorMessage(err)}`);
+      }
+    },
+    [core, environment, terminalAddress],
+  );
+
   const interrupt = useCallback(async (): Promise<StopResult> => {
     const handle = core.connection(environment);
     if (!handle) return { ok: false, error: "Not connected" };
@@ -362,6 +387,21 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
     },
     [core, environment, terminalAddress, canAct],
   );
+
+  const waiting = useAgentMenu(core, environment, terminalAddress, blocked && isOnline && !showFull);
+  const [hiddenMenu, setHiddenMenu] = useState<string | null>(null);
+  const menu = waiting.menu && waiting.menu.id !== hiddenMenu ? waiting.menu : null;
+  const menuPanel = menu ? (
+    <MenuPanel
+      key={menu.id}
+      menu={menu}
+      busy={waiting.busy}
+      canAct={canAct}
+      error={waiting.error}
+      onChoose={waiting.choose}
+      onHide={() => setHiddenMenu(menu.id)}
+    />
+  ) : null;
 
   const onTail = useCallback((info: TailInfo) => {
     setTailInfo((previous) =>
@@ -488,14 +528,14 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
     );
     bottom = (
       <View>
-        {blocked && isOnline ? (
+        {menuPanel ?? (blocked && isOnline ? (
           <PromptKeys
             optionCount={tailInfo.options}
             disabled={!canAct}
             error={keyError}
             onKey={sendKey}
           />
-        ) : null}
+        ) : null)}
         {composer}
       </View>
     );
@@ -527,7 +567,12 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
     );
     bottom = (
       <View>
-        {blocked ? (
+        {menuPanel ? (
+          <>
+            {menuPanel}
+            {composer}
+          </>
+        ) : blocked ? (
           <>
             <TerminalStrip
               environment={environment}
@@ -550,16 +595,26 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
           </>
         ) : (
           <>
-            <TerminalStrip
-              environment={environment}
-              terminal={terminalAddress}
-              online={isOnline}
-              placeholderText={placeholderText}
-              blocked={false}
-              initialCols={terminal.cols}
-              initialRows={terminal.rows}
-              onExpand={openFull}
-            />
+            {showQuestion ? (
+              <OpenQuestion
+                key={askingKey}
+                items={asking}
+                canAct={canAct}
+                onAnswer={answerQuestion}
+                onHide={() => setHiddenQuestion(askingKey)}
+              />
+            ) : (
+              <TerminalStrip
+                environment={environment}
+                terminal={terminalAddress}
+                online={isOnline}
+                placeholderText={placeholderText}
+                blocked={false}
+                initialCols={terminal.cols}
+                initialRows={terminal.rows}
+                onExpand={openFull}
+              />
+            )}
             {composer}
           </>
         )}

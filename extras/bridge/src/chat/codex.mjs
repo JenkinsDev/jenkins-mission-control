@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { followJsonl } from './follow.mjs';
+import { readQuestions } from './question.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -93,7 +94,7 @@ function listItem(item) {
     if (typeof item.tool.added === 'number') out.tool.added = item.tool.added;
     if (typeof item.tool.removed === 'number') out.tool.removed = item.tool.removed;
   }
-  if (item.question) out.question = item.question;
+  if (item.question) out.question = { ...item.question, answers: { ...item.question.answers } };
   if (item.from !== undefined) out.from = item.from;
   if (item.images) out.images = item.images;
   return out;
@@ -249,12 +250,13 @@ function callDetails(name, rawInput, isCustom) {
   }
 
   if (isCustom && lower === 'exec' && typeof rawInput === 'string') {
-    const match = /(?:cmd|command)\s*:\s*(["'`])([\s\S]*?)\1/.exec(rawInput);
-    if (match) {
-      title = `Ran ${oneLine(match[2])}`;
-    } else {
-      title = 'Ran code';
-    }
+    const match =
+      /(?:cmd|command)\s*:\s*(["'`])([\s\S]*?)\1/.exec(rawInput) ??
+      /\(\s*(`)([\s\S]*?)`/.exec(rawInput);
+    const tool = /tools\.mcp__(\w+?)__(\w+)/.exec(rawInput);
+    if (match) title = `Ran ${oneLine(match[2])}`;
+    else if (tool) title = oneLine(`${tool[1].slice(0, 1).toUpperCase()}${words(tool[1]).slice(1)}: ${words(tool[2])}`, 80);
+    else title = 'Ran code';
     return { title, detail };
   }
 
@@ -270,6 +272,123 @@ function callDetails(name, rawInput, isCustom) {
 
   title = `Called ${oneLine(name || 'tool', 60)}`;
   return { title, detail };
+}
+
+// Calls that can contain the commands and tools Codex reports separately.
+const CELLS = new Set(['exec', 'shell', 'shell_command', 'exec_command', 'local_shell', 'local_shell_call', 'apply_patch']);
+
+function shellCommand(command) {
+  if (!Array.isArray(command)) return typeof command === 'string' ? command : '';
+  const [, flag, script] = command;
+  return command.length === 3 && /^-\w*c$/.test(flag) ? script : command.join(' ');
+}
+
+/** Drops leading exports, variables, `set` and `cd`, which hide what a command does. */
+function withoutSetup(command) {
+  const setup = /^\s*(?:(?:export\s+)?\w+=(?:"[^"]*"|'[^']*'|[^\s;&"'$(]*)|set\s+[-+]\w+(?:\s+\w+)?|cd\s+(?:"[^"]*"|[^\s;&]+))\s*(?:;|&&|\n)\s*/;
+  let rest = command;
+  while (setup.test(rest)) rest = rest.replace(setup, '');
+  return rest.trim() ? rest : command;
+}
+
+function commandTitle(command, parsed) {
+  const steps = Array.isArray(parsed) ? parsed : [];
+  const all = (type) => steps.length > 0 && steps.every((step) => step?.type === type);
+  if (all('read')) {
+    const names = [...new Set(steps.map((step) => step.name || path.basename(step.path || '')).filter(Boolean))];
+    if (names.length > 0) return oneLine(`Read ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}`);
+  }
+  if (all('search') && steps[0].query) {
+    return oneLine(`Searched for ${steps[0].query}${steps[0].path ? ` in ${steps[0].path}` : ''}`);
+  }
+  if (all('list_files')) return oneLine(steps[0].path ? `Listed files in ${steps[0].path}` : 'Listed files');
+  return `Ran ${oneLine(withoutSetup(command)) || 'command'}`;
+}
+
+function words(name) {
+  return String(name ?? '').replace(/^mcp__/, '').replace(/[_-]+/g, ' ').trim();
+}
+
+function asText(value) {
+  if (value === undefined || value === null) return '';
+  return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+}
+
+/** Turns one finished piece of work into a tool, or null when it isn't one. */
+function innerTool(item) {
+  if (item.type === 'CommandExecution') {
+    const command = shellCommand(item.command);
+    const failed = toolStatus(item.status) === 'error' || (item.exit_code ?? 0) !== 0;
+    return {
+      name: 'command',
+      title: commandTitle(command, item.parsed_cmd),
+      status: failed ? 'error' : 'ok',
+      detail: { input: command, output: item.aggregated_output ?? '' },
+    };
+  }
+  if (item.type === 'McpToolCall') {
+    const server = words(item.server);
+    const output = contentText(item.result?.content) || asText(item.error?.message ?? item.error);
+    return {
+      name: `${item.server}.${item.tool}`,
+      title: oneLine(`${server.slice(0, 1).toUpperCase()}${server.slice(1)}: ${words(item.tool)}`, 80),
+      status: toolStatus(item.status) === 'error' || item.result?.isError ? 'error' : 'ok',
+      detail: { input: asText(item.arguments), output },
+    };
+  }
+  if (item.type === 'FileChange') {
+    const { diff, files } = changedFilesDiff(item.changes);
+    const tool = {
+      name: 'apply_patch',
+      title: editedTitle(files),
+      status: toolStatus(item.status),
+      detail: diff ? { diff } : {},
+    };
+    if (diff) Object.assign(tool, diffStats(diff));
+    const output = [item.stdout, item.stderr].filter(Boolean).join('\n');
+    if (output) tool.detail.output = output;
+    return tool;
+  }
+  if (item.type === 'Extension' && item.kind === 'web.search') {
+    const opened = item.action?.url;
+    const results = Array.isArray(item.results) ? item.results : [];
+    return {
+      name: 'web_search',
+      title: oneLine(opened ? `Opened ${String(opened).replace(/^https?:\/\//, '')}` : `Searched the web for ${item.query ?? ''}`),
+      status: 'ok',
+      detail: {
+        input: asText(opened ?? item.query),
+        output: results.map((hit) => [hit.title, hit.url, hit.snippet].filter(Boolean).join('\n')).join('\n\n'),
+      },
+    };
+  }
+  if (item.type === 'ImageView') {
+    const file = String(item.path ?? '').replace(/^file:\/\//, '');
+    return { name: 'view_image', title: oneLine(`Looked at ${path.basename(file)}`), status: 'ok', detail: { input: file } };
+  }
+  return null;
+}
+
+const REPLY = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>\s*$/;
+
+/** An answer given in Codex's own question form: [{call, index, answer}], or null. */
+function questionReply(text) {
+  const match = REPLY.exec(text.trim());
+  if (!match) return null;
+  try {
+    return JSON.parse(match[1]).map((entry) => {
+      let call = null;
+      let index = 0;
+      try {
+        [, call, index] = JSON.parse(entry.questionItemId);
+      } catch {
+        // Older or newer id: the answer still shows as a message.
+      }
+      return { call, index, answer: String(entry.answer ?? '') };
+    });
+  } catch {
+    return null;
+  }
 }
 
 function changedFilesDiff(changes) {
@@ -490,17 +609,31 @@ function dayFolders(root, time) {
   });
 }
 
+/** "[ ! ] Action Required | name | folder" in pieces. */
+function titleParts(title) {
+  if (typeof title !== 'string') return [];
+  return title.split(' | ').map((part) => part.trim()).filter(Boolean);
+}
+
+/**
+ * Whether a conversation belongs to the terminal: the same folder, or the folder
+ * named last in the title. Codex can work in another folder than it was started in.
+ */
+function sameFolder(metaCwd, wantedCwd, parts) {
+  const folder = normalisePath(metaCwd);
+  if (!folder) return false;
+  return folder === wantedCwd || (parts.length > 1 && path.basename(folder) === parts.at(-1));
+}
+
 /**
  * Finds the conversation by its name. Codex puts the name in the terminal's title
  * as "name | folder" and keeps every name in session_index.jsonl. This covers a
  * Codex whose background server holds the files, and a resumed conversation.
  */
 async function findSessionByTitle(title, cwd, root) {
+  const parts = titleParts(title);
+  if (parts.length === 0) return null;
   const wantedCwd = normalisePath(cwd);
-  const shown = typeof title === 'string' ? title.trim() : '';
-  if (!shown || !wantedCwd) return null;
-  const suffix = ` | ${path.basename(wantedCwd)}`;
-  const wanted = shown.endsWith(suffix) ? shown.slice(0, -suffix.length).trim() : shown;
   let text;
   try {
     text = await fsp.readFile(path.join(path.dirname(root), 'session_index.jsonl'), 'utf8');
@@ -518,7 +651,7 @@ async function findSessionByTitle(title, cwd, root) {
   }
   const found = [];
   for (const [id, name] of names) {
-    if (name !== wanted) continue;
+    if (!name || !` | ${parts.join(' | ')} | `.includes(` | ${name} | `)) continue;
     // The id starts with the time the conversation was made.
     const made = Number.parseInt(String(id).replaceAll('-', '').slice(0, 12), 16);
     if (!Number.isFinite(made)) continue;
@@ -528,7 +661,7 @@ async function findSessionByTitle(title, cwd, root) {
       if (!file) continue;
       const first = await firstLine(path.join(dir, file)).catch(() => null);
       const meta = first?.type === 'session_meta' ? first.payload : null;
-      if (meta && !isSubagent(meta) && normalisePath(meta.cwd) === wantedCwd) {
+      if (meta && !isSubagent(meta) && sameFolder(meta.cwd, wantedCwd, parts)) {
         found.push({ path: path.join(dir, file), sessionId: meta.session_id || meta.id || null });
       }
       break;
@@ -537,8 +670,9 @@ async function findSessionByTitle(title, cwd, root) {
   return found.length === 1 ? found[0] : null;
 }
 
-async function findSessionByMeta(cwd, startedAt, root) {
+async function findSessionByMeta(cwd, startedAt, root, title) {
   const wantedCwd = normalisePath(cwd);
+  const parts = titleParts(title);
   if (!wantedCwd || !Number.isFinite(startedAt)) return null;
   const candidates = [];
   for (const dir of dayFolders(root, startedAt)) {
@@ -559,7 +693,7 @@ async function findSessionByMeta(cwd, startedAt, root) {
       }
       if (!first || first.type !== 'session_meta' || !first.payload) continue;
       const meta = first.payload;
-      if (normalisePath(meta.cwd) !== wantedCwd) continue;
+      if (!sameFolder(meta.cwd, wantedCwd, parts)) continue;
       if (isSubagent(meta)) continue;
       const start = parseTime(meta.timestamp ?? first.timestamp, NaN);
       if (!Number.isFinite(start)) continue;
@@ -616,7 +750,7 @@ export async function matchCodex({
   const start = Number.isFinite(given) ? given : await processStartTime(numericPid);
   const found =
     (await findSessionByTitle(title, cwd, sessionsDir)) ??
-    (await findSessionByMeta(cwd, start, sessionsDir));
+    (await findSessionByMeta(cwd, start, sessionsDir, title));
   if (!found) return null;
   return {
     program: 'codex',
@@ -631,6 +765,11 @@ function createState(onItems) {
   const items = new Map();
   const order = [];
   const calls = new Map();
+  // Calls that may hold other work, newest last: {id, input, taken, done}.
+  const cells = [];
+  // Ids work had while its call was out of view, to the ids it has now.
+  const aliases = new Map();
+  const questions = new Map();
   let lastRole = null;
   let lastText = '';
   let suppress = false;
@@ -683,17 +822,107 @@ function createState(onItems) {
     if (typeof removed === 'number') item.tool.removed = removed;
     addItem(item);
     if (callId) calls.set(callId, id);
+    if (CELLS.has(String(name).toLowerCase())) {
+      cells.push({ id, input: oneLine(rawInput, Infinity), taken: false, done: false });
+    }
     return item;
   }
 
+  // Codex reports each command and tool inside an exec call on its own. The first
+  // one takes over the call's row, and the rest get rows of their own.
+  function addInner(work, at) {
+    const tool = innerTool(work);
+    if (!tool) return;
+    resetDedupe();
+    const id = `codex:item:${work.id}`;
+    const key = oneLine(tool.detail.input ?? '', 60).replace(/…$/, '');
+    const own = calls.get(work.id);
+    const cell =
+      cells.find((entry) => entry.id === own) ??
+      cells.find((entry) => !entry.taken && key.length > 5 && entry.input.includes(key)) ??
+      cells.findLast((entry) => !entry.taken && !entry.done);
+    if (cell) {
+      cell.taken = true;
+      aliases.set(id, cell.id);
+      replaceItem({ ...items.get(cell.id), tool });
+      return;
+    }
+    const item = baseItem(id, at, 'tool');
+    item.tool = tool;
+    addItem(item);
+  }
+
+  function addQuestion(payload, input, at, id) {
+    const question = readQuestions(input);
+    if (!question) return false;
+    resetDedupe();
+    // An async question is answered by the next message. The other kind waits in the terminal.
+    if (payload.name === 'request_user_input_async') question.reply = 'message';
+    const item = baseItem(id, at, 'question');
+    item.question = question;
+    addItem(item);
+    questions.set(payload.call_id, id);
+    return true;
+  }
+
+  function answer(id, values) {
+    const item = items.get(id);
+    if (!item || Object.keys(values).length === 0) return;
+    replaceItem({
+      ...item,
+      question: { ...item.question, answers: { ...item.question.answers, ...values } },
+    });
+  }
+
+  /** Marks questions answered by a message. Returns the text to show for it. */
+  function takeAnswers(text) {
+    const replies = questionReply(text);
+    if (replies) {
+      for (const { call, index, answer: value } of replies) {
+        const id = questions.get(call);
+        const prompt = items.get(id)?.question.questions[index];
+        if (prompt) answer(id, { [prompt.id]: value });
+      }
+      return replies.map((reply) => reply.answer).join('\n');
+    }
+    // Newest first, so an answer such as "Yes" goes to the latest question that offers it.
+    for (const id of [...questions.values()].reverse()) {
+      const { questions: prompts, answers } = items.get(id).question;
+      if (Object.keys(answers).length > 0) continue;
+      const values = {};
+      for (const prompt of prompts) {
+        // The phone sends the option itself, or each question with its answer below it.
+        const said = prompts.length === 1 ? text.trim() : null;
+        const picked = prompt.options.find(
+          ({ label }) => label && (said === label || text.includes(`${prompt.text}\n${label}`)),
+        );
+        if (picked) values[prompt.id] = picked.label;
+      }
+      answer(id, values);
+      if (prompts.length === 1 && values[prompts[0].id] === text.trim()) break;
+    }
+    return text;
+  }
+
   function addToolOutput(callId, output, at) {
+    if (questions.has(callId)) {
+      const given = parseArgs(output)?.answers;
+      const values = {};
+      for (const [key, value] of Object.entries(given ?? {})) values[key] = value?.answers ?? value;
+      answer(questions.get(callId), values);
+      return;
+    }
     const id = calls.get(callId);
     if (!id) return;
     const item = items.get(id);
     if (!item) return;
+    const cell = cells.find((entry) => entry.id === id);
+    if (cell) cell.done = true;
+    // The work that took over this row brought its own output and result.
+    if (cell?.taken) return;
     item.tool = {
       ...item.tool,
-      status: item.tool.status === 'error' ? 'error' : 'ok',
+      status: item.tool.status === 'error' || /^Script (failed|errored)/.test(output) ? 'error' : 'ok',
       detail: { ...item.tool.detail, output },
     };
     if (at && !item.at) item.at = at;
@@ -711,18 +940,26 @@ function createState(onItems) {
 
     if (type === 'message') {
       const role = payload.role;
-      const text = contentText(payload.content);
+      let text = contentText(payload.content);
       if (role === 'user') {
+        // Codex also files its instructions and folder details as user messages.
+        const kinds = payload.internal_chat_message_metadata_passthrough?.content_item_kinds;
+        const setup = Array.isArray(kinds) && kinds.length > 0
+          ? !kinds.some((kind) => String(kind).startsWith('user.'))
+          : /^(# AGENTS\.md instructions|<environment_context>|<user_instructions>)/.test(text);
+        if (setup) return;
         const images = imageCount(payload.content);
         if (!text && images === 0) return;
         const tag = parseHcMessage(text);
         if (text && lastRole === 'user' && lastText === text) return;
+        const written = text;
+        if (!tag) text = takeAnswers(text);
         const item = baseItem(fallbackId('msg', payload.id), at, tag ? 'agent' : 'user', tag ? tag.text : text);
         if (images > 0) item.images = images;
         if (tag) item.from = tag.from;
         addItem(item);
         lastRole = 'user';
-        lastText = text;
+        lastText = written;
         return;
       }
       if (role === 'assistant') {
@@ -747,6 +984,7 @@ function createState(onItems) {
       const rawInput = isCustom ? payload.input : payload.arguments;
       const callId = payload.call_id || payload.id;
       const id = callId ? `codex:call:${callId}` : fallbackId('call', null);
+      if (String(payload.name).startsWith('request_user_input') && addQuestion(payload, parseArgs(rawInput), at, id)) return;
       const status = payload.status === 'failed' || payload.status === 'error' ? 'error' : 'running';
       addToolCall(payload.name, rawInput, at, payload.call_id, id, isCustom, status);
       return;
@@ -782,26 +1020,7 @@ function createState(onItems) {
     if (type === 'item_completed') {
       const item = payload.item;
       if (!item || typeof item !== 'object') return;
-      if (item.type === 'FileChange') {
-        const { diff, files } = changedFilesDiff(item.changes);
-        resetDedupe();
-        const toolItem = baseItem(fallbackId('patch', item.id), at, 'tool');
-        toolItem.tool = {
-          name: 'apply_patch',
-          title: editedTitle(files),
-          status: toolStatus(item.status),
-          detail: diff ? { diff } : {},
-        };
-        if (diff) {
-          const stats = diffStats(diff);
-          toolItem.tool.added = stats.added;
-          toolItem.tool.removed = stats.removed;
-        }
-        if (item.stdout || item.stderr) {
-          toolItem.tool.detail.output = [item.stdout, item.stderr].filter(Boolean).join('\n');
-        }
-        addItem(toolItem);
-      }
+      addInner(item, at);
       return;
     }
 
@@ -883,6 +1102,9 @@ function createState(onItems) {
     items.clear();
     order.length = 0;
     calls.clear();
+    cells.length = 0;
+    aliases.clear();
+    questions.clear();
     resetDedupe();
   }
 
@@ -891,6 +1113,7 @@ function createState(onItems) {
     reset,
     items,
     order,
+    aliases,
     listItem,
     fullItem,
   };
@@ -965,15 +1188,16 @@ export async function openCodex(source, { onItems } = {}) {
 
   async function older(id, limit = 60) {
     const size = Math.max(1, Number(limit) || 60);
-    let index = state.order.indexOf(id);
+    const place = () => state.order.indexOf(state.aliases.get(id) ?? id);
+    let index = place();
     while (index === -1 && scanStart > 0) {
       if (!(await expandEarlier())) break;
-      index = state.order.indexOf(id);
+      index = place();
     }
     if (index === -1) return { items: [], more: false };
     while (index < size && scanStart > 0) {
       if (!(await expandEarlier())) break;
-      index = state.order.indexOf(id);
+      index = place();
       if (index === -1) return { items: [], more: false };
     }
     const start = Math.max(0, index - size);
@@ -985,10 +1209,11 @@ export async function openCodex(source, { onItems } = {}) {
   }
 
   async function item(id) {
-    let found = state.items.get(id);
+    const get = () => state.items.get(state.aliases.get(id) ?? id);
+    let found = get();
     while (!found && scanStart > 0) {
       if (!(await expandEarlier())) break;
-      found = state.items.get(id);
+      found = get();
     }
     return found ? fullItem(found) : null;
   }
