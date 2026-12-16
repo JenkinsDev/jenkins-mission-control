@@ -107,6 +107,21 @@ export function booleanValue(value, field) {
   return value;
 }
 
+export const PRIORITIES = ['urgent', 'high', 'normal', 'low'];
+
+export function priorityValue(value) {
+  if (value === null) return null;
+  if (!PRIORITIES.includes(value)) {
+    invalid(`Priority must be ${PRIORITIES.join(', ')} or null.`);
+  }
+  return value;
+}
+
+export function linkKind(value) {
+  if (value !== 'needs' && value !== 'with') invalid('Link kind must be needs or with.');
+  return value;
+}
+
 export function positiveId(value, field) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
     invalid(`${field} must be a positive integer.`);

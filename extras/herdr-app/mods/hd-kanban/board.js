@@ -1,6 +1,7 @@
 // The kanban board: project pills, columns of cards, inline add/rename fields,
 // floating menus and confirms (hd-pop), and dragging: a card by its body, a
 // column by its header, each as a ghost at the pointer with a slot where it lands.
+// It also holds the switch to the Priority and Dependencies views of the same cards.
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
@@ -10,7 +11,10 @@ import {
   createColumn, updateColumn, deleteColumn, createCard, moveCard, updateCard, deleteCard,
 } from "./api.js";
 import { ensureServer } from "./start.js";
-import { button, mark, inputField } from "./ui.js";
+import { button, mark, inputField, linkLine, priorityColor, priorityName } from "./ui.js";
+import { readBoard, rankOf, PRIORITIES } from "./graph.js";
+import { priorityView } from "./priority.js";
+import { dependenciesView } from "./dependencies.js";
 import { renderArchived } from "./archived.js";
 import { openMenu, deliverPick } from "./menu.js";
 import { sky } from "./sky.js";
@@ -18,6 +22,7 @@ import { startAgentOn } from "./agent.js";
 
 const wait = (cx, ms) => new Promise((resolve) => cx.timer.after(ms, () => resolve()));
 const plus = () => svg("mods/workspace-chrome/plus.svg").size(14);
+const VIEWS = [["board", "Board"], ["priority", "Priority"], ["dependencies", "Dependencies"]];
 // How solid a column is over the sky behind it (hex alpha).
 const WELL = "c4";
 const more = () => svg("mods/hd-kanban/more.svg").size(18);
@@ -31,12 +36,25 @@ const cardSummary = (c) => ({
   position: c.position,
   title: c.title,
   agent: c.agent,
+  priority: c.priority ?? null,
   rev: c.rev,
   notes: Array.isArray(c.notes) ? c.notes.length : (c.notes ?? 0),
   archived: Boolean(c.archived),
   updated_at: c.updated_at,
   has_description: c.description !== undefined ? Boolean(c.description) : Boolean(c.has_description),
 });
+
+// What the board showed last. Herdr starts this mod fresh on every layout
+// switch, so the first frame draws this copy while the server is asked again.
+const LAST = "kanban.last";
+function lastShown() {
+  try {
+    const last = JSON.parse(localStorage.getItem(LAST));
+    return Array.isArray(last?.projects) && Array.isArray(last.board?.columns) ? last : null;
+  } catch {
+    return null;
+  }
+}
 
 function liveTerminal(address) {
   const term = terminals().find((k) => k.address === address);
@@ -61,6 +79,11 @@ export class Board {
     this.error = "";
     this.loaded = false;
     this.projectId = localStorage.getItem("kanban.project") || null;
+    const saved = localStorage.getItem("kanban.view");
+    this.view = VIEWS.some(([name]) => name === saved) ? saved : "board";
+    this.model = null; // the shown board read by graph.js, fresh in every render
+    this.hovered = null; // the card pointed at in Priority and Dependencies
+    this.linked = new Set(); // that card and the cards it is linked to
     this.inline = null; // { kind, id }
     this.addingCard = null; // column id
     this.press = null;
@@ -72,6 +95,14 @@ export class Board {
     this.nameFocused = false;
     this.cardFocused = false;
     this.handle = cx.focus_handle();
+    const last = lastShown();
+    if (last && last.board.project?.id === this.projectId) {
+      this.projects = last.projects;
+      this.archivedProjects = last.archivedProjects ?? [];
+      this.board = last.board;
+      this.loaded = true;
+    }
+    this.timing = { start: Date.now(), saved: this.loaded }; // TEMPORARY: load timing
 
     this.nameState = InputState.new({ placeholder: "Name" });
     this.nameState.on("focus", (_e, cx) => { this.nameFocused = true; cx.notify(); });
@@ -88,14 +119,19 @@ export class Board {
   }
 
   async loop(cx) {
-    await ensureServer(cx);
     let sync = true;
+    let started = false; // whether a missing server has been started once
     for (;;) {
       try {
         if (sync) {
           await this.reload();
           sync = false;
           cx.notify();
+          if (this.timing) { // TEMPORARY: load timing
+            this.timing.fresh = Date.now() - this.timing.start;
+            localStorage.setItem("kanban.timing", JSON.stringify(this.timing));
+            this.timing = null;
+          }
         }
         const { rev } = await getChanges(this.rev);
         if (rev !== this.rev) {
@@ -104,8 +140,12 @@ export class Board {
         }
       } catch (e) {
         if (e?.code === "offline") {
-          this.offline = true;
           sync = true;
+          if (!started) {
+            started = true;
+            if (await ensureServer(cx)) continue;
+          }
+          this.offline = true;
           cx.notify();
           await wait(cx, 5000);
         } else {
@@ -120,7 +160,15 @@ export class Board {
   }
 
   async reload() {
-    const list = await listProjects();
+    // The shown project's board is asked for along with the list. It is asked
+    // for again below if the list says another project should show.
+    const seq = this.seq;
+    const guess = this.projectId;
+    const [list, guessed] = await Promise.all([
+      listProjects(),
+      guess ? getBoard(guess).catch((e) => { if (e?.code === "offline") throw e; return null; }) : null,
+    ]);
+    if (this.timing) this.timing.answers = Date.now() - this.timing.start; // TEMPORARY: load timing
     const allProjects = list.projects ?? [];
     const projects = allProjects.filter((p) => !p.archived);
     let rev = list.rev ?? this.rev;
@@ -134,17 +182,24 @@ export class Board {
       this.projectId = null;
       this.board = null;
       localStorage.removeItem("kanban.project");
+      localStorage.removeItem(LAST);
       if (typeof rev === "number") this.rev = rev;
       return;
     }
-    const seq = this.seq;
-    const board = await getBoard(wanted);
+    const board = guessed && wanted === guess ? guessed : await getBoard(wanted);
     if (seq !== this.seq) return;
     this.projectId = wanted;
     localStorage.setItem("kanban.project", wanted);
     this.board = board;
-    if (typeof board.rev === "number") rev = board.rev;
+    // The older of the two, so a change between the answers is asked for again.
+    if (typeof board.rev === "number") rev = typeof rev === "number" ? Math.min(rev, board.rev) : board.rev;
     if (typeof rev === "number") this.rev = rev;
+    this.remember();
+  }
+
+  remember() {
+    const { projects, archivedProjects, board } = this;
+    localStorage.setItem(LAST, JSON.stringify({ projects, archivedProjects, board }));
   }
 
   fail(e, cx) {
@@ -189,6 +244,7 @@ export class Board {
         this.error = "";
         this.offline = false;
         this.loaded = true;
+        this.remember();
       } catch (e) {
         if (e?.code === "offline") this.offline = true;
         else this.error = e?.message ?? String(e);
@@ -495,6 +551,25 @@ export class Board {
     this.press = { kind: "column", id: col.id, index, ...this.grip(e) };
   }
 
+  priorityDown(card, rank, e) {
+    this.suppressClick = false;
+    this.press = { kind: "priority", id: card.id, rank, ...this.grip(e) };
+  }
+
+  priorityHover(rank, cx) {
+    const drag = this.drag;
+    if (drag?.kind !== "priority" || drag.overRank === rank) return;
+    drag.overRank = rank;
+    cx.notify();
+  }
+
+  hoverCard(id, over, cx) {
+    const next = over ? id : (this.hovered === id ? null : this.hovered);
+    if (next === this.hovered) return;
+    this.hovered = next;
+    cx.notify();
+  }
+
   // Over a column's left half the slot goes before it, over its right half after.
   columnHover(place, e, cx) {
     const drag = this.drag;
@@ -550,6 +625,7 @@ export class Board {
         this.drag.fromColumn = press.columnId;
         this.drag.overColumn = press.columnId;
       }
+      if (press.kind === "priority") this.drag.overRank = press.rank;
     }
     // The ghost follows the pointer; positions here are against the view's box.
     const at = e.local_position ?? e.position;
@@ -571,6 +647,10 @@ export class Board {
       return;
     }
     this.suppressClick = true;
+    if (drag.kind === "priority") {
+      if (drag.overRank !== press.rank) this.setPriority(drag.id, drag.overRank, cx);
+      return;
+    }
     const target = this.board?.columns.find((c) => c.id === drag.overColumn);
     if (!target) return;
     if (target.id === drag.fromColumn && drag.overIndex === drag.fromIndex) return;
@@ -601,6 +681,38 @@ export class Board {
       }
       cx.notify();
     });
+  }
+
+  // Changes the priority on the local board at once, then on the server. A
+  // refused change reloads the board.
+  setPriority(id, rank, cx) {
+    const card = this.board?.columns.flatMap((c) => c.cards).find((c) => c.id === id);
+    if (!card) return;
+    const priority = PRIORITIES[rank] ?? null;
+    card.priority = priority;
+    cx.notify();
+    const projectId = this.projectId;
+    cx.spawn(async (cx) => {
+      try {
+        await updateCard(id, { priority });
+        this.error = "";
+        this.offline = false;
+      } catch (e) {
+        this.fail(e, cx);
+        if (e?.code !== "offline") await this.refetchBoard(projectId);
+      }
+      cx.notify();
+    });
+  }
+
+  showView(name, cx) {
+    this.view = name;
+    localStorage.setItem("kanban.view", name);
+    this.showArchived = false;
+    this.hovered = null;
+    this.addingCard = null;
+    if (this.inline?.kind.startsWith("column")) this.inline = null;
+    cx.notify();
   }
 
   // Takes a card off the local board; the next reload brings the server's view.
@@ -682,9 +794,25 @@ export class Board {
         }, "text"));
     }
 
+    if (this.board) right.push(this.viewSwitch(t));
+
     return h_flex().id("project-row").h(48).flex_none().px(24).gap(8).items_center()
       .child(h_flex().flex_1().min_w(0).gap(8).items_center().overflow_x_scrollbar().children(items))
       .when(right.length > 0, (el) => el.child(h_flex().flex_none().gap(8).items_center().children(right)));
+  }
+
+  // Looks like the title bar's view switch.
+  viewSwitch(t) {
+    return h_flex().flex_none().p(2).gap(2).rounded(6).bg(t.raised).border(1).border_color(t.border)
+      .children(VIEWS.map(([name, label]) => {
+        const on = this.view === name && !this.showArchived;
+        return h_flex().id(`kanban-view-${name}`).h(24).px(12).items_center().rounded(4).cursor_pointer()
+          .text_size(12).text_color(on ? t.foreground : t.muted)
+          .when(on, (el) => el.bg(t.hover))
+          .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
+          .on_click((_e, cx) => { cx.stop_propagation(); if (!on) this.showView(name, cx); })
+          .child(label);
+      }));
   }
 
   setProjectFolder(project, cx) {
@@ -772,6 +900,12 @@ export class Board {
 
   cardBody(t, card) {
     const meta = [div().flex_none().child(card.id)];
+    const rank = rankOf(card);
+    if (rank < PRIORITIES.length) {
+      meta.push(div().flex_none().child("·"));
+      meta.push(div().flex_none().text_color(priorityColor(t, rank)).child(priorityName(rank)));
+    }
+    const line = linkLine(t, this.model, card);
     if (card.notes > 0) {
       meta.push(div().flex_none().child("·"));
       meta.push(div().flex_none().child(`${card.notes} ${card.notes === 1 ? "note" : "notes"}`));
@@ -790,7 +924,8 @@ export class Board {
     return v_flex().px(12).py(10).gap(6)
       .child(div().text_size(13).text_color(t.foreground).line_height("18px")
         .whitespace_normal().max_h(54).overflow_hidden().child(card.title))
-      .child(h_flex().min_w(0).gap(6).items_center().text_size(12).text_color(t.dim).children(meta));
+      .child(h_flex().min_w(0).gap(6).items_center().text_size(12).text_color(t.dim).children(meta))
+      .when(line !== null, (el) => el.child(line));
   }
 
   // `index` is the card's place in its column, `place` its place among the
@@ -817,7 +952,7 @@ export class Board {
     if (!drag || drag.x === undefined || !this.board) return null;
     const lifted = (el) => el.absolute().left(drag.x - drag.gx).top(drag.y - drag.gy).w(drag.w)
       .border(1).border_color(t.accent).shadow_lg().opacity(0.96);
-    if (drag.kind === "card") {
+    if (drag.kind !== "column") {
       const card = this.board.columns.flatMap((c) => c.cards).find((c) => c.id === drag.id);
       return card ? lifted(v_flex().rounded(8).bg(t.raised)).child(this.cardBody(t, card)) : null;
     }
@@ -877,6 +1012,13 @@ export class Board {
     const items = [{ label: "Rename", run: on((col, cx) => this.openInline("column-rename", id, col.name, cx)) }];
     if (index > 0) items.push({ label: "Move left", run: on((col, cx) => this.moveColumn(col, -1, cx)) });
     if (index < cols.length - 1) items.push({ label: "Move right", run: on((col, cx) => this.moveColumn(col, 1, cx)) });
+    items.push({
+      label: cols[index].done ? "Don't count as done" : "Count as done",
+      run: on((col, cx) => this.runAction(cx, () => updateColumn(id, { done: !col.done }), (updated) => {
+        const now = this.board?.columns.find((c) => c.id === id);
+        if (now) now.done = updated.done;
+      })),
+    });
     if (cols.length > 1) {
       items.push({ label: "Delete", danger: true, separated: true, run: on((col, cx) => this.confirmColumnDelete(col, cx)) });
     }
@@ -930,6 +1072,7 @@ export class Board {
       items: [
         { label: "Open", run: on(() => this.openCard(id)) },
         ...(card.agent ? [] : [{ label: "Start agent", run: on(() => startAgentOn(card, this.board.project)) }]),
+        { label: "Set priority", run: on((cx) => this.priorityMenu(id, cx)) },
         ...others.map((target) => ({
           label: `Move to ${target.name}`,
           run: on((cx) => {
@@ -943,6 +1086,15 @@ export class Board {
         },
         { label: "Delete", danger: true, run: on((cx) => this.confirmCardDelete(id, cx)) },
       ],
+    });
+  }
+
+  priorityMenu(id, cx) {
+    openMenu(cx, {
+      items: [0, 1, 2, 3, 4].map((rank) => ({
+        label: priorityName(rank), separated: rank === PRIORITIES.length,
+        run: (cx) => this.setPriority(id, rank, cx),
+      })),
     });
   }
 
@@ -988,6 +1140,8 @@ export class Board {
   boardView(t, cx) {
     if (!this.projects.length) return this.emptyView(t, cx);
     if (!this.board) return div().flex_1();
+    if (this.view === "priority") return priorityView(this, t);
+    if (this.view === "dependencies") return dependenciesView(this, t);
     return h_flex().id("board").w_full().flex_1().min_h(0).items_stretch().gap(16)
       .px(24).pt(16).pb(20).overflow_x_scrollbar()
       .children(this.boardColumns(t, cx))
@@ -1025,6 +1179,7 @@ export class Board {
       .children(sky(this.size));
     if (this.offline) return shell.child(this.offlineView(t, cx));
     if (!this.loaded) return shell;
+    this.model = this.board ? readBoard(this.board) : null;
     const archivedCards = this.board?.archived?.length ?? 0;
     if (this.showArchived && archivedCards + this.archivedProjects.length === 0) this.showArchived = false;
 

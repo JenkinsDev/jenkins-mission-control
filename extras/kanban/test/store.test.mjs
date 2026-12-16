@@ -487,7 +487,7 @@ test('reopening keeps data and bad or newer files are refused untouched', () => 
 
   // Higher schema version leaves the file bytes alone.
   const db = new DatabaseSync(dbPath);
-  db.prepare("UPDATE meta SET value = '2' WHERE key = 'schema_version'").run();
+  db.prepare("UPDATE meta SET value = '3' WHERE key = 'schema_version'").run();
   db.close();
   const beforeNewer = fs.readFileSync(dbPath);
   assert.throws(() => openStore(dbPath), /schema_version/);
@@ -500,4 +500,140 @@ test('reopening keeps data and bad or newer files are refused untouched', () => 
   fs.writeFileSync(garbagePath, garbage);
   assert.throws(() => openStore(garbagePath), /Cannot use kanban database/);
   assert.equal(fs.readFileSync(garbagePath, 'utf8'), garbage);
+});
+
+function linkedProject(store, count) {
+  const board = store.createProject({ name: 'Linked Cards' });
+  const cards = [];
+  for (let i = 0; i < count; i += 1) {
+    cards.push(store.createCard(board.columns[0].id, { title: `Card ${i + 1}` }).id);
+  }
+  return { board, cards };
+}
+
+test('priority is set without a rev, clears, and refuses other values', () => {
+  const store = openStore(':memory:');
+  const { board, cards } = linkedProject(store, 1);
+  assert.equal(store.getCard(cards[0]).priority, null);
+  const set = store.updateCard(cards[0], { priority: 'urgent' });
+  assert.equal(set.priority, 'urgent');
+  assert.equal(set.rev, 1);
+  assert.equal(store.getBoard(board.project.id).columns[0].cards[0].priority, 'urgent');
+  const rev = store.getRev();
+  store.updateCard(cards[0], { priority: 'urgent' });
+  assert.equal(store.getRev(), rev);
+  assert.equal(store.updateCard(cards[0], { title: 'New', rev: 1 }).priority, 'urgent');
+  assert.equal(store.updateCard(cards[0], { priority: null }).priority, null);
+  for (const bad of ['P0', 0, 'Urgent', '']) {
+    expectCode(() => store.updateCard(cards[0], { priority: bad }), 'invalid');
+  }
+  store.close();
+});
+
+test('links: both kinds, repeats, loops, other projects and archived cards', () => {
+  const store = openStore(':memory:');
+  const { board, cards: [a, b, c, d] } = linkedProject(store, 4);
+  const needs = (from, to) => store.addLink({ kind: 'needs', from, to });
+  const together = (from, to) => store.addLink({ kind: 'with', from, to });
+
+  const first = needs(b, a);
+  assert.deepEqual(first, { id: first.id, kind: 'needs', from: b, to: a });
+  needs(c, b);
+  assert.deepEqual(store.getCard(b).links.map((link) => [link.from, link.to]), [[b, a], [c, b]]);
+  assert.equal(store.getBoard(board.project.id).links.length, 2);
+
+  expectCode(() => needs(b, a), 'conflict');
+  expectCode(() => needs(a, b), 'conflict');
+  expectCode(() => needs(a, c), 'conflict');
+  expectCode(() => together(a, c), 'conflict');
+  expectCode(() => needs(a, a), 'invalid');
+  expectCode(() => store.addLink({ kind: 'blocks', from: a, to: b }), 'invalid');
+  expectCode(() => needs(a, 'LC-99'), 'not_found');
+
+  // d goes with a, so anything that waits on a can't be waited on by d.
+  assert.deepEqual([together(d, a).from, store.getCard(d).links.length], [a, 1]);
+  expectCode(() => together(a, d), 'conflict');
+  expectCode(() => needs(d, c), 'conflict');
+  expectCode(() => needs(d, a), 'conflict');
+
+  const other = store.createProject({ name: 'Other Place' });
+  const far = store.createCard(other.columns[0].id, { title: 'Far' }).id;
+  expectCode(() => needs(far, a), 'invalid');
+
+  const rev = store.getRev();
+  store.removeLink(first.id);
+  assert.equal(store.getRev(), rev + 1);
+  expectCode(() => store.removeLink(first.id), 'not_found');
+
+  store.deleteCard(c);
+  assert.deepEqual(store.getBoard(board.project.id).links.map((link) => link.kind), ['with']);
+  store.updateCard(b, { archived: true });
+  expectCode(() => needs(b, a), 'conflict');
+  store.updateProject(board.project.id, { archived: true });
+  expectCode(() => store.removeLink(store.getCard(d).links[0].id), 'conflict');
+  store.deleteProject(board.project.id);
+  store.close();
+});
+
+test('done columns: set on new projects and changed by a patch', () => {
+  const store = openStore(':memory:');
+  const board = store.createProject({ name: 'Done Columns' });
+  assert.deepEqual(board.columns.map((column) => column.done), [false, false, true]);
+  assert.equal(store.updateColumn(board.columns[1].id, { done: true }).done, true);
+  assert.equal(store.updateColumn(board.columns[1].id, { name: 'Shipped' }).done, true);
+  expectCode(() => store.updateColumn(board.columns[1].id, { done: 1 }), 'invalid');
+  assert.equal(store.createColumn(board.project.id, { name: 'Later' }).done, false);
+  store.close();
+});
+
+test('a version 1 database is copied, then upgraded with its data', (t) => {
+  const dir = tempDir(t);
+  const dbPath = path.join(dir, 'kanban.db');
+  const old = new DatabaseSync(dbPath);
+  old.exec(`
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, folder TEXT,
+      next_number INTEGER NOT NULL DEFAULT 1, archived_at INTEGER,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE columns (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, position INTEGER NOT NULL);
+    CREATE TABLE cards (id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      column_id INTEGER NOT NULL REFERENCES columns(id), position INTEGER NOT NULL,
+      title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', agent TEXT,
+      rev INTEGER NOT NULL DEFAULT 1, archived_at INTEGER,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      author TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
+    INSERT INTO meta VALUES ('schema_version', '1'), ('rev', '7');
+    INSERT INTO projects VALUES ('OL', 'Old', NULL, 3, NULL, 1, 1);
+    INSERT INTO columns VALUES (1, 'OL', 'To do', 0), (2, 'OL', 'DONE', 1);
+    INSERT INTO cards VALUES ('OL-1', 'OL', 1, 0, 'One', 'Text', NULL, 4, NULL, 1, 1),
+      ('OL-2', 'OL', 2, 0, 'Two', '', NULL, 1, NULL, 1, 1);
+    INSERT INTO notes VALUES (1, 'OL-1', 'you', 'Kept', 1);
+  `);
+  old.close();
+
+  let store = openStore(dbPath);
+  const board = store.getBoard('OL');
+  assert.deepEqual(board.columns.map((column) => column.done), [false, true]);
+  assert.equal(board.rev, 7);
+  const card = store.getCard('OL-1');
+  assert.deepEqual([card.priority, card.rev, card.notes[0].body, card.links], [null, 4, 'Kept', []]);
+  store.addLink({ kind: 'needs', from: 'OL-2', to: 'OL-1' });
+  store.close();
+
+  const copies = fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v1-'));
+  assert.equal(copies.length, 1);
+  const copy = new DatabaseSync(path.join(dir, copies[0]));
+  assert.equal(copy.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '1');
+  assert.equal(copy.prepare('SELECT COUNT(*) AS n FROM cards').get().n, 2);
+  copy.close();
+
+  store = openStore(dbPath);
+  assert.equal(store.getBoard('OL').links.length, 1);
+  store.close();
+  assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v1-')).length, 1);
 });

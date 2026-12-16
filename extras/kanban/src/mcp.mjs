@@ -1,8 +1,8 @@
 import { KanbanError } from './errors.mjs';
-import { invalid, isPlainObject, validateArgs } from './validate.mjs';
+import { invalid, isPlainObject, PRIORITIES, validateArgs } from './validate.mjs';
 
 export const INSTRUCTIONS =
-  "Kanban boards for this machine's projects. Cards are named like MC-12. Read a card before you change it. Add a note to a card when you start, when you finish and when you are blocked.";
+  "Kanban boards for this machine's projects. Cards are named like MC-12. Read a card before you change it. Add a note to a card when you start, when you finish and when you are blocked. A card can have a priority and links to other cards: before you start one, check waiting_on in get_card for cards that should be finished first.";
 
 const SUPPORTED_PROTOCOL_VERSIONS = [
   '2025-11-25',
@@ -17,6 +17,32 @@ function columnRefSchema(description = 'Column name, matched without case, or nu
     type: ['string', 'integer'],
     description,
   };
+}
+
+const LINK_PROPERTIES = {
+  card: { type: 'string', description: 'Card id, for example MC-12.' },
+  kind: {
+    type: 'string',
+    enum: ['needs', 'goes_with'],
+    description: 'needs: card waits for other. goes_with: the two are finished together.',
+  },
+  other: { type: 'string', description: 'The other card id, in the same project.' },
+};
+
+function linkKindOf(kind) {
+  if (kind === 'needs') return 'needs';
+  if (kind === 'goes_with') return 'with';
+  return invalid('kind must be needs or goes_with.');
+}
+
+// The cards this one needs that aren't finished: not archived and not in a done column.
+function waitingOn(card, board) {
+  const open = new Set(
+    board.columns.filter((item) => !item.done).flatMap((item) => item.cards.map((one) => one.id)),
+  );
+  return card.links
+    .filter((link) => link.kind === 'needs' && link.from === card.id && open.has(link.to))
+    .map((link) => link.to);
 }
 
 function resolveColumn(board, ref) {
@@ -71,7 +97,7 @@ export const TOOLS = [
   },
   {
     name: 'get_board',
-    description: "Return a project's board with its columns and cards.",
+    description: "Return a project's board with its columns, cards, priorities and links. A needs link means from waits for to; a with link means the two are finished together.",
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object',
@@ -87,7 +113,7 @@ export const TOOLS = [
   },
   {
     name: 'get_card',
-    description: 'Return a card with its notes, project and column.',
+    description: 'Return a card with its notes, links, project, column and the unfinished cards it waits on.',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object',
@@ -109,6 +135,7 @@ export const TOOLS = [
           folder: board.project.folder,
         },
         column: column ? column.name : null,
+        waiting_on: waitingOn(card, board),
       };
     },
   },
@@ -122,6 +149,7 @@ export const TOOLS = [
         title: { type: 'string', description: 'Card title.' },
         column: columnRefSchema(),
         description: { type: 'string', description: 'Card description.' },
+        priority: { type: 'string', enum: PRIORITIES, description: 'Card priority.' },
       },
       required: ['project', 'title'],
       additionalProperties: false,
@@ -137,6 +165,7 @@ export const TOOLS = [
       }
       const input = { title: args.title };
       if (args.description !== undefined) input.description = args.description;
+      if (args.priority !== undefined) input.priority = args.priority;
       return store.createCard(column.id, input);
     },
   },
@@ -232,6 +261,67 @@ export const TOOLS = [
     },
     handler(store, args) {
       return store.updateCard(args.card, { agent: null });
+    },
+  },
+  {
+    name: 'set_priority',
+    description: "Set a card's priority.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        card: { type: 'string', description: 'Card id, for example MC-12.' },
+        priority: {
+          type: 'string',
+          enum: [...PRIORITIES, 'none'],
+          description: 'The priority, or none to clear it.',
+        },
+      },
+      required: ['card', 'priority'],
+      additionalProperties: false,
+    },
+    handler(store, args) {
+      return store.updateCard(args.card, {
+        priority: args.priority === 'none' ? null : args.priority,
+      });
+    },
+  },
+  {
+    name: 'link_cards',
+    description: 'Link two cards of a project: one needs the other, or they go together.',
+    inputSchema: {
+      type: 'object',
+      properties: LINK_PROPERTIES,
+      required: ['card', 'kind', 'other'],
+      additionalProperties: false,
+    },
+    handler(store, args) {
+      return store.addLink({ kind: linkKindOf(args.kind), from: args.card, to: args.other });
+    },
+  },
+  {
+    name: 'unlink_cards',
+    description: 'Remove a link between two cards.',
+    inputSchema: {
+      type: 'object',
+      properties: LINK_PROPERTIES,
+      required: ['card', 'kind', 'other'],
+      additionalProperties: false,
+    },
+    handler(store, args) {
+      const kind = linkKindOf(args.kind);
+      const card = store.getCard(args.card);
+      const other = store.getCard(args.other);
+      const link = card.links.find(
+        (item) =>
+          item.kind === kind &&
+          ((item.from === card.id && item.to === other.id) ||
+            (kind === 'with' && item.from === other.id && item.to === card.id)),
+      );
+      if (!link) {
+        throw new KanbanError('not_found', `${card.id} and ${other.id} are not linked that way.`);
+      }
+      store.removeLink(link.id);
+      return store.getCard(card.id);
     },
   },
   {

@@ -55,6 +55,9 @@ export function moveCard(id, columnId, position) {
   if (position !== undefined && position !== null) body.position = position;
   return request("POST", `/cards/${enc(id)}/move`, body);
 }
+// kind is "needs" (from needs to) or "with" (finished together).
+export const addLink = (kind, from, to) => request("POST", "/links", { kind, from, to });
+export const deleteLink = (id) => request("DELETE", `/links/${enc(id)}`);
 export const deleteCard = (id) => request("DELETE", `/cards/${enc(id)}`);
 export const addNote = (cardId, author, body) => request("POST", `/cards/${enc(cardId)}/notes`, { author, body });
 export const updateNote = (id, body) => request("PATCH", `/notes/${enc(id)}`, { body });

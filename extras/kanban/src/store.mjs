@@ -19,9 +19,12 @@ import {
   revValue,
   booleanValue,
   positiveId,
+  PRIORITIES,
+  priorityValue,
+  linkKind,
 } from './validate.mjs';
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -41,7 +44,8 @@ CREATE TABLE IF NOT EXISTS columns (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   name       TEXT NOT NULL,
-  position   INTEGER NOT NULL
+  position   INTEGER NOT NULL,
+  done       INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS cards (
   id          TEXT PRIMARY KEY,
@@ -54,7 +58,15 @@ CREATE TABLE IF NOT EXISTS cards (
   rev         INTEGER NOT NULL DEFAULT 1,
   archived_at INTEGER,
   created_at  INTEGER NOT NULL,
-  updated_at  INTEGER NOT NULL
+  updated_at  INTEGER NOT NULL,
+  priority    INTEGER
+);
+CREATE TABLE IF NOT EXISTS links (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind      TEXT NOT NULL,
+  from_card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  to_card   TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  UNIQUE (kind, from_card, to_card)
 );
 CREATE TABLE IF NOT EXISTS notes (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -65,11 +77,21 @@ CREATE TABLE IF NOT EXISTS notes (
 );
 CREATE INDEX IF NOT EXISTS cards_by_column ON cards(column_id, position);
 CREATE INDEX IF NOT EXISTS notes_by_card ON notes(card_id, id);
+CREATE INDEX IF NOT EXISTS links_by_target ON links(to_card);
+`;
+
+// Version 1 had no priorities, links or done columns. SCHEMA_SQL makes the
+// links table; the columns are added here.
+const UPGRADE_TO_2_SQL = `
+ALTER TABLE cards ADD COLUMN priority INTEGER;
+ALTER TABLE columns ADD COLUMN done INTEGER NOT NULL DEFAULT 0;
+UPDATE columns SET done = 1 WHERE LOWER(name) = 'done';
+UPDATE meta SET value = '2' WHERE key = 'schema_version';
 `;
 
 const CARD_SUMMARY_SELECT = `
   SELECT c.id, c.project_id, c.column_id, c.position, c.title, c.agent, c.rev,
-         c.archived_at, c.updated_at, c.description,
+         c.archived_at, c.updated_at, c.description, c.priority,
          (SELECT COUNT(*) FROM notes n WHERE n.card_id = c.id) AS note_count
   FROM cards c
 `;
@@ -90,7 +112,50 @@ function projectFromRow(row) {
 }
 
 function columnFromRow(row) {
-  return { id: row.id, name: row.name, position: row.position };
+  return { id: row.id, name: row.name, position: row.position, done: row.done === 1 };
+}
+
+function priorityFromRow(row) {
+  return row.priority === null ? null : PRIORITIES[row.priority];
+}
+
+// A `needs` link reads "from needs to". A `with` link has no direction.
+function linkFromRow(row) {
+  return { id: row.id, kind: row.kind, from: row.from_card, to: row.to_card };
+}
+
+// Whether the links can't be worked through in any order. Cards joined by
+// `with` are finished together, so they count as one card.
+function hasLoop(links) {
+  const parent = new Map();
+  const group = (id) => {
+    let at = id;
+    while (parent.has(at)) at = parent.get(at);
+    return at;
+  };
+  for (const link of links) {
+    if (link.kind !== 'with') continue;
+    const a = group(link.from);
+    const b = group(link.to);
+    if (a !== b) parent.set(a, b);
+  }
+  const needs = new Map();
+  for (const link of links) {
+    if (link.kind !== 'needs') continue;
+    const from = group(link.from);
+    if (!needs.has(from)) needs.set(from, []);
+    needs.get(from).push(group(link.to));
+  }
+  const state = new Map();
+  const visit = (id) => {
+    if (state.get(id) === 'open') return true;
+    if (state.get(id) === 'closed') return false;
+    state.set(id, 'open');
+    if ((needs.get(id) || []).some(visit)) return true;
+    state.set(id, 'closed');
+    return false;
+  };
+  return [...needs.keys()].some(visit);
 }
 
 function noteFromRow(row) {
@@ -109,6 +174,7 @@ function cardSummaryFromRow(row) {
     archived: row.archived_at !== null,
     updated_at: row.updated_at,
     has_description: row.description.length > 0,
+    priority: priorityFromRow(row),
   };
 }
 
@@ -141,6 +207,7 @@ export function openStore(dbPath) {
   }
 
   let db;
+  let oldVersion = null;
   try {
     db = new DatabaseSync(dbPath);
 
@@ -165,16 +232,23 @@ export function openStore(dbPath) {
             `schema_version ${version} is newer than this server supports (${SCHEMA_VERSION})`,
           );
         }
+        oldVersion = version;
       }
     }
 
     db.exec('PRAGMA journal_mode = WAL');
     db.exec('PRAGMA foreign_keys = ON');
     db.exec('PRAGMA busy_timeout = 3000');
+    if (oldVersion === 1 && dbPath !== ':memory:') {
+      const copy = `${dbPath}.v1-${now()}`;
+      db.prepare('VACUUM INTO ?').run(copy);
+      console.log(`Upgrading the kanban database. The old one is kept at ${copy}`);
+    }
     db.exec(SCHEMA_SQL);
 
     db.exec('BEGIN IMMEDIATE');
     try {
+      if (oldVersion === 1) db.exec(UPGRADE_TO_2_SQL);
       db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)").run(
         String(SCHEMA_VERSION),
       );
@@ -310,6 +384,16 @@ export function openStore(dbPath) {
     throw new KanbanError('conflict', 'Could not find a free project key.');
   }
 
+  function projectLinks(projectId) {
+    return db
+      .prepare(
+        `SELECT l.* FROM links l JOIN cards c ON c.id = l.from_card
+         WHERE c.project_id = ? ORDER BY l.id`,
+      )
+      .all(projectId)
+      .map(linkFromRow);
+  }
+
   function buildCard(id) {
     const row = db
       .prepare(
@@ -335,6 +419,11 @@ export function openStore(dbPath) {
       project_id: row.project_id,
       description: row.description,
       created_at: row.created_at,
+      priority: priorityFromRow(row),
+      links: db
+        .prepare('SELECT * FROM links WHERE from_card = ? OR to_card = ? ORDER BY id')
+        .all(row.id, row.id)
+        .map(linkFromRow),
       notes,
     };
   }
@@ -363,6 +452,7 @@ export function openStore(dbPath) {
         ...column,
         cards: cardsByColumn.get(column.id) || [],
       })),
+      links: projectLinks(project.id),
       rev: getRev(),
     };
     if (includeArchived) {
@@ -470,11 +560,11 @@ export function openStore(dbPath) {
            VALUES (?, ?, ?, 1, NULL, ?, ?)`,
         ).run(newId, name, folder, ts, ts);
         const insertColumn = db.prepare(
-          'INSERT INTO columns (project_id, name, position) VALUES (?, ?, ?)',
+          'INSERT INTO columns (project_id, name, position, done) VALUES (?, ?, ?, ?)',
         );
-        insertColumn.run(newId, 'To do', 0);
-        insertColumn.run(newId, 'In progress', 1);
-        insertColumn.run(newId, 'Done', 2);
+        insertColumn.run(newId, 'To do', 0, 0);
+        insertColumn.run(newId, 'In progress', 1, 0);
+        insertColumn.run(newId, 'Done', 2, 1);
         return { value: newId, changed: true };
       });
       return buildBoard(findProject(newId), false);
@@ -558,7 +648,7 @@ export function openStore(dbPath) {
           .prepare('INSERT INTO columns (project_id, name, position) VALUES (?, ?, ?)')
           .run(project.id, name, count);
         return {
-          value: { id: Number(result.lastInsertRowid), name, position: count },
+          value: { id: Number(result.lastInsertRowid), name, position: count, done: false },
           changed: true,
         };
       });
@@ -566,7 +656,7 @@ export function openStore(dbPath) {
 
     updateColumn(columnId, patch) {
       if (!isPlainObject(patch)) invalid('Request body must be a JSON object.');
-      checkFields(patch, ['name', 'position'], 'Column patch');
+      checkFields(patch, ['name', 'position', 'done'], 'Column patch');
       if (Object.keys(patch).length === 0) invalid('Column patch cannot be empty.');
       const column = findColumn(columnId);
       assertProjectActive({
@@ -574,6 +664,7 @@ export function openStore(dbPath) {
         archived_at: column.project_archived_at,
       });
       const newName = 'name' in patch ? columnName(patch.name) : column.name;
+      const newDone = 'done' in patch ? booleanValue(patch.done, 'done') : column.done === 1;
       const hasPosition = 'position' in patch;
       const newPosition = hasPosition ? positionValue(patch.position) : undefined;
       return mutation(() => {
@@ -604,11 +695,15 @@ export function openStore(dbPath) {
             orderChanged = true;
           }
         }
-        if (!nameChanged && !orderChanged) {
+        const doneChanged = newDone !== (column.done === 1);
+        if (!nameChanged && !orderChanged && !doneChanged) {
           return { value: columnFromRow(column), changed: false };
         }
         if (nameChanged) {
           db.prepare('UPDATE columns SET name = ? WHERE id = ?').run(newName, column.id);
+        }
+        if (doneChanged) {
+          db.prepare('UPDATE columns SET done = ? WHERE id = ?').run(newDone ? 1 : 0, column.id);
         }
         if (orderChanged) {
           const update = db.prepare('UPDATE columns SET position = ? WHERE id = ?');
@@ -675,13 +770,14 @@ export function openStore(dbPath) {
 
     createCard(columnId, input) {
       if (!isPlainObject(input)) invalid('Request body must be a JSON object.');
-      checkFields(input, ['title', 'description', 'position'], 'Card');
+      checkFields(input, ['title', 'description', 'position', 'priority'], 'Card');
       if (!('title' in input)) invalid('Card title is required.');
       const title = cardTitle(input.title);
       const description =
         input.description === undefined ? '' : descriptionValue(input.description);
       const position =
         input.position === undefined ? undefined : positionValue(input.position);
+      const priority = input.priority === undefined ? null : priorityValue(input.priority);
       const column = findColumn(columnId);
       assertProjectActive({
         id: column.project_id,
@@ -695,9 +791,19 @@ export function openStore(dbPath) {
         const index = position === undefined ? existing.length : Math.min(position, existing.length);
         db.prepare(
           `INSERT INTO cards
-             (id, project_id, column_id, position, title, description, agent, rev, archived_at, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, NULL, 1, NULL, ?, ?)`,
-        ).run(id, project.id, column.id, index, title, description, ts, ts);
+             (id, project_id, column_id, position, title, description, agent, rev, archived_at, created_at, updated_at, priority)
+           VALUES (?, ?, ?, ?, ?, ?, NULL, 1, NULL, ?, ?, ?)`,
+        ).run(
+          id,
+          project.id,
+          column.id,
+          index,
+          title,
+          description,
+          ts,
+          ts,
+          priority === null ? null : PRIORITIES.indexOf(priority),
+        );
         db.prepare('UPDATE projects SET next_number = next_number + 1 WHERE id = ?').run(project.id);
         existing.splice(index, 0, id);
         setCardPositions(existing);
@@ -711,7 +817,11 @@ export function openStore(dbPath) {
 
     updateCard(cardId, patch) {
       if (!isPlainObject(patch)) invalid('Request body must be a JSON object.');
-      checkFields(patch, ['title', 'description', 'rev', 'agent', 'archived'], 'Card patch');
+      checkFields(
+        patch,
+        ['title', 'description', 'rev', 'agent', 'archived', 'priority'],
+        'Card patch',
+      );
       if (Object.keys(patch).length === 0) invalid('Card patch cannot be empty.');
       const row = findCard(cardId);
       assertCardProjectActive(row);
@@ -724,6 +834,7 @@ export function openStore(dbPath) {
       const newDescription = hasDescription ? descriptionValue(patch.description) : row.description;
       if (hasRev) revValue(patch.rev);
       const requestedAgent = hasAgent ? agentValue(patch.agent) : undefined;
+      const newPriority = 'priority' in patch ? priorityValue(patch.priority) : priorityFromRow(row);
       const requestedArchived = hasArchived ? booleanValue(patch.archived, 'archived') : undefined;
       if ((hasTitle || hasDescription) && !hasRev) {
         invalid('Changing a card title or description requires rev.');
@@ -758,7 +869,14 @@ export function openStore(dbPath) {
         const archiveChanged =
           requestedArchived !== undefined && requestedArchived !== isArchived;
         const agentChanged = finalAgent !== row.agent;
-        if (!titleChanged && !descChanged && !archiveChanged && !agentChanged) {
+        const priorityChanged = newPriority !== priorityFromRow(row);
+        if (
+          !titleChanged &&
+          !descChanged &&
+          !archiveChanged &&
+          !agentChanged &&
+          !priorityChanged
+        ) {
           return { value: buildCard(row.id), changed: false };
         }
         const ts = now();
@@ -786,7 +904,7 @@ export function openStore(dbPath) {
         db.prepare(
           `UPDATE cards
            SET title = ?, description = ?, agent = ?, rev = ?, archived_at = ?,
-               position = ?, updated_at = ?
+               position = ?, updated_at = ?, priority = ?
            WHERE id = ?`,
         ).run(
           newTitle,
@@ -796,6 +914,7 @@ export function openStore(dbPath) {
           archivedAt,
           nextPosition,
           ts,
+          newPriority === null ? null : PRIORITIES.indexOf(newPriority),
           row.id,
         );
         return { value: buildCard(row.id), changed: true };
@@ -857,6 +976,55 @@ export function openStore(dbPath) {
         db.prepare('DELETE FROM cards WHERE id = ?').run(row.id);
         const remaining = unarchivedCardIds(row.column_id);
         setCardPositions(remaining);
+        return { value: undefined, changed: true };
+      });
+    },
+
+    addLink(input) {
+      if (!isPlainObject(input)) invalid('Request body must be a JSON object.');
+      checkFields(input, ['kind', 'from', 'to'], 'Link');
+      const kind = linkKind(input.kind);
+      const fromCard = findCard(input.from);
+      const toCard = findCard(input.to);
+      assertCardProjectActive(fromCard);
+      if (fromCard.id === toCard.id) invalid('A card cannot be linked to itself.');
+      if (fromCard.project_id !== toCard.project_id) {
+        invalid('Only cards in the same project can be linked.');
+      }
+      const archived = [fromCard, toCard].find((card) => card.archived_at !== null);
+      if (archived) {
+        throw new KanbanError(
+          'conflict',
+          `Card ${archived.id} is archived. Unarchive it before linking it.`,
+        );
+      }
+      // A `with` link is stored one way round, so the pair can't be added twice.
+      const [from, to] =
+        kind === 'with' ? [fromCard.id, toCard.id].sort() : [fromCard.id, toCard.id];
+      return mutation(() => {
+        const links = projectLinks(fromCard.project_id);
+        if (links.some((link) => link.kind === kind && link.from === from && link.to === to)) {
+          throw new KanbanError('conflict', `${from} and ${to} are already linked that way.`);
+        }
+        if (hasLoop([...links, { kind, from, to }])) {
+          throw new KanbanError(
+            'conflict',
+            `Linking ${fromCard.id} and ${toCard.id} this way would make cards wait for each other.`,
+          );
+        }
+        const result = db
+          .prepare('INSERT INTO links (kind, from_card, to_card) VALUES (?, ?, ?)')
+          .run(kind, from, to);
+        return { value: { id: Number(result.lastInsertRowid), kind, from, to }, changed: true };
+      });
+    },
+
+    removeLink(linkId) {
+      const link = db.prepare('SELECT * FROM links WHERE id = ?').get(linkId);
+      if (!link) throw new KanbanError('not_found', `Link ${linkId} was not found.`);
+      assertCardProjectActive(findCard(link.from_card));
+      mutation(() => {
+        db.prepare('DELETE FROM links WHERE id = ?').run(link.id);
         return { value: undefined, changed: true };
       });
     },

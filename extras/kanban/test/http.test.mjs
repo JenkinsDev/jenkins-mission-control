@@ -137,7 +137,7 @@ test('REST routes, shapes, error bodies and method rules', async (t) => {
     json: { name: 'Last', position: 0 },
   });
   assert.equal(res.status, 200);
-  assert.deepEqual(res.data, { id: later, name: 'Last', position: 0 });
+  assert.deepEqual(res.data, { id: later, name: 'Last', position: 0, done: false });
   res = await api(base, 'GET', '/projects/MC');
   assert.equal(res.data.columns[0].id, later);
 
@@ -464,4 +464,32 @@ test('server exits 0 when the port holds mc-kanban, otherwise 1', async (t) => {
   assert.equal(other.code, 1);
   assert.equal(other.stderr.trim().split('\n').length, 1);
   assert.match(other.stderr, /already in use/i);
+});
+
+test('priority, done and link routes', async (t) => {
+  const { base, store } = await startHttp(t);
+  const board = store.createProject({ name: 'Links', key: 'LK' });
+  store.createCard(board.columns[0].id, { title: 'First' });
+  store.createCard(board.columns[0].id, { title: 'Second' });
+
+  let res = await api(base, 'PATCH', '/cards/LK-1', { json: { priority: 'low' } });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.priority, 'low');
+  res = await api(base, 'PATCH', `/columns/${board.columns[1].id}`, { json: { done: true } });
+  assert.equal(res.data.done, true);
+
+  res = await api(base, 'POST', '/links', { json: { kind: 'needs', from: 'lk-2', to: 'LK-1' } });
+  assert.equal(res.status, 201);
+  assert.deepEqual(res.data, { id: res.data.id, kind: 'needs', from: 'LK-2', to: 'LK-1' });
+  const { id } = res.data;
+  res = await api(base, 'GET', '/projects/LK');
+  assert.deepEqual(res.data.links, [{ id, kind: 'needs', from: 'LK-2', to: 'LK-1' }]);
+  res = await api(base, 'POST', '/links', { json: { kind: 'needs', from: 'LK-1', to: 'LK-2' } });
+  assert.equal(res.status, 409);
+  res = await api(base, 'GET', '/links');
+  assert.equal(res.status, 405);
+  res = await api(base, 'DELETE', `/links/${id}`);
+  assert.equal(res.status, 204);
+  res = await api(base, 'DELETE', `/links/${id}`);
+  assert.equal(res.status, 404);
 });

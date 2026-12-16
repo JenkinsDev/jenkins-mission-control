@@ -130,7 +130,7 @@ test('initialize version negotiation, notifications and ping', async (t) => {
   assert.deepEqual(res.data, { jsonrpc: '2.0', id: 'p', result: {} });
 });
 
-test('tools/list has the ten tools, schemas and annotations', async (t) => {
+test('tools/list has the thirteen tools, schemas and annotations', async (t) => {
   const { base } = await startHttp(t);
   const res = await postMcp(base, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
   assert.equal(res.status, 200);
@@ -147,6 +147,9 @@ test('tools/list has the ten tools, schemas and annotations', async (t) => {
       'add_note',
       'claim_card',
       'release_card',
+      'set_priority',
+      'link_cards',
+      'unlink_cards',
       'archive_card',
     ],
   );
@@ -381,4 +384,56 @@ test('JSON-RPC errors, bad JSON, bad envelopes, batches and method rules', async
   const deleteRes = await fetch(`${base}/mcp`, { method: 'DELETE' });
   assert.equal(deleteRes.status, 405);
   assert.equal(deleteRes.headers.get('allow'), 'POST');
+});
+
+test('priority and link tools', async (t) => {
+  const { base, store } = await startHttp(t);
+  const board = store.createProject({ name: 'Agent Links', key: 'AL' });
+  store.createCard(board.columns[0].id, { title: 'First' });
+  store.createCard(board.columns[0].id, { title: 'Second' });
+
+  let result = await callTool(base, 'set_priority', { card: 'AL-1', priority: 'high' });
+  assertToolSuccess(result, 'set_priority');
+  assert.equal(result.structuredContent.priority, 'high');
+  result = await callTool(base, 'set_priority', { card: 'AL-1', priority: 'none' });
+  assert.equal(result.structuredContent.priority, null);
+  assertToolError(await callTool(base, 'set_priority', { card: 'AL-1', priority: 'P0' }), /Priority must be/);
+
+  result = await callTool(base, 'create_card', { project: 'AL', title: 'Third', priority: 'urgent' });
+  assert.equal(result.structuredContent.priority, 'urgent');
+  assertToolError(
+    await callTool(base, 'create_card', { project: 'AL', title: 'Fourth', priority: 'P0' }),
+    /Priority must be/,
+  );
+  result = await callTool(base, 'get_board', { project: 'AL' });
+  assert.deepEqual(
+    result.structuredContent.columns[0].cards.map((card) => card.priority),
+    [null, null, 'urgent'],
+  );
+
+  const needs = { card: 'AL-2', kind: 'needs', other: 'AL-1' };
+  assertToolSuccess(await callTool(base, 'link_cards', needs), 'link_cards');
+  assertToolError(
+    await callTool(base, 'link_cards', { card: 'AL-1', kind: 'needs', other: 'AL-2' }),
+    /wait for each other/,
+  );
+  result = await callTool(base, 'get_card', { card: 'AL-2' });
+  assert.deepEqual(result.structuredContent.waiting_on, ['AL-1']);
+  store.moveCard('AL-1', { column_id: board.columns[2].id });
+  result = await callTool(base, 'get_card', { card: 'AL-2' });
+  assert.deepEqual(result.structuredContent.waiting_on, []);
+
+  assertToolError(
+    await callTool(base, 'unlink_cards', { card: 'AL-1', kind: 'needs', other: 'AL-2' }),
+    /not linked that way/,
+  );
+  result = await callTool(base, 'unlink_cards', needs);
+  assert.deepEqual(result.structuredContent.links, []);
+  await callTool(base, 'link_cards', { card: 'AL-2', kind: 'goes_with', other: 'AL-1' });
+  result = await callTool(base, 'unlink_cards', { card: 'AL-2', kind: 'goes_with', other: 'AL-1' });
+  assertToolSuccess(result, 'unlink goes_with');
+  assertToolError(
+    await callTool(base, 'link_cards', { ...needs, kind: 'blocks' }),
+    /needs or goes_with/,
+  );
 });

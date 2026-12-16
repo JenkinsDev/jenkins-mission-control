@@ -1,6 +1,7 @@
 // The card dialog. A strip of the board's sky runs across the top with the
 // card's id and column. Under it the card is on the left (title, description,
-// notes) and what you do with it on the right (column, agent, archive, delete).
+// notes) and what you do with it on the right (priority, column, links, agent,
+// archive, delete).
 // The description and the notes show as rendered Markdown. A double click turns
 // the description, or a note you wrote, into an editor. Title and description
 // edits are saved with Save and checked against the card's rev.
@@ -10,15 +11,25 @@ import { h_flex, v_flex, Input, InputState, TextareaState, Textarea, TextView } 
 import { checking, theme, terminals, agents, props, closeOverlay, openOverlay } from "herdr";
 import {
   getCard, getBoard, getChanges, updateCard, moveCard, deleteCard,
-  addNote, updateNote, deleteNote,
+  addNote, updateNote, deleteNote, addLink, deleteLink,
 } from "./api.js";
-import { button, mark } from "./ui.js";
+import { button, mark, inputField, priorityColor, priorityName } from "./ui.js";
+import { rankOf, PRIORITIES } from "./graph.js";
 import { openMenu, deliverPick } from "./menu.js";
 import { openPeek } from "./open.js";
 import { startAgentOn } from "./agent.js";
 import { sky } from "./sky.js";
 
 const HERO = 116; // the sky strip's height
+// The three ways a card can be linked. `mine` picks the links of that kind from
+// the card's own, `make` gives the link to add as [kind, from, to].
+const LINKS = [
+  { key: "needs", label: "Needs", mine: (l, id) => l.kind === "needs" && l.from === id, make: (id, other) => ["needs", id, other] },
+  { key: "needed", label: "Needed by", mine: (l, id) => l.kind === "needs" && l.to === id, make: (id, other) => ["needs", other, id] },
+  { key: "with", label: "Goes with", mine: (l) => l.kind === "with", make: (id, other) => ["with", id, other] },
+];
+const FOUND = 6; // how many cards the link search lists
+
 const ME = "you"; // the author of notes written in this dialog
 
 // A button stretched across the side column.
@@ -80,6 +91,18 @@ export class CardDialog {
     this.note = TextareaState.new({ placeholder: "Add a note", rows: 3 });
     this.note.on("focus", (_e, cx) => { this.noteFocused = true; cx.notify(); });
     this.note.on("blur", (_e, cx) => { this.noteFocused = false; cx.notify(); });
+
+    this.linking = null; // the key of the LINKS entry a card is being picked for
+    this.linkError = "";
+    this.findFocused = false;
+    this.find = InputState.new({ placeholder: "Find a card" });
+    this.find.on("focus", (_e, cx) => { this.findFocused = true; cx.notify(); });
+    this.find.on("blur", (_e, cx) => { this.findFocused = false; cx.notify(); });
+    this.find.on("change", (_e, cx) => cx.notify());
+    this.find.on("submit", (_e, cx) => {
+      const first = this.linkChoices()[0];
+      if (first) this.link(first.id, cx);
+    });
 
     if (checking()) return;
     this.handle.focus();
@@ -257,6 +280,70 @@ export class CardDialog {
     this.mutate(cx, () => moveCard(card.id, columnId), (updated) => this.applyCard(updated));
   }
 
+  priorityMenu(card, cx) {
+    openMenu(cx, {
+      items: [0, 1, 2, 3, 4].map((rank) => ({
+        label: priorityName(rank), separated: rank === PRIORITIES.length,
+        run: (cx) => this.mutate(cx, () => updateCard(card.id, { priority: PRIORITIES[rank] ?? null }),
+          (updated) => this.applyCard(updated)),
+      })),
+    });
+  }
+
+  // ---- links to other cards
+
+  startLinking(key, cx) {
+    this.linking = key;
+    this.linkError = "";
+    this.find.set_value("");
+    cx.notify();
+    cx.timer.after(100, () => { if (this.linking === key) this.find.focus(); });
+  }
+
+  stopLinking(cx) {
+    this.linking = null;
+    this.linkError = "";
+    this.handle.focus();
+    cx.notify();
+  }
+
+  // The cards the search offers: on the board, not this one, not linked to it yet.
+  linkChoices() {
+    const card = this.card;
+    if (!card || !this.board) return [];
+    const taken = new Set([card.id, ...(card.links ?? []).flatMap((l) => [l.from, l.to])]);
+    const words = (this.find.value() ?? "").trim().toLowerCase();
+    return this.board.columns.filter((col) => !col.done).flatMap((col) => col.cards)
+      .filter((c) => !taken.has(c.id) && `${c.id} ${c.title}`.toLowerCase().includes(words))
+      .slice(0, FOUND);
+  }
+
+  // Adds or removes a link, then reads the card again. A refusal shows in the links.
+  changeLink(fn, cx) {
+    cx.spawn(async (cx) => {
+      try {
+        await fn();
+        this.linking = null;
+        this.linkError = "";
+        await this.load();
+        this.handle.focus();
+      } catch (e) {
+        this.linkError = e?.message ?? String(e);
+      }
+      cx.notify();
+    });
+  }
+
+  link(otherId, cx) {
+    const way = LINKS.find((w) => w.key === this.linking);
+    if (way) this.changeLink(() => addLink(...way.make(this.card.id, otherId)), cx);
+  }
+
+  openOther(id) {
+    closeOverlay(props().overlay);
+    openOverlay({ mod: "hd-kanban", kind: "dialog", width: 800, height: 0.84, props: { view: "card", card: id } });
+  }
+
   unlink(card, cx) {
     this.mutate(cx, () => updateCard(card.id, { agent: null }), (updated) => this.applyCard(updated));
   }
@@ -336,7 +423,8 @@ export class CardDialog {
     if (e.key !== "escape") return;
     cx.stop_propagation();
     // Esc leaves an editor first; a second Esc closes the dialog.
-    if (this.editingNote !== null) this.cancelNote(cx);
+    if (this.linking) this.stopLinking(cx);
+    else if (this.editingNote !== null) this.cancelNote(cx);
     else if (this.editingDesc) this.cancelDescription(cx);
     else closeOverlay(props().overlay);
   }
@@ -383,6 +471,57 @@ export class CardDialog {
         .child(div().size(6).flex_none().rounded_full().bg(on ? t.accent : t.idle ?? t.dim))
         .child(div().min_w(0).truncate().child(col.name));
     }));
+  }
+
+  prioritySection(t, card) {
+    const rank = rankOf(card);
+    return h_flex().id("card-priority").h(30).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer()
+      .bg(t.selected).text_size(12).text_color(t.foreground).hover((st) => st.bg(t.raised))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.priorityMenu(card, cx); })
+      .child(div().size(8).flex_none().rounded_full().bg(priorityColor(t, rank)))
+      .child(div().flex_1().min_w(0).truncate().child(priorityName(rank)))
+      .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).text_color(t.dim));
+  }
+
+  linkRow(t, card, link) {
+    const id = link.from === card.id ? link.to : link.from;
+    const column = (this.board?.columns ?? []).find((col) => col.cards.some((c) => c.id === id));
+    const other = column?.cards.find((c) => c.id === id) ?? (this.board?.archived ?? []).find((c) => c.id === id);
+    const finished = !column || column.done;
+    return h_flex().id(`link-${link.id}`).h(28).pl(8).pr(4).gap(8).flex_none().items_center().rounded(6).cursor_pointer()
+      .text_size(12).hover((st) => st.bg(t.hover))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.openOther(id); })
+      .child(div().flex_none().text_color(t.dim).child(id))
+      .child(div().flex_1().min_w(0).truncate().text_color(finished ? t.dim : t.foreground).child(other?.title ?? ""))
+      .when(finished, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(column ? "Done" : "Archived")))
+      .when(!card.archived, (el) => el.child(
+        h_flex().id(`link-x-${link.id}`).size(20).flex_none().items_center().justify_center().rounded(4)
+          .text_color(t.dim).hover((st) => st.bg(t.hover).text_color(t.foreground))
+          .on_click((_e, cx) => { cx.stop_propagation(); this.changeLink(() => deleteLink(link.id), cx); })
+          .child(svg("mods/workspace-chrome/x.svg").size(12))));
+  }
+
+  linkSection(t, card, way) {
+    const links = (card.links ?? []).filter((l) => way.mine(l, card.id));
+    const picking = this.linking === way.key;
+    const choices = picking ? this.linkChoices() : [];
+    return v_flex().flex_none().gap(2)
+      .child(h_flex().flex_none().h(24).items_center()
+        .child(this.label(t, way.label)).child(div().flex_1())
+        .when(!card.archived, (el) => el.child(
+          h_flex().id(`link-add-${way.key}`).size(22).flex_none().items_center().justify_center().rounded(4).cursor_pointer()
+            .text_color(t.dim).hover((st) => st.bg(t.hover).text_color(t.foreground))
+            .on_click((_e, cx) => { cx.stop_propagation(); if (picking) this.stopLinking(cx); else this.startLinking(way.key, cx); })
+            .child(svg(`mods/workspace-chrome/${picking ? "x" : "plus"}.svg`).size(12)))))
+      .children(links.map((link) => this.linkRow(t, card, link)))
+      .when(picking, (el) => el
+        .child(inputField(t, this.find, this.findFocused).w_full())
+        .children(choices.map((c) => h_flex().id(`link-pick-${c.id}`).h(28).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer()
+          .text_size(12).hover((st) => st.bg(t.hover))
+          .on_click((_e, cx) => { cx.stop_propagation(); this.link(c.id, cx); })
+          .child(div().flex_none().text_color(t.dim).child(c.id))
+          .child(div().min_w(0).truncate().text_color(t.foreground).child(c.title))))
+        .when(!choices.length, (el) => el.child(div().px(8).py(4).text_size(12).text_color(t.dim).child("No cards found"))));
   }
 
   agentSection(t, card, cx) {
@@ -513,7 +652,14 @@ export class CardDialog {
     // ---- right: what you do with it
     const side = [];
     if (!card.archived) {
+      side.push(v_flex().flex_none().gap(6).child(this.label(t, "Priority")).child(this.prioritySection(t, card)));
       side.push(v_flex().flex_none().gap(6).child(this.label(t, "Column")).child(this.columnList(t, card)));
+    }
+    const ways = card.archived ? LINKS.filter((way) => (card.links ?? []).some((l) => way.mine(l, card.id))) : LINKS;
+    if (ways.length) {
+      side.push(v_flex().flex_none().gap(8)
+        .children(ways.map((way) => this.linkSection(t, card, way)))
+        .when(this.linkError !== "", (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.linkError))));
     }
     const agentSection = this.agentSection(t, card, cx);
     if (agentSection) side.push(v_flex().flex_none().gap(8).child(this.label(t, "Agent")).child(agentSection));
@@ -526,8 +672,8 @@ export class CardDialog {
     shell.child(h_flex().flex_1().min_h(0).items_stretch()
       .child(v_flex().id("card-body").flex_1().min_w(0).min_h(0).px(20).pt(8).pb(20).gap(12)
         .overflow_y_scrollbar().children(main))
-      .child(v_flex().id("card-side").w(232).flex_none().min_h(0).p(16).gap(20)
-        .bg(t.chrome + "80").border_l(1).border_color(t.border).children(side)));
+      .child(v_flex().id("card-side").w(248).flex_none().min_h(0).p(16).gap(20)
+        .bg(t.chrome + "80").border_l(1).border_color(t.border).overflow_y_scrollbar().children(side)));
     return shell;
   }
 }

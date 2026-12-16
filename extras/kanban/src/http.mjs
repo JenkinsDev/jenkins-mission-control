@@ -376,6 +376,20 @@ export function createHttpServer(store, { version, log = () => {} } = {}) {
         return;
       }
 
+      if (url.pathname === '/links') {
+        if (method !== 'POST') return methodNotAllowed('POST');
+        send(201, store.addLink(body()));
+        return;
+      }
+
+      match = url.pathname.match(/^\/links\/([^/]+)$/);
+      if (match) {
+        if (method !== 'DELETE') return methodNotAllowed('DELETE');
+        store.removeLink(parseNumericId(decodeSegment(match[1]), 'Link'));
+        send(204);
+        return;
+      }
+
       throw new KanbanError('not_found', 'Route was not found.');
     } catch (err) {
       if (!res.headersSent) {

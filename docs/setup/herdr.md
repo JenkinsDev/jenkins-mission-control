@@ -58,7 +58,7 @@ every start: don't track them.
 | `hd-inbox` | Inbox: lead agents as state cards with their sub-agents, Reply/Peek/Open, ✕ with a confirm |
 | `hd-peek` | Our peek: a dialog with a bar (Next waiting, Open or Keep as tab, close) over the live terminal |
 | `hd-new` | New dialog: pick a space or search folders, agent or hc template, first message, space name and colour. Opens prefilled when given `folder` and `brief` props. With a `show` prop it switches to that view once the agent starts, which is how a start from a kanban card lands on the new tab in Workspace |
-| `hd-kanban` | Kanban: projects as pills, columns as wells with a header bar that drags to reorder them, cards that drag between columns (the dragged card or column follows the pointer and an outlined slot shows where it lands), a card dialog (a strip of the sky on top, the card's title, description and notes on the left, with the description and notes shown as rendered Markdown and edited after a double click, notes only when you wrote them, its column, agent, Archive and Delete on the right), and an Archived panel. A right click or a click with Alt held opens a floating menu for a card, a column or a project, and a column also has a three-dot button for it, and deletes ask in the same kind of popup. Behind the board is a night sky picture (`sky/night.jpg`) with an aurora: three transparent layers that Herdr fades and drifts with its native loops, since mods have no shaders. `scripts/make-aurora.py` draws the layers |
+| `hd-kanban` | Kanban: projects as pills, columns as wells with a header bar that drags to reorder them, cards that drag between columns (the dragged card or column follows the pointer and an outlined slot shows where it lands), a card dialog (a strip of the sky on top, the card's title, description and notes on the left, with the description and notes shown as rendered Markdown and edited after a double click, notes only when you wrote them, its column, agent, Archive and Delete on the right), and an Archived panel. A switch on the right of the project row shows the same cards as Board, Priority (a column for each priority, where dragging a card changes its priority) or Dependencies (a map for each group of linked cards, with the first work on the left). The last two leave out finished cards. Priority and links are set in the card dialog, and priority also in a card's menu. `graph.js` works out the order and the maps. Herdr starts the mod fresh on every layout switch, so it first draws the board it showed last (saved as `kanban.last` in its `localStorage`) and then asks the server for changes. A right click or a click with Alt held opens a floating menu for a card, a column or a project, and a column also has a three-dot button for it, and deletes ask in the same kind of popup. Behind the board is a night sky picture (`sky/night.jpg`) with an aurora: three transparent layers that Herdr fades and drifts with its native loops, since mods have no shaders. `scripts/make-aurora.py` draws the layers |
 | `hd-pop` | The floating menu our mods share: a popup at the pointer that shows the items it is given, with an optional title and note for confirms, and reports the pick. `hd-kanban/menu.js` opens it |
 | `hd-tabs` | Clone of Herdr's `sheet-tabs` that sits under `hd-bar`: no room left for the window buttons, a ring for working tabs, and our tab menu. It lists every tab and settles none |
 | `hd-menu` | Clone of Herdr's `menu`. It is the same as Herdr's now that Settle is gone from the tab menu |
@@ -84,7 +84,18 @@ on DeepSeek V4.1 Flash. Interactive OpenCode has no `--model` flag and the
 shared OpenCode service ignores `OPENCODE_CONFIG_CONTENT`, so the template
 pins the model with that variable plus `opencode --standalone` (a private
 server per delegate). `opus` runs Claude Code with `--model opus` for work
-that needs judgement. Both carry the same standing rules for a delegate.
+that needs judgement. `gemini-neon`, `gemini-hydrogen` and `gemini-carbon`
+run Antigravity (`agy --model gemini-4-<name>-high`). All of them carry the
+same standing rules for a delegate. [delegate-models.md](delegate-models.md)
+says when to pick which.
+
+Antigravity asks whether to trust a folder the first time it opens there, and
+the first message isn't sent until someone answers. Its sandbox also stops
+`hc`, so these templates pass `--settings` with a `command(hc)` allow rule,
+which lets a delegate run any `hc` command without asking. That flag lasts
+for one session. A `command(hc)` rule saved in
+`~/.gemini/antigravity-cli/settings.json` covers every session. Herdr shows
+these delegates as blocked (auth) for a moment while Antigravity signs in.
 
 ## Terminal Herdr
 The terminal app (`herdr`) and its agent integrations are not used. Its

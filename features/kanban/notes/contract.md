@@ -43,7 +43,7 @@ bumps the global `rev` in the same transaction.
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
--- rows: schema_version = '1', rev = '0'
+-- rows: schema_version = '2', rev = '0'
 
 CREATE TABLE projects (
   id          TEXT PRIMARY KEY,           -- the key, e.g. 'MC'
@@ -58,7 +58,8 @@ CREATE TABLE columns (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   name       TEXT NOT NULL,
-  position   INTEGER NOT NULL
+  position   INTEGER NOT NULL,
+  done       INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE cards (
   id          TEXT PRIMARY KEY,           -- '<project id>-<number>', e.g. 'MC-12'
@@ -71,7 +72,15 @@ CREATE TABLE cards (
   rev         INTEGER NOT NULL DEFAULT 1, -- bumps when title or description change
   archived_at INTEGER,
   created_at  INTEGER NOT NULL,
-  updated_at  INTEGER NOT NULL
+  updated_at  INTEGER NOT NULL,
+  priority    INTEGER                     -- 0 urgent, 1 high, 2 normal, 3 low, or NULL
+);
+CREATE TABLE links (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind      TEXT NOT NULL,                -- 'needs' (from needs to) or 'with'
+  from_card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  to_card   TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  UNIQUE (kind, from_card, to_card)       -- a 'with' pair is stored in id order
 );
 CREATE TABLE notes (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -82,8 +91,12 @@ CREATE TABLE notes (
 );
 CREATE INDEX cards_by_column ON cards(column_id, position);
 CREATE INDEX notes_by_card ON notes(card_id, id);
+CREATE INDEX links_by_target ON links(to_card);
 ```
 Times are milliseconds since the epoch.
+
+A version 1 database is copied to `kanban.db.v1-<ms>` and then upgraded in
+one transaction. Columns named "Done" get `done = 1`.
 
 If `schema_version` is higher than this code knows, refuse to start with a
 clear message and leave the file alone. If the file is not a database or
@@ -116,6 +129,12 @@ database that exists.
 - Archiving a project hides it from the default list. Its cards stay as
   they are. Mutations inside an archived project are refused as `conflict`
   until it is unarchived.
+- `priority` is `urgent`, `high`, `normal`, `low` or null in every answer and
+  request.
+- A link joins two different, unarchived cards of one project. A repeated
+  link, and one that would make cards wait for each other, is a `conflict`.
+  Cards joined by `with` count as one card in that check. Links go away with
+  either card.
 - `agent` is free text up to 64 characters. Setting it to the value it
   already has is fine. An archived card's `agent` is cleared.
 
@@ -169,13 +188,14 @@ JSON in and out, `content-type: application/json; charset=utf-8`.
 ### Shapes
 ```
 Project  { id, name, folder, archived, created_at, updated_at }
-Column   { id, name, position }
-CardSummary { id, column_id, position, title, agent, rev, notes, archived, updated_at }
+Column   { id, name, position, done }
+Link     { id, kind, from, to }
+CardSummary { id, column_id, position, title, agent, rev, notes, archived, updated_at, priority }
              notes is the count; has_description: boolean is included too
 Card     CardSummary without `notes` count, plus { project_id, description, created_at,
-         notes: [Note] }   (oldest note first)
+         links: [Link], notes: [Note] }   (oldest note first)
 Note     { id, author, body, created_at }
-Board    { project: Project, columns: [Column & { cards: [CardSummary] }], rev }
+Board    { project: Project, columns: [Column & { cards: [CardSummary] }], links: [Link], rev }
            columns and cards in position order; archived cards left out
            unless ?archived=1, where they come in a top-level `archived: [CardSummary]`
 ```
@@ -193,20 +213,22 @@ Board    { project: Project, columns: [Column & { cards: [CardSummary] }], rev }
 | `PATCH /projects/:id` | `{ name?, folder?, archived? }` | `Project` |
 | `DELETE /projects/:id` | | 204 |
 | `POST /projects/:id/columns` | `{ name }` | 201 `Column` |
-| `PATCH /columns/:id` | `{ name?, position? }` | `Column` |
+| `PATCH /columns/:id` | `{ name?, position?, done? }` | `Column` |
 | `DELETE /columns/:id?move_to=<column id>` | | 204 |
-| `POST /columns/:id/cards` | `{ title, description?, position? }` | 201 `Card` |
+| `POST /columns/:id/cards` | `{ title, description?, position?, priority? }` | 201 `Card` |
 | `GET /cards/:id` | | `Card` |
-| `PATCH /cards/:id` | `{ title?, description?, rev?, agent?, archived? }` | `Card` |
+| `PATCH /cards/:id` | `{ title?, description?, rev?, agent?, archived?, priority? }` | `Card` |
 | `POST /cards/:id/move` | `{ column_id, position? }` | `Card` |
 | `DELETE /cards/:id` | | 204 |
 | `POST /cards/:id/notes` | `{ author, body }` | 201 `Note` |
+| `POST /links` | `{ kind, from, to }` | 201 `Link` |
+| `DELETE /links/:id` | | 204 |
 | `PATCH /notes/:id` | `{ body }` | `Note` |
 | `DELETE /notes/:id` | | 204 |
 
 - `PATCH /cards/:id` with `title` or `description` requires `rev`, and it
-  must equal the card's current `rev`, else `conflict`. `agent` and
-  `archived` alone need no `rev`. A patch that changes nothing still
+  must equal the card's current `rev`, else `conflict`. `agent`,
+  `priority` and `archived` alone need no `rev`. A patch that changes nothing still
   answers 200 and doesn't bump any rev.
 - `PATCH` with an empty body is `invalid`.
 - Project ids in paths are matched without case (`mc` finds `MC`), and so
@@ -236,7 +258,9 @@ answer is `application/json`. `GET /mcp` and `DELETE /mcp` answer 405.
 
 `instructions`: `Kanban boards for this machine's projects. Cards are
 named like MC-12. Read a card before you change it. Add a note to a card
-when you start, when you finish and when you are blocked.`
+when you start, when you finish and when you are blocked. A card can
+have a priority and links to other cards: before you start one, check
+waiting_on in get_card for cards that should be finished first.`
 
 ### Tools
 Projects are named by id (`MC`). Columns are named by their name, matched
@@ -246,13 +270,16 @@ without case, or by numeric id. Cards by id (`MC-12`).
 |---|---|---|
 | `list_projects` | | `{ projects: [{ id, name, folder, cards }] }` (unarchived) |
 | `get_board` | `project` | `Board` |
-| `get_card` | `card` | `Card`, plus `project: { id, name, folder }` and `column: <name>` |
-| `create_card` | `project`, `title`, `column?`, `description?` | `Card`. Without `column`, the first column. |
+| `get_card` | `card` | `Card`, plus `project: { id, name, folder }` `column: <name>` and `waiting_on: [<unfinished card ids>]` |
+| `create_card` | `project`, `title`, `column?`, `description?`, `priority?` | `Card`. Without `column`, the first column. |
 | `update_card` | `card`, `rev`, `title?`, `description?` | `Card`. At least one of title and description. |
 | `move_card` | `card`, `column`, `position?` | `Card` |
 | `add_note` | `card`, `body`, `author` | `Note` |
 | `claim_card` | `card`, `agent` | `Card`. Sets the card's agent. `agent` is the caller's `$HC_TERMINAL_ID`. |
 | `release_card` | `card` | `Card`. Clears the card's agent. |
+| `set_priority` | `card`, `priority` (or `none`) | `Card` |
+| `link_cards` | `card`, `kind` (`needs` or `goes_with`), `other` | `Link` |
+| `unlink_cards` | `card`, `kind`, `other` | `Card` |
 | `archive_card` | `card` | `Card` |
 
 There are no tools that delete anything, and none that create, rename or

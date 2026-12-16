@@ -39,7 +39,7 @@ export function renderArchived(board, t, cx) {
   const projects = board.archivedProjects ?? [];
   const parts = [
     h_flex().flex_none().items_center()
-      .child(button(t, "archived-back", "Back to board", (cx) => {
+      .child(button(t, "archived-back", "Back", (cx) => {
         board.showArchived = false;
         cx.notify();
       }, "text")),

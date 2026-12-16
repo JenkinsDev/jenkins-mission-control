@@ -41,3 +41,24 @@ export function inputField(t, state, focused) {
   return Input.new(state).h(32).px(10).items_center().rounded(6).border(1)
     .border_color(focused ? t.accent : t.input).bg(t.background).text_size(13).text_color(t.foreground);
 }
+
+const NAMES = ["Urgent", "High", "Normal", "Low", "No priority"];
+export const priorityName = (rank) => NAMES[rank];
+export const priorityColor = (t, rank) => [t.blocked, "#fbbf24", t.accent, t.muted, t.dim][rank];
+
+// A line about a card's links: what it waits for, and whether more important
+// work waits for it. Null when there is nothing to say.
+export function linkLine(t, model, card) {
+  const waiting = model?.waiting.get(card.id) ?? [];
+  const blocks = model?.holdsUp.get(card.id);
+  const parts = [];
+  if (waiting.length) {
+    parts.push(div().flex_none().text_color(t.muted)
+      .child(`After ${waiting.length > 2 ? `${waiting.length} cards` : waiting.join(" and ")}`));
+  }
+  if (blocks === 0 || blocks === 1) {
+    parts.push(div().min_w(0).truncate().text_color(priorityColor(t, blocks))
+      .child(blocks === 0 ? "Blocks urgent work" : "Blocks high priority work"));
+  }
+  return parts.length ? h_flex().min_w(0).gap(8).items_center().text_size(12).children(parts) : null;
+}
