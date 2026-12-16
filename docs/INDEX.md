@@ -7,6 +7,8 @@ explain the machinery around them.
 - [setup/new-machine.md](setup/new-machine.md): installing on another machine
 - [setup/changing-things.md](setup/changing-things.md): adding or editing a rule, skill, template or Herdr file
 - [setup/skillshare.md](setup/skillshare.md): how skillshare is used here, and its quirks
+- [setup/delegate-models.md](setup/delegate-models.md): how the delegate models rank, and which template to pick
 - [setup/herdr.md](setup/herdr.md): Herdr files, hc templates, and the OpenCode model pin
 - [setup/kanban.md](setup/kanban.md): the kanban server, its data and the MCP entry
+- [setup/mobile.md](setup/mobile.md): the phone app and its bridge: installing, pairing, building, and what to check when it does not connect
 - [decisions/2026-12-14-rules-audit.md](decisions/2026-12-14-rules-audit.md): what was removed and why, and the rulings behind the rules

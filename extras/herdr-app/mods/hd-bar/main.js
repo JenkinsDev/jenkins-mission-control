@@ -8,6 +8,7 @@ import { ensureServer } from "./start.js";
 
 // The New button and its key (hd-bar.new in keys.json) open the same dialog.
 const openNew = () => openOverlay({ mod: "hd-new", kind: "dialog", width: 560, height: 600 });
+const openPair = () => openOverlay({ mod: "hd-pair", kind: "dialog", width: 400, height: 660 });
 
 const VIEWS = [["inbox", "Inbox", "1"], ["workspace", "Workspace", "2"], ["kanban", "Kanban", "3"]];
 
@@ -50,6 +51,12 @@ export default class Bar extends View {
             div().px(6).rounded(9).text_size(11).font_semibold().bg(t.blocked).text_color(t.background).child(String(waiting))))
           .child(div().text_size(11).text_color(t.dim).child(viewKey + key));
       }));
+    const phoneBtn = h_flex().id("phone").h(28).px(12).gap(6).items_center().rounded(6).cursor_pointer()
+      .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click(() => openPair())
+      .child(svg("mods/hd-pair/phone.svg").size(14))
+      .child("Phone");
     const newBtn = h_flex().id("new").h(28).px(12).gap(6).items_center().rounded(6).cursor_pointer()
       .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -59,6 +66,6 @@ export default class Bar extends View {
     return h_flex().id("root").size_full().items_center().pl(lights).pr(12).bg(t.surface).border_b(1).border_color(t.border)
       .child(div().flex_1())
       .child(seg)
-      .child(h_flex().flex_1().justify_end().child(newBtn));
+      .child(h_flex().flex_1().justify_end().gap(4).child(phoneBtn).child(newBtn));
   }
 }

@@ -1,0 +1,10 @@
+{
+  "name": "@mission-control/mobile-terminal-native",
+  "version": "0.0.0",
+  "private": true,
+  "expo-module": {
+    "android": {
+      "modules": ["expo.modules.t3terminal.T3TerminalModule"]
+    }
+  }
+}

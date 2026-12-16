@@ -1,0 +1,67 @@
+import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
+
+import type {
+  ChatView,
+  ConnectionSnapshot,
+  Core,
+  EnvironmentRecord,
+  InboxSnapshot,
+  KanbanSnapshot,
+  OutboxItem,
+  UsageSnapshot,
+} from '../core/index.ts';
+
+export const CoreContext = createContext<Core | null>(null);
+
+export function useCore(): Core {
+  const core = useContext(CoreContext);
+  if (!core) throw new Error('useCore needs a CoreContext provider');
+  return core;
+}
+
+export function useInbox(): InboxSnapshot {
+  const { inbox } = useCore();
+  return useSyncExternalStore(inbox.subscribe, inbox.getSnapshot);
+}
+
+/** Paired machines, in the order they were added. */
+export function useEnvironments(): EnvironmentRecord[] {
+  const { environments } = useCore();
+  return useSyncExternalStore(environments.subscribe, environments.getSnapshot).environments;
+}
+
+/** One machine's status and its last known spaces, terminals and starters. */
+export function useConnection(id: string | null): ConnectionSnapshot | null {
+  const core = useCore();
+  // A changed address replaces the connection, so follow the machine list too.
+  useEnvironments();
+  const connection = id === null ? null : core.connection(id);
+  const subscribe = useCallback(
+    (listener: () => void) => connection?.subscribe(listener) ?? (() => {}),
+    [connection],
+  );
+  return useSyncExternalStore(subscribe, () => connection?.getSnapshot() ?? null);
+}
+
+/** An open chat by its key, or null. Opening and closing it is the screen's job. */
+export function useChat(key: string | null): ChatView | null {
+  const { chats } = useCore();
+  const { chats: open } = useSyncExternalStore(chats.subscribe, chats.getSnapshot);
+  return key === null ? null : (open[key] ?? null);
+}
+
+/** Every unsent message. Filter by environment and terminal. */
+export function useOutbox(): OutboxItem[] {
+  const { outbox } = useCore();
+  return useSyncExternalStore(outbox.subscribe, outbox.getSnapshot).items;
+}
+
+export function useUsage(): UsageSnapshot {
+  const { usage } = useCore();
+  return useSyncExternalStore(usage.subscribe, usage.getSnapshot);
+}
+
+export function useKanban(): KanbanSnapshot {
+  const { kanban } = useCore();
+  return useSyncExternalStore(kanban.subscribe, kanban.getSnapshot);
+}

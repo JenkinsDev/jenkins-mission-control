@@ -15,7 +15,8 @@
 3. Run `./install.sh`. It installs skillshare if needed: with Homebrew when
    present, otherwise with skillshare's own install script (`~/.local/bin`).
    Anything it replaces is backed up next to the original as
-   `<file>.bak-<timestamp>`.
+   `<file>.bak-<timestamp>`. It also installs the phone bridge as a login
+   service when Node 24 or newer is there.
 4. Set by hand (not managed by the repo):
    - OpenCode: in `~/.config/opencode/opencode.json` set
      `"model": "opencode-go/deepseek-v4.1-flash"` and

@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Mission Control phone, round 3: New</title>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet"><style>
+:root{--bg:#171728;--canvas:#141424;--surface:#1e1e33;--raised:#262640;--line:#ffffff14;--fg:#e4e4fb;--muted:#a3a3c9;--dim:#7d7da6;--accent:#a78bfa;--blocked:#fb7185;--working:#5fd3c4;--done:#60a5fa;--idle:#5a5a80}
+*{box-sizing:border-box;margin:0}body{background:#0c0c15;color:var(--fg);font:400 15px/1.45 Geist,system-ui;padding:40px 48px 80px;-webkit-font-smoothing:antialiased}
+h1{font-size:22px;font-weight:600}h2{font-size:18px;font-weight:600;margin-bottom:4px}.lead{color:var(--muted);max-width:760px;margin:6px 0 40px}
+.row{margin-bottom:64px}.row>p{color:var(--muted);max-width:860px;margin-bottom:20px}.phones{display:flex;gap:32px}
+.cap{color:var(--dim);font-size:13px;margin-top:10px;text-align:center}
+.ph{width:360px;height:780px;border-radius:38px;overflow:hidden;position:relative;background:var(--bg);box-shadow:0 0 0 1px #34344f,0 0 0 8px #07070d,0 0 0 9px #2a2a40;display:flex;flex-direction:column}
+.sb{height:34px;padding:9px 22px 0;display:flex;justify-content:space-between;font-size:13px;font-weight:500;flex:none;position:relative;z-index:3}
+.scroll{flex:1;overflow:auto;scrollbar-width:none;position:relative;z-index:1}.scroll::-webkit-scrollbar{display:none}
+svg.i{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.s16{width:16px!important;height:16px!important}button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+.f{display:flex;align-items:center}.g4{gap:4px}.g8{gap:8px}.g12{gap:12px}.sp{flex:1;min-width:0}.t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dim{color:var(--dim)}.mut{color:var(--muted)}.sm{font-size:13px}.b{font-weight:600}.mono{font-family:"Geist Mono",monospace}
+.dot{width:9px;height:9px;border-radius:9px;flex:none}.dot.blocked{background:var(--blocked)}.dot.done{background:var(--done)}.dot.working{border:2px solid var(--working)}.dot.idle{border:1.5px solid var(--idle)}
+.logo{width:20px;height:20px;flex:none;object-fit:contain}
+.ib{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;color:var(--muted)}
+.btn{height:44px;padding:0 18px;border-radius:12px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;background:var(--raised);border:1px solid var(--line)}.btn.p{background:var(--accent);color:#12121f;border:0;font-weight:600}
+.nav{height:76px;padding:8px 10px 0;display:flex;flex:none;position:relative;z-index:3;border-top:1px solid var(--line);background:#12121f}
+.nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;color:var(--dim)}.nav .on{color:var(--fg)}.nav .pill{width:56px;height:30px;border-radius:15px;display:grid;place-items:center;position:relative}.nav .on .pill{background:#a78bfa2b;color:#cbbcff}
+.badge{position:absolute;top:-2px;right:8px;min-width:17px;height:17px;border-radius:9px;background:var(--blocked);color:#1d0a10;font-size:11px;font-weight:600;display:grid;place-items:center;padding:0 4px}
+.sec{font-weight:600;font-size:15px;color:var(--muted);padding:20px 4px 10px;display:flex;gap:8px}.sec.blocked{color:var(--blocked)}.sec span{color:var(--dim);font-weight:400}
+.me{background:#3a3468;border-radius:18px 18px 5px 18px;padding:10px 14px;margin:0 0 18px 48px;width:fit-content;margin-left:auto;max-width:286px}
+.ai{margin-bottom:16px}.ai p+p{margin-top:10px}.ai code{font:13px "Geist Mono";background:#ffffff12;border-radius:5px;padding:1px 5px}
+.work{margin-bottom:16px;border-radius:12px;background:var(--surface);border:1px solid var(--line);overflow:hidden}.work summary{list-style:none;height:44px;padding:0 12px;display:flex;align-items:center;gap:10px;color:var(--muted);cursor:pointer;font-size:14px}.work summary::-webkit-details-marker{display:none}.work[open] .ch{transform:rotate(90deg)}.ch{transition:transform .16s ease-out}
+.work .li{height:38px;padding:0 12px 0 38px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);border-top:1px solid var(--line)}
+.add{color:#86e8c0}.del{color:#fda4af}
+.comp{padding:8px 10px 22px;flex:none;position:relative;z-index:3}.box{background:var(--surface);border:1px solid #ffffff1f;border-radius:22px;padding:4px;display:flex;align-items:flex-end}.box .in{flex:1;padding:11px 4px;color:var(--dim)}.send{width:40px;height:40px;margin:2px;border-radius:20px;background:var(--accent);color:#12121f;display:grid;place-items:center}
+.seg{display:flex;background:#0e0e1a;border-radius:11px;padding:3px;flex:none}.seg button{height:34px;padding:0 13px;border-radius:8px;font-size:13px;font-weight:500;color:var(--dim)}.seg .on{background:var(--raised);color:var(--fg)}
+.term{font:12px/1.5 "Geist Mono",monospace;white-space:pre-wrap;color:#d6d6f5;background:var(--canvas)}.term .c{color:#c084fc}.term .y{color:#fbbf24}.term .u{color:#60a5fa}.term .d{color:#6b6b94}
+.opt{width:100%;min-height:56px;padding:9px 14px;border-radius:14px;background:var(--raised);border:1px solid var(--line);display:flex;align-items:center;gap:12px;margin-bottom:8px}.opt .n{width:26px;height:26px;border-radius:8px;background:#ffffff14;display:grid;place-items:center;font-size:13px;font-weight:600;flex:none}
+.opt:hover,.opt.on{border-color:var(--accent);background:#a78bfa24}
+.keys{display:flex;gap:6px;padding:8px 10px}.keys button{flex:1;height:44px;border-radius:10px;background:var(--raised);text-align:center;font-size:13px;display:grid;place-items:center}
+
+:root{--glass:#12152ad6;--gl:#ffffff17}
+body{padding-top:0}header{position:sticky;top:0;z-index:20;background:#0c0c15f2;padding:26px 0 16px;margin-bottom:24px;display:flex;align-items:flex-end;gap:40px;flex-wrap:wrap}header p{color:var(--muted);margin-top:4px;max-width:620px}.sw{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--dim)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,360px);gap:44px 36px}.cap{margin-top:12px;text-align:left;font-size:14px;color:var(--muted);width:344px}.cap b{color:var(--fg);font-weight:600;display:block}
+.ph{background:#0b0f21}.ph:before{content:"";position:absolute;inset:0;background:var(--pic);opacity:var(--op,1)}.ph:after{content:"";position:absolute;inset:0;background:linear-gradient(#0b0f2133,#0b0f2166 45%,#080b17cc)}.ph>*{position:relative;z-index:2}
+body{--pic:url(night.jpg) 73% 0/auto 100%}body.sea{--pic:url(sea.jpg) 93% 0/auto 100%}body.peak{--pic:url(night.jpg) 18% 0/auto 100%}
+body.clear{--glass:#12152aad}body.solid{--glass:#14172cf2}
+.top{display:flex;align-items:center;padding:12px 8px 18px 20px;flex:none}.top h3{flex:1;font-size:28px;font-weight:600;letter-spacing:-.02em}.top .ib{color:#fff}
+.pane{background:var(--glass);border:1px solid var(--gl);border-radius:20px;margin:0 12px 12px;overflow:hidden}.pane .sec{padding:14px 16px 6px}.in16{padding:14px 16px}
+.r{display:flex;gap:12px;padding:11px 16px;width:100%;align-items:flex-start}.r+.r,.r+.hl{border-top:1px solid #ffffff0f}.r .dot{margin-top:6px}
+.hl{margin:-3px 16px 10px 37px;border-left:1.5px solid #ffffff1c;padding-left:13px;display:block;border-top:0!important}.hl div{height:30px;font-size:13px}
+.nav{background:#12152af0;border:1px solid var(--gl);border-radius:26px;margin:0 12px 18px;height:64px}.nav button{font-size:11px}
+.chat{background:var(--glass);border:1px solid var(--gl);border-bottom:0;border-radius:22px 22px 0 0;padding:20px 18px!important}.compw{background:#12152af5;flex:none}.box{background:#1d2140}
+.strip{margin:0 10px;border-radius:14px;background:#0a0c1a;border:1px solid #ffffff1a;padding:6px 12px 9px;width:calc(100% - 20px);display:block}.gr{display:block;width:36px;height:4px;border-radius:2px;background:#ffffff33;margin:0 auto 7px}
+.fullt{flex:1;margin:0 8px;border-radius:18px 18px 0 0;background:#0a0c1af7;border:1px solid #ffffff1a;border-bottom:0;padding:8px 12px;overflow:hidden}
+.seg{background:#0a0c1acc;margin:0 12px 12px}.seg button{flex:1;text-align:center;white-space:nowrap}
+.cols{display:flex;gap:8px;padding:0 12px 12px;overflow:auto;scrollbar-width:none;flex:none}.cols button{height:38px;padding:0 14px;border-radius:19px;background:var(--glass);border:1px solid var(--gl);font-size:14px;white-space:nowrap;color:var(--muted)}.cols .on{background:#e4e4fb;color:#171728;font-weight:600}.cols span{opacity:.6;margin-left:5px}
+.kc{display:block;width:calc(100% - 24px);margin:0 12px 10px;padding:14px;border-radius:16px;background:var(--glass);border:1px solid var(--gl)}.tag{font-size:12px;font-weight:500;padding:2px 8px;border-radius:7px;background:#ffffff12;color:var(--muted)}.tag.u{background:#fb718526;color:#fda4af}.tag.h{background:#fbbf2422;color:#fcd34d}
+.bar{height:7px;border-radius:4px;background:#ffffff17;overflow:hidden;margin:8px 0 5px}.bar i{display:block;height:100%;border-radius:4px;background:var(--working)}.bar .y{background:#fbbf24}.bar .x{background:var(--blocked)}
+.sheet{margin-top:auto;background:#171a33;border:1px solid #ffffff1c;border-radius:26px 26px 0 0;padding:10px 16px 24px;flex:none}.fld{font-size:13px;color:var(--muted);margin:16px 0 7px}.pick{display:flex;gap:8px;flex-wrap:wrap}.pick button{height:42px;padding:0 14px;border-radius:12px;background:#ffffff0d;border:1px solid transparent;display:flex;align-items:center;gap:8px;font-size:14px}.pick .on{border-color:var(--accent);background:#a78bfa24}
+.sq{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-weight:600;font-size:14px;color:#12121f;flex:none}
+.rail{padding:6px 16px 12px;position:relative}.st{display:flex;gap:14px;position:relative;padding:9px 0}.st:before{content:"";position:absolute;left:8px;top:24px;bottom:-12px;width:1.5px;background:#ffffff22}.st:last-child:before{display:none}.st .nd{width:17px;height:17px;border-radius:9px;border:2px solid var(--dim);background:#12152a;flex:none;margin-top:3px;z-index:1}.st .go{border-color:var(--working);background:var(--working)}
+
+.ph .sheet{transition:none}.more{animation:in .2s ease-out}@keyframes in{from{opacity:0}to{opacity:1}}
+.sk{height:42px;border-radius:12px;background:#ffffff0d;animation:pu 1.4s ease-in-out infinite alternate}@keyframes pu{to{background:#ffffff1a}}
+.m{width:100%;min-height:60px;padding:9px 14px;border-radius:14px;background:#ffffff0d;border:1px solid transparent;display:flex;align-items:center;gap:12px;margin-bottom:8px}.m[disabled]{opacity:.5;cursor:default}.m:not([disabled]):hover{border-color:#a78bfa80}
+textarea{width:100%;height:92px;resize:none;background:#0a0c1a;border:0;outline:0;border-radius:14px;padding:13px 14px;color:var(--fg);font:inherit}textarea::placeholder{color:var(--dim)}
+.btn[disabled]{opacity:.4;cursor:default}@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body><header><div><h1>Round 3: New agent</h1><p>The first phone works: pick a machine, then change it. The other three hold each step still.</p></div></header><div class="grid" id="root"></div><script>
+const P={inbox:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/>',board:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/>',spaces:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',usage:'<path d="m12 14 4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/>',plus:'<path d="M5 12h14M12 5v14"/>',back:'<path d="m15 18-6-6 6-6"/>',ch:'<path d="m9 18 6-6-6-6"/>',up:'<path d="m5 12 7-7 7 7M12 19V5"/>',dots:'<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',term:'<path d="m4 17 6-6-6-6M12 19h8"/>',search:'<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',laptop:'<rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 20h20"/>',edit:'<path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/>',eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',L:'<path d="m15 18-6-6 6-6"/>',U:'<path d="m18 15-6-6-6 6"/>',D:'<path d="m6 9 6 6 6-6"/>',R:'<path d="m9 18 6-6-6-6"/>'};
+const I=(n,c='')=>`<svg class="i ${c}" viewBox="0 0 24 24">${P[n]}</svg>`,dot=s=>`<i class="dot ${s}"></i>`,logo=t=>`<img class="logo" src="${t}.svg" alt="">`;
+P.desk='<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>';P.folder='<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>';
+const sb='<div class="sb"><span>9:41</span><span>5G 82%</span></div>';
+const M=[{n:'MacBook Pro',i:'laptop',on:1,s:'5 agents',sp:[['Vega Omega','#8ab4ff'],['mission-control','#b9a3ff']],a:[['claude','Claude'],['codex','Codex'],['opencode','deepseek-flash'],['claude','opus']]},{n:'Desktop',i:'desk',on:1,s:'3 agents',sp:[['app','#f2b36b'],['render-jobs','#7fd6b0']],a:[['claude','Claude'],['opencode','deepseek-flash']]},{n:'Old MacBook Pro',i:'laptop',on:0,s:'Offline, last seen yesterday'}];
+const pick=(k,l,sel)=>`<div class="pick">${l.map((h,i)=>`<button data-${k}="${i}" class="${i===sel?'on':''}">${h}</button>`).join('')}</div>`;
+function view(st){const m=M[st.m];let b;
+ if(!m)b=`<div class="fld">Choose a machine</div>${M.map((x,i)=>`<button class="m" data-m="${i}" ${x.on?'':'disabled'}>${I(x.i)}<span class="sp"><span style="display:block;font-weight:500">${x.n}</span><span class="sm dim">${x.s}</span></span>${x.on?I('ch','s16'):''}</button>`).join('')}`;
+ else{b=`<div class="fld">Machine</div><button class="m" data-back="1" style="border-color:var(--accent);background:#a78bfa24;margin:0">${I(m.i)}<span class="sp" style="font-weight:500">${m.n}</span><span class="sm mut">Change</span></button>`;
+ b+=st.load?`<div class="fld">Loading spaces and agents</div><div style="display:grid;grid-template-columns:130px 150px;gap:8px"><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>`
+ :`<div class="more"><div class="fld">Where</div>${pick('w',[...m.sp.map(x=>`<span class="dot" style="background:${x[1]}"></span>${x[0]}`),I('folder','s16')+'Find a folder'],st.w)}<div class="fld">Agent</div>${pick('a',m.a.map(x=>logo(x[0])+x[1]),st.a)}<div class="fld">First message</div><textarea placeholder="What should it do?">${st.t||''}</textarea><button class="btn p" ${st.w==null||st.a==null?'disabled':''} style="width:100%;height:52px;margin-top:10px">Start</button></div>`}
+ return `${sb}<div style="flex:1"></div><div class="sheet"><span class="gr"></span><div class="b" style="font-size:20px;margin-top:8px">New agent</div>${b}</div>`}
+const C=[[{},'Try it','Offline machines are listed but can’t be picked.'],[{m:0,load:1},'Loading','Shown while that machine answers.'],[{m:0,w:0,a:0},'MacBook Pro picked','Its own spaces, folders and agents.'],[{m:1,w:0,a:1},'Desktop picked','A different list, because it has different spaces and agents.']];
+root.innerHTML=C.map((c,i)=>`<div><div class="ph" id="p${i}">${view(c[0])}</div><div class="cap"><b>${i+1}. ${c[1]}</b>${c[2]}</div></div>`).join('');
+let S={},n=0;const el=document.getElementById('p0'),draw=()=>el.innerHTML=view(S);
+el.addEventListener('input',e=>{S.t=e.target.value});
+el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;const d=b.dataset;
+ if(d.m!=null){S={m:+d.m,load:1,t:S.t};draw();const k=++n;setTimeout(()=>{if(k===n){S.load=0;draw()}},700)}
+ else if(d.back){n++;S={t:S.t};draw()}else if(d.w!=null){S.w=+d.w;draw()}else if(d.a!=null){S.a=+d.a;draw()}});
+</script></body></html>

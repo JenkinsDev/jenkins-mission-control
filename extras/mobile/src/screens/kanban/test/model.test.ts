@@ -1,0 +1,126 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  cardBrief,
+} from '../brief.ts';
+import {
+  LINK_KINDS,
+  afterLabel,
+  linkChoices,
+  needsTag,
+  linkTargets,
+  priorityLabel,
+  priorityValue,
+  prioritySections,
+  isFirstWork,
+  findCardTitle,
+  cardDeleteNote,
+  projectDeleteNote,
+  waitingText,
+} from '../model.ts';
+import { cardModel } from '../model.ts';
+import type { Board, Card, CardSummary, Priority } from '../types.ts';
+
+function summary(
+  id: string,
+  column_id: number,
+  position: number,
+  priority: Priority | null = null,
+  title = `Title ${id}`,
+): CardSummary {
+  return {
+    id,
+    column_id,
+    position,
+    title,
+    agent: null,
+    rev: 1,
+    archived: false,
+    updated_at: 0,
+    priority,
+    has_description: true,
+  };
+}
+
+function boardFixture(): Board {
+  const columns = [
+    { id: 1, name: 'To do', position: 0, done: false, cards: [summary('A', 1, 0, 'urgent'), summary('B', 1, 1, 'high'), summary('C', 1, 2, null)] },
+    { id: 2, name: 'Doing', position: 1, done: false, cards: [summary('D', 2, 0, 'high'), summary('E', 2, 1, 'normal')] },
+    { id: 3, name: 'Done', position: 2, done: true, cards: [summary('Z', 3, 0, 'urgent')] },
+  ];
+  return {
+    project: { id: 'P', name: 'Project', folder: '/p', archived: false, created_at: 0, updated_at: 0 },
+    columns,
+    links: [
+      { id: 1, kind: 'needs', from: 'D', to: 'A' },
+      { id: 2, kind: 'needs', from: 'E', to: 'B' },
+      { id: 3, kind: 'with', from: 'A', to: 'C' },
+    ],
+    rev: 5,
+  };
+}
+
+test('priority groups come from graph order and leave empty groups out', () => {
+  const model = cardModel(boardFixture());
+  const sections = prioritySections(model);
+  assert.deepEqual(sections.map((section) => section.label), ['Urgent', 'High', 'Normal', 'No priority']);
+  assert.deepEqual(sections[0].cards.map((card) => card.id), ['A']);
+  assert.deepEqual(sections[1].cards.map((card) => card.id), ['B', 'D']);
+  assert.deepEqual(sections[2].cards.map((card) => card.id), ['E']);
+  assert.deepEqual(sections[3].cards.map((card) => card.id), ['C']);
+  assert.equal(priorityLabel(null), 'No priority');
+  assert.equal(priorityLabel('high'), 'High');
+  assert.equal(priorityValue(0), 'urgent');
+  assert.equal(priorityValue(4), null);
+});
+
+test('waiting labels and subtitles match the desktop words', () => {
+  const model = cardModel(boardFixture());
+  assert.equal(afterLabel(model, 'D'), 'After A');
+  assert.equal(waitingText(['A', 'B']), 'After A and B');
+  assert.equal(waitingText(['A', 'B', 'C']), 'After 3 cards');
+  assert.equal(waitingText([]), null);
+});
+
+test('dependency groups show first work on top, singles after', () => {
+  const model = cardModel(boardFixture());
+  assert.equal(isFirstWork(model, 'A'), true);
+  assert.equal(isFirstWork(model, 'D'), false);
+});
+
+test('links split by kind and the search skips taken and done cards', () => {
+  const board = boardFixture();
+  const card: Pick<Card, 'id' | 'links'> = {
+    id: 'A',
+    links: [{ id: 3, kind: 'with', from: 'A', to: 'C' }],
+  };
+  assert.deepEqual(linkTargets(card, LINK_KINDS[2]), ['C']);
+  assert.equal(needsTag({ id: 'A', links: [{ id: 1, kind: 'needs', from: 'A', to: 'D' }] }), 'After D');
+  assert.deepEqual(linkChoices(board, card, '').map((item) => item.id), ['B', 'D', 'E']);
+  assert.deepEqual(linkChoices(board, card, 'title d').map((item) => item.id), ['D']);
+  assert.deepEqual(linkChoices(board, card, 'title e').map((item) => item.id), ['E']);
+  assert.equal(findCardTitle(board, 'E'), 'Title E');
+  assert.equal(findCardTitle(board, 'missing'), '');
+  assert.equal(projectDeleteNote(1), "Its 1 card and its notes are deleted too. This can't be undone.");
+  assert.equal(projectDeleteNote(3), "Its 3 cards and their notes are deleted too. This can't be undone.");
+  assert.equal(cardDeleteNote(), "Its notes are deleted too. This can't be undone.");
+});
+
+test('the brief follows the desktop message exactly', () => {
+  const card = {
+    id: 'VO-35',
+    title: 'Replay last month',
+    description: 'Run the replay for November.',
+  };
+  const expected = [
+    'Work on kanban card VO-35: Replay last month',
+    'Run the replay for November.',
+    'The card is on the mc-kanban MCP server. Read it with get_card. Claim it with claim_card, giving your $HC_TERMINAL_ID as the agent. Add a note when you start, when you finish and when you are blocked, and move the card to the column that fits as you go.',
+  ].join('\n\n');
+  assert.equal(cardBrief(card), expected);
+  const without = cardBrief({ ...card, description: '' });
+  assert.equal(without, [
+    'Work on kanban card VO-35: Replay last month',
+    'The card is on the mc-kanban MCP server. Read it with get_card. Claim it with claim_card, giving your $HC_TERMINAL_ID as the agent. Add a note when you start, when you finish and when you are blocked, and move the card to the column that fits as you go.',
+  ].join('\n\n'));
+});

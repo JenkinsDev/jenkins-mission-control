@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Mission Control",
+    "slug": "mission-control",
+    "version": "1.0.0",
+    "scheme": "missioncontrol",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0b0f21",
+    "android": {
+      "package": "com.jenkins.missioncontrol",
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "backgroundColor": "#0b0f21",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "./plugins/with-dark-system-bars",
+      "expo-font",
+      "expo-secure-store",
+      "expo-sqlite",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Mission Control to scan pairing codes.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ]
+    ]
+  }
+}

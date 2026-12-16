@@ -1,0 +1,14 @@
+[Unit]
+Description=Mission Control bridge
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=@WORKDIR@
+ExecStart="@NODE@" "@BRIDGE@" serve
+Environment="PATH=@PATH@"
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

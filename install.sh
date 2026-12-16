@@ -66,8 +66,13 @@ for f in "$REPO"/extras/herdr-app/layouts/*.json "$REPO"/extras/herdr-app/themes
 done
 
 # The usage meters (hd-usage) run extras/herdr-usage/collect.mjs, which needs its packages.
-if command -v npm >/dev/null; then npm install --prefix "$REPO/extras/herdr-usage" --no-audit --no-fund
-else echo "npm not found: install Node 20+ for the usage meters, then run ./install.sh again" >&2; fi
+# The phone bridge also needs its locked packages and a service at login.
+if command -v npm >/dev/null; then
+  npm install --prefix "$REPO/extras/herdr-usage" --no-audit --no-fund
+  # The rest of the setup still works without the bridge.
+  { npm ci --prefix "$REPO/extras/bridge" --no-audit --no-fund && "$REPO/extras/bridge/service/install.sh"; } \
+    || echo "the phone bridge was not installed; the rest of the setup continues" >&2
+else echo "npm not found: install Node 24+ for the bridge and usage meters, then run ./install.sh again" >&2; fi
 
 "$REPO/scripts/normalize-config.sh"
 "$REPO/scripts/build-agents-md.sh"

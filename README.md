@@ -32,7 +32,7 @@ My setup for Claude Code, Codex, OpenCode, Antigravity and Herdr. The
 2. Install the agents you use and Herdr, and start Herdr once.
 3. Run `./install.sh`. It links `~/.local/share/jenkins-mission-control` to
    the clone, links the config files into place, installs the usage
-   collector's packages (needs Node 20+), builds `build/AGENTS.md`, and runs
+   collector's packages (needs Node 20+) and the phone bridge (needs Node 24+), builds `build/AGENTS.md`, and runs
    `skillshare sync`, which delivers rules and skills to every agent.
    Anything it replaces is backed up next to the original first.
 

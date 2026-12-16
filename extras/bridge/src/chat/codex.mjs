@@ -1,0 +1,916 @@
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
+import { followJsonl } from './follow.mjs';
+
+const execFileAsync = promisify(execFile);
+
+const MAX_TEXT = 4000;
+const MAX_THINKING = 240;
+const MAX_DETAIL = 64 * 1024;
+const TAIL_BYTES = 512 * 1024;
+const START_BEFORE = 2_000;
+const START_AFTER = 30_000;
+
+function homeDir() {
+  return process.env.HOME || os.homedir();
+}
+
+function defaultSessionsDir() {
+  return path.join(homeDir(), '.codex', 'sessions');
+}
+
+function parseTime(value, fallback = 0) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function clip(value, limit) {
+  const text = typeof value === 'string' ? value : '';
+  return text.length > limit ? text.slice(0, limit) : text;
+}
+
+function hashId(...parts) {
+  return createHash('sha1').update(parts.join('\0')).digest('hex').slice(0, 16);
+}
+
+function oneLine(value, limit = 120) {
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+}
+
+function lineCount(text) {
+  if (typeof text !== 'string' || text.length === 0) return 0;
+  const lines = text.split('\n');
+  if (lines[lines.length - 1] === '') lines.pop();
+  return lines.length;
+}
+
+function diffStats(text) {
+  let added = 0;
+  let removed = 0;
+  for (const line of String(text ?? '').split('\n')) {
+    if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@')) continue;
+    if (line.startsWith('+')) added++;
+    else if (line.startsWith('-')) removed++;
+  }
+  return { added, removed };
+}
+
+function parseHcMessage(text) {
+  const match = /^<hc\b[^>]*\bfrom=(["'])(.*?)\1[^>]*>/.exec(text);
+  if (!match) return null;
+  let body = text.slice(match[0].length);
+  const closing = /<\/hc>\s*$/.exec(body);
+  if (closing) body = body.slice(0, closing.index);
+  return { from: match[2], text: body.trim() };
+}
+
+function baseItem(id, at, kind, text) {
+  const item = { id, at, kind };
+  if (text !== undefined) item.text = text;
+  item.clipped = false;
+  return item;
+}
+
+function listItem(item) {
+  const out = { id: item.id, at: item.at, kind: item.kind };
+  if (item.text !== undefined) {
+    const limit = item.kind === 'thinking' ? MAX_THINKING : MAX_TEXT;
+    const clipped = item.text.length > limit;
+    out.text = clipped ? item.text.slice(0, limit) : item.text;
+    out.clipped = clipped;
+  } else {
+    out.clipped = false;
+  }
+  if (item.tool) {
+    out.tool = { name: item.tool.name, title: item.tool.title, status: item.tool.status };
+    if (typeof item.tool.added === 'number') out.tool.added = item.tool.added;
+    if (typeof item.tool.removed === 'number') out.tool.removed = item.tool.removed;
+  }
+  if (item.question) out.question = item.question;
+  if (item.from !== undefined) out.from = item.from;
+  if (item.images) out.images = item.images;
+  return out;
+}
+
+function fullItem(item) {
+  const out = listItem(item);
+  out.clipped = false;
+  if (item.text !== undefined) out.text = item.text;
+  if (item.tool) {
+    out.tool = { ...out.tool };
+    if (item.tool.detail && Object.keys(item.tool.detail).length > 0) {
+      const detail = {};
+      for (const [key, value] of Object.entries(item.tool.detail)) {
+        if (typeof value === 'string' && value.length > 0) detail[key] = clip(value, MAX_DETAIL);
+      }
+      if (Object.keys(detail).length > 0) out.tool.detail = detail;
+    }
+  }
+  return out;
+}
+
+function contentText(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  const parts = [];
+  for (const block of content) {
+    if (typeof block === 'string') {
+      parts.push(block);
+    } else if (block && typeof block === 'object') {
+      if (typeof block.text === 'string') parts.push(block.text);
+      else if (typeof block.content === 'string') parts.push(block.content);
+    }
+  }
+  return parts.join('\n');
+}
+
+function imageCount(content) {
+  if (!Array.isArray(content)) return 0;
+  let count = 0;
+  for (const block of content) {
+    if (block && typeof block.type === 'string' && block.type.includes('image')) count++;
+  }
+  return count;
+}
+
+function parseArgs(input) {
+  if (input && typeof input === 'object') return input;
+  if (typeof input !== 'string') return null;
+  try {
+    const parsed = JSON.parse(input);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function editedTitle(files) {
+  const names = files.map((file) => path.basename(String(file))).filter(Boolean);
+  if (names.length === 0) return 'Edited files';
+  if (names.length <= 2) return `Edited ${names.join(', ')}`;
+  return `Edited ${names[0]}, ${names[1]} +${names.length - 2}`;
+}
+
+function patchFiles(input) {
+  const files = [];
+  const re = /^\*\*\* (?:Add|Update|Delete) File:\s*(.+)$/gm;
+  let match;
+  while ((match = re.exec(input)) !== null) files.push(match[1].trim());
+  const move = /^\*\*\* Move to:\s*(.+)$/gm;
+  while ((match = move.exec(input)) !== null) files.push(match[1].trim());
+  return [...new Set(files)];
+}
+
+function patchToDiff(input) {
+  if (typeof input !== 'string') return '';
+  if (!input.includes('*** Begin Patch')) return input;
+  const lines = input.split('\n');
+  const out = [];
+  let current = null;
+  let sawHunk = false;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    const header = /^\*\*\* (Add|Update|Delete) File:\s*(.+)$/.exec(line);
+    if (header) {
+      current = header[2].trim();
+      const mode = header[1];
+      out.push(`--- ${mode === 'Add' ? '/dev/null' : `a/${current}`}`);
+      out.push(`+++ ${mode === 'Delete' ? '/dev/null' : `b/${current}`}`);
+      sawHunk = false;
+      continue;
+    }
+    const move = /^\*\*\* Move to:\s*(.+)$/.exec(line);
+    if (move) {
+      out.push(`rename from ${path.basename(current || '')}`);
+      out.push(`rename to ${move[1].trim()}`);
+      continue;
+    }
+    if (line.startsWith('***')) continue;
+    if (line.startsWith('@@')) {
+      out.push(line);
+      sawHunk = true;
+      continue;
+    }
+    if (!current) continue;
+    if (line.startsWith('+') || line.startsWith('-') || line.startsWith(' ')) {
+      out.push(line);
+    } else if (line.length > 0) {
+      out.push(`+${line}`);
+    }
+  }
+  if (!sawHunk && out.length === 0) return input;
+  return out.join('\n');
+}
+
+function toolStatus(value) {
+  const status = String(value ?? '').toLowerCase();
+  if (status === 'error' || status === 'failed' || status === 'failure') return 'error';
+  if (status === 'completed' || status === 'complete' || status === 'ok' || status === 'success') return 'ok';
+  return 'running';
+}
+
+function callDetails(name, rawInput, isCustom) {
+  const parsed = isCustom ? null : parseArgs(rawInput);
+  const lower = String(name || '').toLowerCase();
+  const detail = { input: typeof rawInput === 'string' ? rawInput : '' };
+  let title;
+  let diff = '';
+
+  if (lower === 'apply_patch' || (typeof rawInput === 'string' && rawInput.trimStart().startsWith('*** Begin Patch'))) {
+    let patch = typeof rawInput === 'string' ? rawInput : '';
+    const args = parseArgs(rawInput);
+    if (args && typeof args.input === 'string') patch = args.input;
+    else if (args && typeof args.patch === 'string') patch = args.patch;
+    const files = patchFiles(patch);
+    title = editedTitle(files);
+    diff = patchToDiff(patch);
+    if (diff) detail.diff = diff;
+    const stats = diffStats(patch);
+    return { title, detail, added: stats.added, removed: stats.removed };
+  }
+
+  if (!isCustom && (lower === 'shell' || lower === 'shell_command' || lower === 'exec_command' || lower === 'local_shell' || lower === 'local_shell_call')) {
+    let command = parsed?.command ?? parsed?.cmd ?? parsed?.action?.command;
+    if (Array.isArray(command)) command = command.join(' ');
+    if (typeof command === 'string') {
+      title = `Ran ${oneLine(command)}`;
+      detail.input = command;
+    } else {
+      title = 'Ran command';
+    }
+    return { title, detail };
+  }
+
+  if (isCustom && lower === 'exec' && typeof rawInput === 'string') {
+    const match = /(?:cmd|command)\s*:\s*(["'`])([\s\S]*?)\1/.exec(rawInput);
+    if (match) {
+      title = `Ran ${oneLine(match[2])}`;
+    } else {
+      title = 'Ran code';
+    }
+    return { title, detail };
+  }
+
+  if (lower === 'wait' || lower === 'sleep') {
+    title = lower === 'wait' ? 'Waited' : 'Slept';
+    return { title, detail };
+  }
+
+  if (lower === 'js' && parsed && typeof parsed.title === 'string') {
+    title = `Ran ${oneLine(parsed.title)}`;
+    return { title, detail };
+  }
+
+  title = `Called ${oneLine(name || 'tool', 60)}`;
+  return { title, detail };
+}
+
+function changedFilesDiff(changes) {
+  if (!changes || typeof changes !== 'object') return { diff: '', files: [] };
+  const files = [];
+  const parts = [];
+  for (const [file, change] of Object.entries(changes)) {
+    files.push(file);
+    const diff = typeof change?.unified_diff === 'string' ? change.unified_diff : '';
+    if (diff) {
+      if (/^(---|\+\+\+)/m.test(diff)) parts.push(diff);
+      else parts.push(`--- a/${file}\n+++ b/${file}\n${diff}`);
+    }
+  }
+  return { diff: parts.join('\n'), files };
+}
+
+async function findNewline(handle, from, size) {
+  let position = from;
+  const chunk = Buffer.alloc(64 * 1024);
+  while (position < size) {
+    const length = Math.min(chunk.length, size - position);
+    const { bytesRead } = await handle.read(chunk, 0, length, position);
+    if (bytesRead === 0) return -1;
+    const index = chunk.subarray(0, bytesRead).indexOf(0x0a);
+    if (index !== -1) return position + index;
+    position += bytesRead;
+  }
+  return -1;
+}
+
+async function readLines(handle, start, end) {
+  const length = Math.max(0, end - start);
+  if (length === 0) return { records: [], completeEnd: start };
+  const buffer = Buffer.alloc(length);
+  const { bytesRead } = await handle.read(buffer, 0, length, start);
+  const records = [];
+  let position = 0;
+  let completeEnd = start;
+  while (true) {
+    const newline = buffer.indexOf(0x0a, position);
+    if (newline === -1 || newline >= bytesRead) break;
+    const line = buffer.subarray(position, newline).toString('utf8').trim();
+    const offset = start + position;
+    completeEnd = start + newline + 1;
+    position = newline + 1;
+    if (!line) continue;
+    try {
+      records.push({ record: JSON.parse(line), offset });
+    } catch {
+      // Skip bad lines, like followJsonl.
+    }
+  }
+  return { records, completeEnd };
+}
+
+async function readInitialTail(handle, size) {
+  let window = Math.min(size, TAIL_BYTES);
+  let start = 0;
+  if (size > 0) {
+    while (true) {
+      start = Math.max(0, size - window);
+      if (start === 0) break;
+      const newline = await findNewline(handle, start, size);
+      if (newline !== -1) {
+        start = newline + 1;
+        break;
+      }
+      window *= 2;
+    }
+  }
+  const { records, completeEnd } = await readLines(handle, start, size);
+  return { start, records, completeEnd };
+}
+
+async function findEarlierStart(handle, currentStart) {
+  if (currentStart <= 0) return 0;
+  let probe = Math.max(0, currentStart - TAIL_BYTES);
+  while (probe > 0) {
+    const buffer = Buffer.alloc(currentStart - probe);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, probe);
+    const end = Math.min(bytesRead, Math.max(0, currentStart - probe - 1));
+    const newline = buffer.subarray(0, end).lastIndexOf(0x0a);
+    if (newline !== -1) return probe + newline + 1;
+    probe = Math.max(0, probe - TAIL_BYTES);
+  }
+  return 0;
+}
+
+async function firstLine(file) {
+  const handle = await fsp.open(file, 'r');
+  try {
+    const buffer = Buffer.alloc(256 * 1024);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    const text = buffer.subarray(0, bytesRead).toString('utf8');
+    const newline = text.indexOf('\n');
+    if (newline === -1 && bytesRead === buffer.length) return null;
+    const line = (newline === -1 ? text : text.slice(0, newline)).trim();
+    if (!line) return null;
+    try {
+      return JSON.parse(line);
+    } catch {
+      return null;
+    }
+  } finally {
+    await handle.close().catch(() => {});
+  }
+}
+
+function normalisePath(value) {
+  if (typeof value !== 'string' || value.length === 0) return '';
+  return path.resolve(value);
+}
+
+async function processPids(rootPid) {
+  try {
+    const { stdout } = await execFileAsync('ps', ['-axo', 'pid=,ppid='], { timeout: 2000 });
+    const children = new Map();
+    for (const line of stdout.split('\n')) {
+      const [pidText, ppidText] = line.trim().split(/\s+/);
+      const pid = Number(pidText);
+      const ppid = Number(ppidText);
+      if (!Number.isInteger(pid) || !Number.isInteger(ppid)) continue;
+      if (!children.has(ppid)) children.set(ppid, []);
+      children.get(ppid).push(pid);
+    }
+    const seen = new Set();
+    const queue = [rootPid];
+    while (queue.length > 0) {
+      const pid = queue.shift();
+      if (!Number.isInteger(pid) || seen.has(pid)) continue;
+      seen.add(pid);
+      for (const child of children.get(pid) || []) queue.push(child);
+    }
+    return [...seen];
+  } catch {
+    return [rootPid];
+  }
+}
+
+async function openSessionHandles(pid, sessionsDir) {
+  if (!Number.isInteger(pid) || pid <= 0) return [];
+  const root = await fsp.realpath(sessionsDir).catch(() => path.resolve(sessionsDir));
+  const pids = await processPids(pid);
+  const found = new Set();
+  for (let index = 0; index < pids.length; index += 32) {
+    const batch = pids.slice(index, index + 32).join(',');
+    let stdout = '';
+    try {
+      ({ stdout } = await execFileAsync('lsof', ['-nP', '-p', batch, '-Fn'], { timeout: 2500 }));
+    } catch (error) {
+      // lsof exits non-zero when one pid in the batch has gone away.
+      if (typeof error?.stdout === 'string') stdout = error.stdout;
+    }
+    for (const line of stdout.split('\n')) {
+      if (!line.startsWith('n')) continue;
+      const file = line.slice(1).replace(/\\x20/g, ' ');
+      const resolved = path.resolve(file);
+      if (resolved.startsWith(root + path.sep) && resolved.endsWith('.jsonl')) {
+        found.add(resolved);
+      }
+    }
+  }
+  return [...found];
+}
+
+async function processStartTime(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  try {
+    const { stdout } = await execFileAsync('ps', ['-p', String(pid), '-o', 'lstart='], { timeout: 1500 });
+    const time = Date.parse(stdout.trim());
+    return Number.isFinite(time) ? time : null;
+  } catch {
+    return null;
+  }
+}
+
+function isSubagent(meta) {
+  if (!meta) return false;
+  if (typeof meta.thread_source === 'string' && meta.thread_source !== 'user') return true;
+  if (meta.source && typeof meta.source === 'object' && meta.source.subagent) return true;
+  return false;
+}
+
+async function findSessionByMeta(cwd, startedAt, root) {
+  const wantedCwd = normalisePath(cwd);
+  if (!wantedCwd || !Number.isFinite(startedAt)) return null;
+  const day = new Date(startedAt);
+  const dirs = [];
+  for (const delta of [-1, 0, 1]) {
+    const date = new Date(day.getFullYear(), day.getMonth(), day.getDate() + delta);
+    const folder = path.join(
+      root,
+      String(date.getFullYear()),
+      String(date.getMonth() + 1).padStart(2, '0'),
+      String(date.getDate()).padStart(2, '0'),
+    );
+    dirs.push(folder);
+  }
+  const candidates = [];
+  for (const dir of dirs) {
+    let names;
+    try {
+      names = await fsp.readdir(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (!name.endsWith('.jsonl')) continue;
+      const file = path.join(dir, name);
+      let first;
+      try {
+        first = await firstLine(file);
+      } catch {
+        continue;
+      }
+      if (!first || first.type !== 'session_meta' || !first.payload) continue;
+      const meta = first.payload;
+      if (normalisePath(meta.cwd) !== wantedCwd) continue;
+      if (isSubagent(meta)) continue;
+      const start = parseTime(meta.timestamp ?? first.timestamp, NaN);
+      if (!Number.isFinite(start)) continue;
+      if (start < startedAt - START_BEFORE || start > startedAt + START_AFTER) continue;
+      candidates.push({ path: file, sessionId: meta.session_id || meta.id || null, start });
+    }
+  }
+  if (candidates.length !== 1) return null;
+  const [candidate] = candidates;
+  return { type: 'codex', path: candidate.path, sessionId: candidate.sessionId };
+}
+
+export async function matchCodex({ terminal, pid, cwd, sessionsDir = defaultSessionsDir() } = {}) {
+  const givenPid = pid ?? terminal?.pid;
+  const rawPid = Number.isInteger(givenPid) ? givenPid : Number(givenPid);
+  const numericPid = Number.isInteger(rawPid) && rawPid > 0 ? rawPid : null;
+  const handles = await openSessionHandles(numericPid, sessionsDir);
+  if (handles.length === 1) {
+    const file = handles[0];
+    let meta = null;
+    try {
+      const first = await firstLine(file);
+      if (first?.type === 'session_meta') meta = first.payload;
+    } catch {
+      // The open handle is enough to identify the file.
+    }
+    return {
+      program: 'codex',
+      sessionId: meta?.session_id || meta?.id || null,
+      cwd: meta?.cwd ?? cwd ?? '',
+      path: file,
+      pid: numericPid,
+    };
+  }
+  if (handles.length > 1) return null;
+
+  const start = Number.isFinite(terminal?.startedAt)
+    ? terminal.startedAt
+    : await processStartTime(numericPid);
+  const found = await findSessionByMeta(cwd, start, sessionsDir);
+  if (!found) return null;
+  return {
+    program: 'codex',
+    sessionId: found.sessionId,
+    cwd,
+    path: found.path,
+    pid: numericPid,
+  };
+}
+
+function createState(onItems) {
+  const items = new Map();
+  const order = [];
+  const calls = new Map();
+  let lastRole = null;
+  let lastText = '';
+  let suppress = false;
+
+  function emit(itemsToSend) {
+    if (suppress) return;
+    if (onItems && itemsToSend.length > 0) onItems(itemsToSend.map(listItem));
+  }
+
+  function emitItem(item) {
+    emit([item]);
+  }
+
+  function addItem(item, emitNow = true) {
+    items.set(item.id, item);
+    order.push(item.id);
+    if (emitNow) emitItem(item);
+  }
+
+  function replaceItem(item, emitNow = true) {
+    items.set(item.id, item);
+    if (emitNow) emitItem(item);
+  }
+
+  function resetDedupe() {
+    lastRole = null;
+    lastText = '';
+  }
+
+  function addMessage(kind, text, at, id) {
+    if (!text && kind !== 'user') return;
+    if (lastRole === kind && lastText === text) return;
+    const item = baseItem(id, at, kind, text);
+    addItem(item);
+    lastRole = kind;
+    lastText = text;
+  }
+
+  function addNotice(text, at, id) {
+    resetDedupe();
+    addItem(baseItem(id, at, 'notice', text));
+  }
+
+  function addToolCall(name, rawInput, at, callId, id, isCustom, status = 'running') {
+    resetDedupe();
+    const { title, detail, added, removed } = callDetails(name, rawInput, isCustom);
+    const item = baseItem(id, at, 'tool');
+    item.tool = { name: name || 'tool', title, status, detail };
+    if (typeof added === 'number') item.tool.added = added;
+    if (typeof removed === 'number') item.tool.removed = removed;
+    addItem(item);
+    if (callId) calls.set(callId, id);
+    return item;
+  }
+
+  function addToolOutput(callId, output, at) {
+    const id = calls.get(callId);
+    if (!id) return;
+    const item = items.get(id);
+    if (!item) return;
+    item.tool = {
+      ...item.tool,
+      status: item.tool.status === 'error' ? 'error' : 'ok',
+      detail: { ...item.tool.detail, output },
+    };
+    if (at && !item.at) item.at = at;
+    replaceItem(item);
+  }
+
+  function responseItem(record, offset, at) {
+    const payload = record.payload;
+    if (!payload || typeof payload !== 'object') return;
+    const type = payload.type;
+    const fallbackId = (prefix, explicit) => {
+      if (typeof explicit === 'string' && explicit) return `codex:${prefix}:${explicit}`;
+      return `codex:${prefix}:${hashId(record.timestamp || '', JSON.stringify(payload))}`;
+    };
+
+    if (type === 'message') {
+      const role = payload.role;
+      const text = contentText(payload.content);
+      if (role === 'user') {
+        const images = imageCount(payload.content);
+        if (!text && images === 0) return;
+        const tag = parseHcMessage(text);
+        if (text && lastRole === 'user' && lastText === text) return;
+        const item = baseItem(fallbackId('msg', payload.id), at, tag ? 'agent' : 'user', tag ? tag.text : text);
+        if (images > 0) item.images = images;
+        if (tag) item.from = tag.from;
+        addItem(item);
+        lastRole = 'user';
+        lastText = text;
+        return;
+      }
+      if (role === 'assistant') {
+        addMessage('assistant', text, at, fallbackId('msg', payload.id));
+      }
+      return;
+    }
+
+    if (type === 'reasoning') {
+      const summary = Array.isArray(payload.summary)
+        ? payload.summary.map((part) => (typeof part === 'string' ? part : part?.text || '')).filter(Boolean).join('\n')
+        : '';
+      const text = summary || (typeof payload.text === 'string' ? payload.text : '');
+      if (!text) return;
+      resetDedupe();
+      addItem(baseItem(fallbackId('reason', payload.id), at, 'thinking', text));
+      return;
+    }
+
+    if (type === 'function_call' || type === 'custom_tool_call') {
+      const isCustom = type === 'custom_tool_call';
+      const rawInput = isCustom ? payload.input : payload.arguments;
+      const callId = payload.call_id || payload.id;
+      const id = callId ? `codex:call:${callId}` : fallbackId('call', null);
+      const status = payload.status === 'failed' || payload.status === 'error' ? 'error' : 'running';
+      addToolCall(payload.name, rawInput, at, payload.call_id, id, isCustom, status);
+      return;
+    }
+
+    if (type === 'function_call_output' || type === 'custom_tool_call_output') {
+      const output = contentText(payload.output) || (typeof payload.output === 'string' ? payload.output : '');
+      addToolOutput(payload.call_id, output, at);
+      return;
+    }
+
+    if (type === 'compaction') {
+      const id = `codex:compaction:${payload.id || fallbackId('compaction', null)}`;
+      if (!items.has(id)) addNotice('Conversation compacted', at, id);
+      return;
+    }
+
+    if (typeof type === 'string' && type.includes('error')) {
+      const text = payload.message || payload.error?.message || 'Codex error';
+      addNotice(String(text), at, fallbackId('error', payload.id));
+    }
+  }
+
+  function eventItem(record, offset, at) {
+    const payload = record.payload;
+    if (!payload || typeof payload !== 'object') return;
+    const type = payload.type;
+    const fallbackId = (prefix, explicit) => {
+      if (typeof explicit === 'string' && explicit) return `codex:${prefix}:${explicit}`;
+      return `codex:${prefix}:${hashId(record.timestamp || '', JSON.stringify(payload))}`;
+    };
+
+    if (type === 'item_completed') {
+      const item = payload.item;
+      if (!item || typeof item !== 'object') return;
+      if (item.type === 'FileChange') {
+        const { diff, files } = changedFilesDiff(item.changes);
+        resetDedupe();
+        const toolItem = baseItem(fallbackId('patch', item.id), at, 'tool');
+        toolItem.tool = {
+          name: 'apply_patch',
+          title: editedTitle(files),
+          status: toolStatus(item.status),
+          detail: diff ? { diff } : {},
+        };
+        if (diff) {
+          const stats = diffStats(diff);
+          toolItem.tool.added = stats.added;
+          toolItem.tool.removed = stats.removed;
+        }
+        if (item.stdout || item.stderr) {
+          toolItem.tool.detail.output = [item.stdout, item.stderr].filter(Boolean).join('\n');
+        }
+        addItem(toolItem);
+      }
+      return;
+    }
+
+    if (type === 'user_message') {
+      const text = typeof payload.message === 'string' ? payload.message : typeof payload.text === 'string' ? payload.text : '';
+      const images = Array.isArray(payload.images) ? payload.images.length : 0;
+      if (!text && images === 0) return;
+      const tag = parseHcMessage(text);
+      if (text && lastRole === 'user' && lastText === text) return;
+      const item = baseItem(fallbackId('msg', null), at, tag ? 'agent' : 'user', tag ? tag.text : text);
+      if (tag) item.from = tag.from;
+      if (images > 0) item.images = images;
+      addItem(item);
+      lastRole = 'user';
+      lastText = text;
+      return;
+    }
+
+    if (type === 'agent_message') {
+      const text = typeof payload.message === 'string' ? payload.message : typeof payload.text === 'string' ? payload.text : '';
+      if (!text) return;
+      addMessage('assistant', text, at, fallbackId('msg', null));
+      return;
+    }
+
+    if (type === 'agent_reasoning') {
+      const text = typeof payload.text === 'string' ? payload.text : typeof payload.message === 'string' ? payload.message : '';
+      if (!text) return;
+      resetDedupe();
+      addItem(baseItem(fallbackId('reason', null), at, 'thinking', text));
+      return;
+    }
+
+    if (type === 'turn_aborted') {
+      const reason = typeof payload.reason === 'string' && payload.reason && payload.reason !== 'interrupted'
+        ? `Interrupted: ${payload.reason}`
+        : 'Interrupted';
+      addNotice(reason, at, fallbackId('aborted', null));
+      return;
+    }
+
+    if (typeof type === 'string' && type.includes('error')) {
+      const text = payload.message || payload.error?.message || 'Codex error';
+      addNotice(String(text), at, fallbackId('error', null));
+    }
+  }
+
+  function applyRecord(record, offset, emitNow = true) {
+    if (!record || typeof record !== 'object') return;
+    suppress = emitNow === false;
+    try {
+      const at = parseTime(record.timestamp ?? record.payload?.timestamp, 0);
+      if (record.type === 'session_meta') return;
+      if (record.type === 'response_item') {
+        responseItem(record, offset, at);
+        return;
+      }
+      if (record.type === 'event_msg') {
+        eventItem(record, offset, at);
+        return;
+      }
+      if (record.type === 'compacted') {
+        const payload = record.payload || {};
+        const id = `codex:compacted:${payload.window_id || payload.previous_window_id || record.ordinal || hashId(record.timestamp || '', String(offset ?? ''))}`;
+        if (!items.has(id)) addNotice('Conversation compacted', at, id);
+        return;
+      }
+      if (record.type && String(record.type).includes('error')) {
+        const payload = record.payload || {};
+        const text = payload.message || payload.error?.message || 'Codex error';
+        addNotice(String(text), at, `codex:error:${record.ordinal ?? offset ?? hashId(record.timestamp || '', text)}`);
+      }
+    } finally {
+      suppress = false;
+    }
+  }
+
+  function reset() {
+    items.clear();
+    order.length = 0;
+    calls.clear();
+    resetDedupe();
+  }
+
+  return {
+    applyRecord,
+    reset,
+    items,
+    order,
+    listItem,
+    fullItem,
+  };
+}
+
+export async function openCodex(source, { onItems } = {}) {
+  const file = typeof source === 'string' ? source : source?.path;
+  if (typeof file !== 'string' || file.length === 0) throw new Error('Codex source needs a path');
+  const handle = await fsp.open(file, 'r');
+  let stat;
+  let tail;
+  try {
+    stat = await handle.stat();
+    tail = await readInitialTail(handle, stat.size);
+  } finally {
+    await handle.close().catch(() => {});
+  }
+
+  let scanStart = tail.start;
+  let records = tail.records.slice();
+  const state = createState(onItems);
+  for (const entry of records) state.applyRecord(entry.record, entry.offset, false);
+
+  const following = followJsonl(file, {
+    from: tail.completeEnd,
+    onRecords(batch) {
+      for (const record of batch) {
+        records.push({ record, offset: null });
+        state.applyRecord(record, null, true);
+      }
+    },
+    onReset() {
+      // The file was replaced or truncated: read it again from the start.
+      records = [];
+      scanStart = 0;
+      state.reset();
+    },
+  });
+
+  async function expandEarlier() {
+    if (scanStart <= 0) return false;
+    const handle = await fsp.open(file, 'r');
+    let newStart;
+    let result;
+    try {
+      const stat = await handle.stat();
+      if (stat.size === 0) return false;
+      newStart = await findEarlierStart(handle, Math.min(scanStart, stat.size));
+      if (newStart >= scanStart) return false;
+      result = await readLines(handle, newStart, scanStart);
+    } finally {
+      await handle.close().catch(() => {});
+    }
+    scanStart = newStart;
+    records = result.records.concat(records);
+    state.reset();
+    for (const entry of records) state.applyRecord(entry.record, entry.offset, false);
+    return true;
+  }
+
+  async function latest(limit = 60) {
+    const size = Math.max(1, Number(limit) || 60);
+    while (state.order.length < size && scanStart > 0) {
+      if (!(await expandEarlier())) break;
+    }
+    const ids = state.order.slice(Math.max(0, state.order.length - size));
+    return {
+      items: ids.map((id) => listItem(state.items.get(id))),
+      more: state.order.length > ids.length || scanStart > 0,
+    };
+  }
+
+  async function older(id, limit = 60) {
+    const size = Math.max(1, Number(limit) || 60);
+    let index = state.order.indexOf(id);
+    while (index === -1 && scanStart > 0) {
+      if (!(await expandEarlier())) break;
+      index = state.order.indexOf(id);
+    }
+    if (index === -1) return { items: [], more: false };
+    while (index < size && scanStart > 0) {
+      if (!(await expandEarlier())) break;
+      index = state.order.indexOf(id);
+      if (index === -1) return { items: [], more: false };
+    }
+    const start = Math.max(0, index - size);
+    const ids = state.order.slice(start, index);
+    return {
+      items: ids.map((itemId) => listItem(state.items.get(itemId))),
+      more: start > 0 || scanStart > 0,
+    };
+  }
+
+  async function item(id) {
+    let found = state.items.get(id);
+    while (!found && scanStart > 0) {
+      if (!(await expandEarlier())) break;
+      found = state.items.get(id);
+    }
+    return found ? fullItem(found) : null;
+  }
+
+  return {
+    latest,
+    older,
+    item,
+    close() {
+      following?.close();
+    },
+  };
+}

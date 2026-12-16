@@ -1,0 +1,39 @@
+# TODO
+
+## 1. Foundations
+- [x] Repo rules: every feature on desktop and phone (`AGENTS.md`, `CLAUDE.md`)
+- [x] Contract between bridge, readers and app (notes/contract.md)
+- [x] Bridge: hc client, state, terminal streams, actions
+- [x] Bridge: server, pairing, Tailscale, kanban and usage pass-through
+- [x] Reader: Claude Code transcripts
+- [x] Readers: Codex and OpenCode
+- [x] App: data layer for several machines, reconnect, merged inbox
+- [x] App: Expo project, native terminal and message box, test screen
+- [x] Bridge running on this Mac with `tailscale serve`
+- [ ] User tries typing on the S24: backspace, autocorrect, paste, swipe typing
+
+## 2. Design, with the user
+- [x] Direction picked: Valley (`design/mobile-r1.html`, number 2)
+- [x] Inbox and Agent: approved, round 2 (`design/mobile-r2.html`)
+- [x] New, machine first: approved, round 3 (`design/mobile-r3.html`)
+- [x] Round 2 of Kanban, Spaces, Usage, machines and pairing
+
+## 3. Screens
+- [x] Shared pieces in `src/ui` (`notes/ui.md`)
+- [x] Pairing and machines, scanning or typing the code (not tried on a phone yet)
+- [x] Desktop: Pair a phone window with QR and code (the user still tries it)
+- [x] Inbox (code and tests; not seen on a phone yet)
+- [x] Agent: chat, live terminal, keys for a question, menu (not tried on a phone yet)
+- [x] Kanban: board, priority, dependencies, card, columns, projects, archive (not tried on a phone yet)
+- [x] New (code and tests; not seen on a phone yet)
+- [x] Spaces (code and tests; not seen on a phone yet)
+- [x] Usage (code and tests; not seen on a phone yet)
+
+## 4. Notifications
+- [ ] Ask the user about the Firebase project
+- [ ] Needs you, finished, cleared when read
+
+## 5. Finish
+- [ ] `install.sh` installs and starts the bridge, on macOS and Linux
+- [ ] Other machines' agents can use the shared Kanban board
+- [x] Docs: docs/setup/mobile.md, index, overview, new machine, README
