@@ -141,8 +141,11 @@ renders `card.js` when `props().view === "card"`. It has its own
 replaces text the person is editing.
 
 - Header: the card id in `t.dim`, a close button.
-- Title: an `Input`. Description: a `Textarea`, placeholder `Add a
-  description`. A `Save` button appears when either differs from the
+- Title: an `Input`. Description: rendered Markdown (`TextView.markdown`,
+  raw HTML off) in a box at least 200 tall, or `No description yet.` A
+  double click turns it into a `Textarea` 320 tall with `Cancel` and
+  `Save`; Esc leaves the editor first and closes the dialog on the next
+  press. `Save` appears when the title or description differs from the
   loaded card; it sends both with the loaded `rev`. On `conflict`, keep
   the person's text, show `This card changed while you were editing.` with
   `Reload` (drops their text) and `Keep editing`.
@@ -152,8 +155,11 @@ replaces text the person is editing.
   (`openPeek(address)`, live agents only) and `Unlink`. When not set, or
   ended, `Start agent`.
 - Notes: oldest first, each with author, age (the Inbox's `ago`) and the
-  body as plain text. Below them a `Textarea` and `Add note`; the author
-  is `you`. A note has a small delete button on hover, with no confirm.
+  body as rendered Markdown. Below them a `Textarea` and `Add note`; the
+  author is `you`. A double click on a note whose author is `you` edits it
+  in place (`PATCH /notes/:id`), with `Cancel` and `Save`. Notes by anyone
+  else, agents included, can't be edited. A note has a small delete button
+  on hover, with no confirm.
 - Footer: `Archive` and `Delete` (delete asks first).
 
 ### Start agent

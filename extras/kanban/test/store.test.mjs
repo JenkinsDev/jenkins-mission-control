@@ -352,6 +352,7 @@ test('an archived project refuses mutations until unarchived', () => {
     expectCode(() => store.updateCard(card.id, { agent: 'term' }), 'conflict');
     expectCode(() => store.moveCard(card.id, { column_id: board.columns[1].id }), 'conflict');
     expectCode(() => store.addNote(card.id, { author: 'me', body: 'nope' }), 'conflict');
+    expectCode(() => store.updateNote(note.id, { body: 'nope' }), 'conflict');
     expectCode(() => store.deleteNote(note.id), 'conflict');
     expectCode(() => store.deleteCard(card.id), 'conflict');
 

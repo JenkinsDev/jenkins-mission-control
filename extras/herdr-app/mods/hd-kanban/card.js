@@ -1,15 +1,16 @@
 // The card dialog. A strip of the board's sky runs across the top with the
 // card's id and column. Under it the card is on the left (title, description,
 // notes) and what you do with it on the right (column, agent, archive, delete).
-// Title and description edits are saved with Save and checked against the
-// card's rev.
+// The description and the notes show as rendered Markdown. A double click turns
+// the description, or a note you wrote, into an editor. Title and description
+// edits are saved with Save and checked against the card's rev.
 
 import { div, svg, PathBuilder, Background } from "gpui-kit";
-import { h_flex, v_flex, Input, InputState, TextareaState, Textarea } from "gpui-base";
+import { h_flex, v_flex, Input, InputState, TextareaState, Textarea, TextView } from "gpui-base";
 import { checking, theme, terminals, agents, props, closeOverlay, openOverlay } from "herdr";
 import {
   getCard, getBoard, getChanges, updateCard, moveCard, deleteCard,
-  addNote, deleteNote,
+  addNote, updateNote, deleteNote,
 } from "./api.js";
 import { button, mark } from "./ui.js";
 import { openMenu, deliverPick } from "./menu.js";
@@ -18,6 +19,7 @@ import { startAgentOn } from "./agent.js";
 import { sky } from "./sky.js";
 
 const HERO = 116; // the sky strip's height
+const ME = "you"; // the author of notes written in this dialog
 
 // A button stretched across the side column.
 const wide = (el) => el.w_full().justify_center();
@@ -67,6 +69,13 @@ export class CardDialog {
     this.description.on("focus", (_e, cx) => { this.descFocused = true; cx.notify(); });
     this.description.on("blur", (_e, cx) => { this.descFocused = false; cx.notify(); });
     this.description.on("change", (_e, cx) => cx.notify());
+
+    this.editingDesc = false;
+    this.editingNote = null; // the id of the note being edited
+    this.noteEdit = TextareaState.new({ rows: 4 });
+    this.noteEditFocused = false;
+    this.noteEdit.on("focus", (_e, cx) => { this.noteEditFocused = true; cx.notify(); });
+    this.noteEdit.on("blur", (_e, cx) => { this.noteEditFocused = false; cx.notify(); });
 
     this.note = TextareaState.new({ placeholder: "Add a note", rows: 3 });
     this.note.on("focus", (_e, cx) => { this.noteFocused = true; cx.notify(); });
@@ -170,6 +179,7 @@ export class CardDialog {
         this.card = updated;
         this.title.set_value(updated.title);
         this.description.set_value(updated.description ?? "");
+        this.editingDesc = false;
         this.conflict = false;
         this.error = "";
         this.loadError = "";
@@ -191,6 +201,7 @@ export class CardDialog {
         if (typeof board.rev === "number") this.rev = Math.max(this.rev, board.rev);
         this.title.set_value(card.title);
         this.description.set_value(card.description ?? "");
+        this.editingDesc = false;
         this.conflict = false;
         this.error = "";
         this.loadError = "";
@@ -198,6 +209,47 @@ export class CardDialog {
         this.fail(e, cx);
       }
       cx.notify();
+    });
+  }
+
+  editDescription(cx) {
+    if (this.editingDesc || !this.card) return;
+    this.editingDesc = true;
+    cx.notify();
+    cx.timer.after(100, () => this.description.focus());
+  }
+
+  // Leaves the description editor and drops what was typed. The title is left alone.
+  cancelDescription(cx) {
+    this.editingDesc = false;
+    this.conflict = false;
+    this.description.set_value(this.card?.description ?? "");
+    this.handle.focus();
+    cx.notify();
+  }
+
+  cancelNote(cx) {
+    this.editingNote = null;
+    this.handle.focus();
+    cx.notify();
+  }
+
+  editNote(note, cx) {
+    if (note.author !== ME || this.editingNote === note.id) return;
+    this.editingNote = note.id;
+    this.noteEdit.set_value(note.body);
+    cx.notify();
+    cx.timer.after(100, () => this.noteEdit.focus());
+  }
+
+  saveNote(note, cx) {
+    const body = this.noteEdit.value() ?? "";
+    if (!body.trim()) return;
+    this.mutate(cx, () => updateNote(note.id, body), (updated) => {
+      if (this.card) {
+        this.card = { ...this.card, notes: (this.card.notes ?? []).map((n) => (n.id === updated.id ? updated : n)) };
+      }
+      this.editingNote = null;
     });
   }
 
@@ -234,6 +286,7 @@ export class CardDialog {
         this.card = { ...this.card, notes: (this.card.notes ?? []).filter((n) => n.id !== noteId) };
       }
       if (this.hoveredNote === noteId) this.hoveredNote = null;
+      if (this.editingNote === noteId) this.editingNote = null;
     });
   }
 
@@ -280,10 +333,12 @@ export class CardDialog {
   }
 
   key(e, cx) {
-    if (e.key === "escape") {
-      cx.stop_propagation();
-      closeOverlay(props().overlay);
-    }
+    if (e.key !== "escape") return;
+    cx.stop_propagation();
+    // Esc leaves an editor first; a second Esc closes the dialog.
+    if (this.editingNote !== null) this.cancelNote(cx);
+    else if (this.editingDesc) this.cancelDescription(cx);
+    else closeOverlay(props().overlay);
   }
 
   label(t, text, count) {
@@ -350,10 +405,18 @@ export class CardDialog {
       .when(!archived, (el) => el.child(start()));
   }
 
-  // A note: who wrote it as a round initial, then the note in a bubble.
+  // Markdown as it reads, in the dialog's text style.
+  markdown(t, id, text) {
+    return div().w_full().min_w(0).text_size(13).line_height("19px").text_color(t.foreground)
+      .child(TextView.markdown(id, text).raw_html(false));
+  }
+
+  // A note: who wrote it as a round initial, then the note in a bubble. A double
+  // click on a note you wrote edits it; other people's and agents' notes only read.
   noteRow(t, note, cx) {
     const hovered = this.hoveredNote === note.id;
-    const mine = note.author === "you";
+    const mine = note.author === ME;
+    const editing = this.editingNote === note.id;
     return h_flex().id(`note-${note.id}`).flex_none().gap(10).items_start()
       .on_hover((h, cx) => {
         const was = this.hoveredNote;
@@ -363,17 +426,25 @@ export class CardDialog {
       .child(h_flex().size(26).flex_none().items_center().justify_center().rounded_full()
         .bg(mine ? t.selected : t.accent + "33").text_size(11).font_semibold()
         .text_color(mine ? t.muted : t.accent).child((note.author || "?").slice(0, 1).toUpperCase()))
-      .child(v_flex().flex_1().min_w(0).px(12).py(8).gap(4).rounded(8).bg(t.background + "b3").border(1).border_color(t.border)
+      .child(v_flex().id(`note-body-${note.id}`).flex_1().min_w(0).px(12).py(8).gap(4).rounded(8).bg(t.background + "b3").border(1).border_color(t.border)
+        .when(mine && !editing, (el) => el.on_mouse_down("left", (e, cx) => { if (e.click_count === 2) this.editNote(note, cx); }))
         .child(h_flex().h(18).gap(8).items_center()
           .child(div().flex_none().text_size(12).font_semibold().text_color(t.foreground).child(note.author))
           .child(div().flex_none().text_size(11).text_color(t.dim).child(ago(note.created_at)))
+          .when(mine && hovered && !editing, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("Double-click to edit")))
           .child(div().flex_1())
-          .when(hovered, (el) => el.child(
+          .when(hovered && !editing, (el) => el.child(
             h_flex().id(`note-x-${note.id}`).size(18).flex_none().items_center().justify_center().rounded(4).cursor_pointer()
               .text_color(t.dim).hover((st) => st.bg(t.hover).text_color(t.foreground))
               .on_click((_e, cx) => { cx.stop_propagation(); this.removeNote(note.id, cx); })
               .child(svg("mods/workspace-chrome/x.svg").size(12)))))
-        .child(div().text_size(13).text_color(t.foreground).line_height("19px").whitespace_normal().child(note.body)));
+        .when(!editing, (el) => el.child(this.markdown(t, `note-md-${note.id}`, note.body)))
+        .when(editing, (el) => el
+          .child(Textarea.new(this.noteEdit).flex_none().w_full().h(120).px(10).py(8).rounded(6).border(1)
+            .border_color(this.noteEditFocused ? t.accent : t.border).bg(t.background).text_size(13).text_color(t.foreground))
+          .child(h_flex().flex_none().pt(4).gap(8).justify_end()
+            .child(button(t, `note-cancel-${note.id}`, "Cancel", (cx) => this.cancelNote(cx)))
+            .child(button(t, `note-save-${note.id}`, "Save", (cx) => this.saveNote(note, cx), "primary")))));
   }
 
   render(cx) {
@@ -403,10 +474,23 @@ export class CardDialog {
     main.push(Input.new(this.title).flex_none().w_full().h(42).px(10).items_center().rounded(8).border(1)
       .border_color(this.titleFocused ? t.accent : "#00000000").bg(this.titleFocused ? t.background + "b3" : "#00000000")
       .text_size(19).font_semibold().text_color(t.foreground));
-    main.push(field(this.descFocused)(Textarea.new(this.description).flex_none().w_full().h(176).px(12).py(10).text_size(13)));
-    if (this.isDirty()) {
-      main.push(h_flex().flex_none().justify_end()
-        .child(button(t, "card-save", "Save", (cx) => this.save(cx), "primary")));
+    const description = card.description ?? "";
+    main.push(h_flex().flex_none().gap(8).items_center()
+      .child(this.label(t, "Description"))
+      .when(!this.editingDesc, (el) => el.child(div().text_size(11).text_color(t.dim).child("Double-click to edit"))));
+    if (this.editingDesc) {
+      main.push(field(this.descFocused)(Textarea.new(this.description).flex_none().w_full().h(320).px(12).py(10).text_size(13)));
+    } else {
+      main.push(field(false)(v_flex().id("card-description").flex_none().w_full().min_h(200).px(12).py(10))
+        .on_mouse_down("left", (e, cx) => { if (e.click_count === 2) this.editDescription(cx); })
+        .child(description.trim()
+          ? this.markdown(t, "card-description-md", description)
+          : div().text_size(13).text_color(t.dim).child("No description yet.")));
+    }
+    if (this.editingDesc || this.isDirty()) {
+      main.push(h_flex().flex_none().gap(8).justify_end()
+        .when(this.editingDesc, (el) => el.child(button(t, "card-cancel-edit", "Cancel", (cx) => this.cancelDescription(cx))))
+        .when(this.isDirty(), (el) => el.child(button(t, "card-save", "Save", (cx) => this.save(cx), "primary"))));
     }
     if (this.conflict) {
       main.push(h_flex().flex_none().gap(8).items_center().flex_wrap()

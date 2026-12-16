@@ -365,8 +365,12 @@ export function createHttpServer(store, { version, log = () => {} } = {}) {
 
       match = url.pathname.match(/^\/notes\/([^/]+)$/);
       if (match) {
-        if (method !== 'DELETE') return methodNotAllowed('DELETE');
+        if (method !== 'PATCH' && method !== 'DELETE') return methodNotAllowed('PATCH, DELETE');
         const id = parseNumericId(decodeSegment(match[1]), 'Note');
+        if (method === 'PATCH') {
+          send(200, store.updateNote(id, body()));
+          return;
+        }
         store.deleteNote(id);
         send(204);
         return;

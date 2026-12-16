@@ -201,6 +201,7 @@ Board    { project: Project, columns: [Column & { cards: [CardSummary] }], rev }
 | `POST /cards/:id/move` | `{ column_id, position? }` | `Card` |
 | `DELETE /cards/:id` | | 204 |
 | `POST /cards/:id/notes` | `{ author, body }` | 201 `Note` |
+| `PATCH /notes/:id` | `{ body }` | `Note` |
 | `DELETE /notes/:id` | | 204 |
 
 - `PATCH /cards/:id` with `title` or `description` requires `rev`, and it

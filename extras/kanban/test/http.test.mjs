@@ -227,6 +227,16 @@ test('REST routes, shapes, error bodies and method rules', async (t) => {
   assert.equal(res.status, 200);
   assert.equal(res.data.archived, false);
 
+  res = await api(base, 'PATCH', `/notes/${note.id}`, { json: { body: 'Started **now**' } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.data, { ...note, body: 'Started **now**' });
+  res = await api(base, 'GET', '/cards/MC-1');
+  assert.equal(res.data.notes[0].body, 'Started **now**');
+  res = await api(base, 'PATCH', `/notes/${note.id}`, { json: { body: '  ' } });
+  assert.equal(res.status, 400);
+  res = await api(base, 'PATCH', '/notes/9999', { json: { body: 'x' } });
+  assert.equal(res.status, 404);
+
   res = await api(base, 'DELETE', `/notes/${note.id}`);
   assert.equal(res.status, 204);
   assert.equal(res.raw, '');

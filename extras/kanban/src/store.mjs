@@ -392,6 +392,31 @@ export function openStore(dbPath) {
       .map((row) => row.id);
   }
 
+  // A note that can be changed: it exists and its project isn't archived.
+  function findNote(noteId) {
+    if (!Number.isInteger(noteId) || noteId < 1) {
+      throw new KanbanError('not_found', `Note ${noteId} was not found.`);
+    }
+    const note = db
+      .prepare(
+        `SELECT n.id, n.author, n.body, n.created_at,
+                p.id AS project_id, p.archived_at AS project_archived_at
+         FROM notes n
+         JOIN cards c ON c.id = n.card_id
+         JOIN projects p ON p.id = c.project_id
+         WHERE n.id = ?`,
+      )
+      .get(noteId);
+    if (!note) throw new KanbanError('not_found', `Note ${noteId} was not found.`);
+    if (note.project_archived_at !== null) {
+      throw new KanbanError(
+        'conflict',
+        `Project ${note.project_id} is archived. Unarchive it before changing it.`,
+      );
+    }
+    return note;
+  }
+
   const store = {
     getRev,
 
@@ -857,26 +882,24 @@ export function openStore(dbPath) {
       });
     },
 
+    updateNote(noteId, input) {
+      if (!isPlainObject(input)) invalid('Request body must be a JSON object.');
+      checkFields(input, ['body'], 'Note');
+      if (!('body' in input)) invalid('Note body is required.');
+      const body = noteBody(input.body);
+      const note = findNote(noteId);
+      return mutation(() => {
+        const changed = body !== note.body;
+        if (changed) db.prepare('UPDATE notes SET body = ? WHERE id = ?').run(body, noteId);
+        return {
+          value: { id: note.id, author: note.author, body, created_at: note.created_at },
+          changed,
+        };
+      });
+    },
+
     deleteNote(noteId) {
-      if (!Number.isInteger(noteId) || noteId < 1) {
-        throw new KanbanError('not_found', `Note ${noteId} was not found.`);
-      }
-      const note = db
-        .prepare(
-          `SELECT n.id, p.id AS project_id, p.archived_at AS project_archived_at
-           FROM notes n
-           JOIN cards c ON c.id = n.card_id
-           JOIN projects p ON p.id = c.project_id
-           WHERE n.id = ?`,
-        )
-        .get(noteId);
-      if (!note) throw new KanbanError('not_found', `Note ${noteId} was not found.`);
-      if (note.project_archived_at !== null) {
-        throw new KanbanError(
-          'conflict',
-          `Project ${note.project_id} is archived. Unarchive it before changing it.`,
-        );
-      }
+      findNote(noteId);
       mutation(() => {
         db.prepare('DELETE FROM notes WHERE id = ?').run(noteId);
         return { value: undefined, changed: true };

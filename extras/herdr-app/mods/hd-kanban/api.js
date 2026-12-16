@@ -57,4 +57,5 @@ export function moveCard(id, columnId, position) {
 }
 export const deleteCard = (id) => request("DELETE", `/cards/${enc(id)}`);
 export const addNote = (cardId, author, body) => request("POST", `/cards/${enc(cardId)}/notes`, { author, body });
+export const updateNote = (id, body) => request("PATCH", `/notes/${enc(id)}`, { body });
 export const deleteNote = (id) => request("DELETE", `/notes/${enc(id)}`);
