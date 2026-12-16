@@ -89,3 +89,19 @@ tokens come from `ansi` in `hd-indigo.json`. No colour means ansi6.
   show as ordinary text, because Claude saves its notes between steps that way.
 - A terminal in control mode waits for the native view to measure its columns
   before it resizes the program. An estimate made lines wrap wrongly.
+
+## Look
+- Flat: corners are 8 to 10, outlines barely show, tags are coloured text.
+  Only the switcher at the top of Kanban is a pill. Radii live in `theme.ts`.
+- Notes share one panel, with the author first and a thin line between them.
+  Edit and Delete are in the note's menu.
+
+## Kanban views
+- Board and Priority are the same component, `Lanes.tsx`: columns side by side,
+  swiped sideways, each with its own vertical scroll. The column under the
+  finger pushes the shared header away and the others follow it.
+- Dependencies is a canvas to drag and pinch. `tree.ts` turns the desktop's
+  `graph.js` map upright, so order and neighbours match the desktop. Tap opens
+  a card, holding one lights up what it is linked to.
+- The header is mounted once for all three views. Switching project keeps the
+  current board on screen until the new one has loaded.

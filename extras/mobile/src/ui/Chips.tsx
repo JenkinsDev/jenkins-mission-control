@@ -94,7 +94,7 @@ export function Chips({ items, value, onChange, onLongPress, style }: ChipsProps
 const styles = StyleSheet.create({
   content: {
     gap: spacing.x4,
-    paddingHorizontal: spacing.screenEdge - spacing.x4,
+    paddingHorizontal: spacing.screenEdge,
     paddingBottom: spacing.x12,
   },
   press: {
