@@ -1,27 +1,27 @@
 import { useCallback, useState, type ReactNode } from 'react';
-import { FlatList, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useNav, type CardParams } from '../../app/routes';
 import {
-  BackBar,
-  Button,
+  TitleBar,
   Empty,
   IconButton,
   KeyboardSpace,
   Screen,
   colors,
-  fontFamilies,
-  radii,
   spacing,
   typography,
   usePageInsets,
 } from '../../ui/index';
+import { CardDock } from './CardDock';
 import { CardIntro } from './CardIntro';
 import { CardMeta } from './CardMeta';
 import { CardSheets, type Picker } from './CardSheets';
 import { ChoiceSheet } from './ChoiceSheet';
-import { NoteRow } from './NoteRow';
-import { columnOfCard } from './model';
+import { noteAge } from './format.ts';
+import { LINK_KINDS } from './model';
+import { NoteRow, RAIL, railStyles } from './NoteRow';
+import { StageTrack } from './StageTrack';
 import {
   LoadError,
   LoadingCard,
@@ -90,6 +90,7 @@ export function CardScreen({ card: cardId }: CardParams) {
 
   const [picker, setPicker] = useState<Picker>(null);
   const [linkWay, setLinkWay] = useState<LinkKind | null>(null);
+  const [linking, setLinking] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [noteMenu, setNoteMenu] = useState<Note | null>(null);
   const [confirm, setConfirm] = useState<'archive' | 'delete' | null>(null);
@@ -112,7 +113,6 @@ export function CardScreen({ card: cardId }: CardParams) {
     ({ item, index }: { item: Note; index: number }) => (
       <NoteRow
         note={item}
-        first={index === 0}
         last={index === noteCount - 1}
         editing={editingNoteId === item.id}
         canEdit={canEdit}
@@ -128,16 +128,16 @@ export function CardScreen({ card: cardId }: CardParams) {
     [busy, canEdit, editingNoteId, noteCount, now, saveNote, setEditingNoteId],
   );
 
-  const subtitle =
-    card && board
-      ? `${board.project.name} · ${columnOfCard(board, card.column_id) || 'Unknown column'}`
-      : undefined;
+  const subtitle = [cardId, board?.project.name, card?.archived ? 'Archived' : null]
+    .filter(Boolean)
+    .join(' · ');
   const showStart = Boolean(card && !card.archived && (!agent || !agent.live));
 
   const backBar = (
-        <BackBar
-          title={card?.id ?? cardId}
-          subtitle={subtitle}
+        <TitleBar
+          title={card?.title ?? cardId}
+          lines={5}
+          subtitle={card ? subtitle : undefined}
           onBack={() => nav.back()}
           actions={
             <IconButton
@@ -176,6 +176,33 @@ export function CardScreen({ card: cardId }: CardParams) {
         ) : null}
         {loadError ? <RetryBanner message={loadError} onRetry={retry} /> : null}
         {actionError ? <Text style={styles.actionError}>{actionError}</Text> : null}
+              <StageTrack
+                columns={board.columns}
+                columnId={card.column_id}
+                disabled={!canEdit}
+                onMove={(id) => pickColumn(String(id))}
+              />
+              {sheetError && !picker && !linkWay ? (
+                <Text style={styles.actionError}>{sheetError}</Text>
+              ) : null}
+              <CardMeta
+                card={card}
+                agent={agent}
+                canEdit={canEdit}
+                onPriority={() => {
+                  clearSheetError();
+                  setPicker({ kind: 'priority' });
+                }}
+                onLink={(way) => {
+                  clearSheetError();
+                  setLinkWay(way);
+                }}
+                onNewLink={() => {
+                  clearSheetError();
+                  setLinking(true);
+                }}
+                onAgent={openAgent}
+              />
               <CardIntro
                 card={card}
                 edit={edit}
@@ -195,72 +222,28 @@ export function CardScreen({ card: cardId }: CardParams) {
                 }}
                 onKeepEditing={keepEditing}
               />
-              <View style={styles.notesHeader}>
-                <Text style={styles.notesHeaderText}>Notes</Text>
-                {card.notes.length > 0 ? (
-                  <Text style={styles.notesCount}>{card.notes.length}</Text>
-                ) : null}
+              <View style={[styles.made, noteCount ? null : styles.madeLast]}>
+                {noteCount ? <View style={styles.rail} /> : null}
+                <View style={styles.dot} />
+                <Text style={styles.madeText}>Card made</Text>
+                <Text style={styles.madeText}>{noteAge(card.created_at, now)}</Text>
               </View>
             </View>
           }
-          ListFooterComponent={
-            <View>
-              <View style={styles.noteAdd}>
-                <TextInput
-                  style={styles.noteInput}
-                  value={noteDraft}
-                  onChangeText={setNoteDraft}
-                  placeholder="Add a note"
-                  placeholderTextColor={colors.dim}
-                  multiline
-                  editable={canEdit && !busy}
-                  selectionColor={colors.accent}
-                  textAlignVertical="top"
-                />
-                <Button
-                  label="Add note"
-                  onPress={() => {
-                    void submitNote();
-                  }}
-                  disabled={!canEdit || busy || !noteDraft.trim()}
-                  style={styles.noteButton}
-                />
-              </View>
-              <CardMeta
-                board={board}
-                card={card}
-                agent={agent}
-                canEdit={canEdit}
-                onColumn={() => {
-                  clearSheetError();
-                  setPicker({ kind: 'column' });
-                }}
-                onPriority={() => {
-                  clearSheetError();
-                  setPicker({ kind: 'priority' });
-                }}
-                onLink={(way) => {
-                  clearSheetError();
-                  setLinkWay(way);
-                }}
-                onAgent={openAgent}
-              />
-        {showStart ? (
-          <View style={styles.startFooter}>
-            <Button
-              label="Start an agent"
-              variant="primary"
-              onPress={startAgent}
-              disabled={!canEdit}
-              style={styles.startButton}
-            />
-          </View>
-        ) : null}
-            </View>
-          }
-          contentContainerStyle={insets}
+          contentContainerStyle={{ paddingTop: insets.paddingTop, paddingBottom: spacing.x24 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+        />
+        <CardDock
+          draft={noteDraft}
+          busy={busy}
+          canEdit={canEdit}
+          canStart={showStart}
+          onDraft={setNoteDraft}
+          onAdd={() => {
+            void submitNote();
+          }}
+          onStart={startAgent}
         />
       </View>
     );
@@ -323,6 +306,19 @@ export function CardScreen({ card: cardId }: CardParams) {
             {content}
           </ScrollView>
         )}
+        {linking ? (
+          <ChoiceSheet
+            title="Link a card"
+            options={LINK_KINDS.map((way) => ({ value: way.key, label: way.label }))}
+            value={null}
+            onPick={(value) => {
+              setLinking(false);
+              setLinkWay(LINK_KINDS.find((way) => way.key === value) ?? null);
+            }}
+            onClose={() => setLinking(false)}
+            cancelLabel="Cancel"
+          />
+        ) : null}
         {noteMenu ? (
           <ChoiceSheet
             title="Note"
@@ -417,51 +413,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x16,
     paddingBottom: spacing.x8,
   },
-  notesHeader: {
+  // The history's first line. NoteRow draws the rest of the rail.
+  made: {
     flexDirection: 'row',
-    gap: spacing.x8,
-    paddingHorizontal: spacing.screenEdge + spacing.x4,
-    paddingTop: spacing.x12,
-    paddingBottom: spacing.x12,
+    justifyContent: 'space-between',
+    paddingLeft: spacing.screenEdge + RAIL,
+    paddingRight: spacing.screenEdge,
+    paddingBottom: spacing.x20,
   },
-  notesHeaderText: {
-    ...typography.label,
-    color: colors.text,
+  madeLast: {
+    paddingBottom: 0,
   },
-  notesCount: {
-    ...typography.body,
+  madeText: {
+    ...typography.small,
     color: colors.dim,
   },
-  noteAdd: {
-    marginHorizontal: spacing.screenEdge,
-    marginBottom: spacing.x24,
-    gap: spacing.x8,
+  rail: {
+    ...railStyles.rail,
+    top: railStyles.dot.top,
   },
-  noteInput: {
-    minHeight: 72,
-    maxHeight: 200,
-    backgroundColor: colors.terminal,
-    borderRadius: radii.panel,
-    borderWidth: 1,
-    borderColor: colors.panelBorder,
-    paddingHorizontal: spacing.panelPadding,
-    paddingVertical: spacing.x12,
-    fontFamily: fontFamilies.regular,
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.text,
-    textAlignVertical: 'top',
-  },
-  noteButton: {
-    alignSelf: 'flex-end',
-    paddingHorizontal: 14,
-  },
-  startFooter: {
-    paddingHorizontal: spacing.screenEdge,
-    paddingTop: spacing.x4,
-  },
-  startButton: {
-    width: '100%',
-    minHeight: 52,
+  dot: {
+    ...railStyles.dot,
+    backgroundColor: colors.idle,
   },
 });

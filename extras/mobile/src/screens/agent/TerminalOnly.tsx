@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { TerminalView, type TailInfo } from "../../terminal";
@@ -27,16 +27,25 @@ export const TerminalOnly = memo(function TerminalOnly({
   onTail,
   onExpand,
 }: TerminalOnlyProps) {
+  // The native view moves the picture under a drag; only a still tap opens it.
+  const start = useRef({ x: 0, y: 0 });
   return (
     <View style={styles.pane}>
       <Pressable
         style={styles.press}
-        onPress={onExpand}
+        onPressIn={({ nativeEvent }) => {
+          start.current = { x: nativeEvent.pageX, y: nativeEvent.pageY };
+        }}
+        onPress={({ nativeEvent }) => {
+          const { x, y } = start.current;
+          if (Math.hypot(nativeEvent.pageX - x, nativeEvent.pageY - y) < 10) onExpand();
+        }}
+        onLongPress={() => {}}
         accessibilityRole="button"
         accessibilityLabel="Use the terminal"
         accessibilityHint="Opens terminal control with the keyboard"
       >
-        <View style={styles.fill} pointerEvents="none">
+        <View style={styles.fill}>
           <TerminalView
             environment={environment}
             terminal={terminal}

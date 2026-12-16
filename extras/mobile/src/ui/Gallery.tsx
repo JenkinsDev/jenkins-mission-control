@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
-  BackBar,
   Backdrop,
   Button,
   Chips,
@@ -129,7 +128,7 @@ export function Gallery({ onBack }: GalleryProps) {
 
   return (
     <Screen>
-      <BackBar title="UI Gallery" subtitle="Made-up content" onBack={onBack} />
+      <TitleBar title="UI Gallery" subtitle="Made-up content" onBack={onBack} />
       <ScrollView contentContainerStyle={styles.scroll}>
         <Panel>
           <PanelTitle title="Backdrop · Screen" />
@@ -181,26 +180,26 @@ export function Gallery({ onBack }: GalleryProps) {
         </Panel>
 
         <Panel>
-          <PanelTitle title="BackBar" />
+          <PanelTitle title="TitleBar" />
           <View style={styles.section}>
-            <BackBar
+            <TitleBar
               title="Power analysis"
               subtitle="Vega Omega · MacBook Pro"
               onBack={noop}
-              onMore={noop}
+              actions={<IconButton icon="dots" label="More actions" onPress={noop} />}
             />
-            <BackBar
+            <TitleBar
               title="Terminal"
               subtitle="Power analysis · MacBook Pro"
               onBack={noop}
               actions={<IconButton icon="D" label="Hide terminal" onPress={noop} />}
             />
-            <BackBar title="Machines" onBack={noop} actions={null} />
-            <BackBar
+            <TitleBar title="Machines" onBack={noop} />
+            <TitleBar
               title="Very long agent title that truncates"
               subtitle="A long machine name and space name"
               onBack={noop}
-              onMore={noop}
+              actions={<IconButton icon="dots" label="More actions" onPress={noop} />}
             />
           </View>
         </Panel>

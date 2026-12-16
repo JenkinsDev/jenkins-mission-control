@@ -18,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.OverScroller
 import com.facebook.react.common.assets.ReactFontManager
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -78,12 +79,7 @@ internal class TerminalCanvasView(context: Context) : View(context) {
       val currentY = scroller.currY
       val deltaPx = (currentY - flingLastY).toFloat()
       flingLastY = currentY
-      scrollRemainder += -deltaPx / cellHeightPx
-      val rows = scrollRemainder.toInt()
-      if (rows != 0) {
-        scrollRemainder -= rows
-        onScrollRows?.invoke(rows)
-      }
+      scrollByPx(-deltaPx)
       postOnAnimation(this)
     }
   }
@@ -129,8 +125,13 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   private var selectionEndCol = 0
   private var selectionEndRow = 0
 
-  /** Shows the bottom-left of a frame that is taller than the view. */
+  /** Shows the bottom-left of a frame that is larger than the view. A drag moves around it. */
   var cropToBottom = false
+
+  // How far a drag has moved from the bottom-left.
+  private var panX = 0f
+  private var panY = 0f
+  private var dragAxis = 0
 
   var fontSizeSp: Float = 10f
     set(value) {
@@ -201,6 +202,27 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     return max(usedRows * cellHeightPx - usableHeight(), 0f)
   }
 
+  private fun maxPanX(value: TerminalFrame): Float =
+    max(value.cols * cellWidthPx - usableWidth(), 0f)
+
+  /** Moves up or down: first across the part of the frame that is cropped, then by rows. */
+  private fun scrollByPx(distance: Float) {
+    var left = distance
+    val current = frame
+    if (cropToBottom && current != null) {
+      val before = panY
+      panY = (panY - distance).coerceIn(0f, cropOffset(current))
+      left -= before - panY
+      if (panY != before) invalidate()
+    }
+    scrollRemainder += left / cellHeightPx
+    val rows = scrollRemainder.toInt()
+    if (rows != 0) {
+      scrollRemainder -= rows
+      onScrollRows?.invoke(rows)
+    }
+  }
+
   @Suppress("NestedBlockDepth", "ComplexCondition")
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
@@ -217,7 +239,12 @@ internal class TerminalCanvasView(context: Context) : View(context) {
       width - contentPadding,
       height - contentPadding,
     )
-    if (cropToBottom) canvas.translate(0f, -cropOffset(currentFrame))
+    if (cropToBottom) {
+      val crop = cropOffset(currentFrame)
+      panX = panX.coerceIn(0f, maxPanX(currentFrame))
+      panY = panY.coerceIn(0f, crop)
+      canvas.translate(-panX, panY - crop)
+    }
 
     for (row in 0 until currentFrame.rows) {
       val top = contentPadding + row * cellHeightPx
@@ -590,7 +617,7 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     override fun onDown(event: MotionEvent): Boolean {
       scroller.forceFinished(true)
       removeCallbacks(flingRunnable)
-      onRequestKeyboard?.invoke()
+      dragAxis = 0
       return true
     }
 
@@ -598,13 +625,15 @@ internal class TerminalCanvasView(context: Context) : View(context) {
       if (selectionActive) {
         clearSelection()
       } else {
+        onRequestKeyboard?.invoke()
         performClick()
       }
       return true
     }
 
     override fun onLongPress(event: MotionEvent) {
-      startWordSelection(event.x, event.y)
+      // Selecting maps touches to cells without the crop, so a watcher can't select.
+      if (!cropToBottom) startWordSelection(event.x, event.y)
     }
 
     override fun onScroll(
@@ -613,11 +642,12 @@ internal class TerminalCanvasView(context: Context) : View(context) {
       distanceX: Float,
       distanceY: Float
     ): Boolean {
-      scrollRemainder += distanceY / cellHeightPx
-      val rows = scrollRemainder.toInt()
-      if (rows != 0) {
-        scrollRemainder -= rows
-        onScrollRows?.invoke(rows)
+      if (dragAxis == 0) dragAxis = if (cropToBottom && abs(distanceX) > abs(distanceY)) 1 else 2
+      if (dragAxis == 1) {
+        panX += distanceX
+        invalidate()
+      } else {
+        scrollByPx(distanceY)
       }
       return true
     }
@@ -628,6 +658,7 @@ internal class TerminalCanvasView(context: Context) : View(context) {
       velocityX: Float,
       velocityY: Float
     ): Boolean {
+      if (dragAxis == 1) return true
       flingLastY = 0
       scroller.fling(0, 0, 0, velocityY.toInt(), 0, 0, Int.MIN_VALUE / 2, Int.MAX_VALUE / 2)
       postOnAnimation(flingRunnable)

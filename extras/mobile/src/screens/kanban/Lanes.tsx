@@ -43,9 +43,6 @@ export interface LanesProps {
   onMoveCard: (card: CardSummary) => void;
 }
 
-const GAP = 10;
-const PEEK = 22; // how much of the next column shows at the edge
-
 interface LaneListProps extends Pick<
   LanesProps,
   'top' | 'hidden' | 'hideBy' | 'model' | 'showColumn' | 'terminals' | 'canEdit' | 'onOpenCard' | 'onMoveCard'
@@ -119,7 +116,7 @@ const LaneList = memo(function LaneList({
   );
 
   return (
-    <View style={{ width, paddingRight: GAP }}>
+    <View style={{ width, paddingHorizontal: spacing.screenEdge }}>
       <Animated.FlatList
         ref={list}
         data={lane.cards}
@@ -142,9 +139,7 @@ const LaneList = memo(function LaneList({
 
 /** Columns of cards side by side. Swipe sideways to change column, up and down inside one. */
 export function Lanes({ lanes, index, onIndex, emptyText, top, ...shared }: LanesProps) {
-  const screen = useWindowDimensions();
-  const single = lanes.length < 2;
-  const width = screen.width - spacing.screenEdge * 2 + GAP - (single ? 0 : PEEK);
+  const { width } = useWindowDimensions();
   const pager = useRef<Animated.ScrollView>(null);
   const across = useSharedValue(index * width);
   const leader = useSharedValue(-1);
@@ -202,15 +197,9 @@ export function Lanes({ lanes, index, onIndex, emptyText, top, ...shared }: Lane
       horizontal
       onScroll={onScroll}
       scrollEventThrottle={16}
-      snapToInterval={width}
-      disableIntervalMomentum
-      decelerationRate="fast"
+      pagingEnabled
       contentOffset={{ x: index * width, y: 0 }}
       showsHorizontalScrollIndicator={false}
-      contentContainerStyle={{
-        paddingLeft: spacing.screenEdge,
-        paddingRight: Math.max(0, screen.width - width - spacing.screenEdge),
-      }}
     >
       {lanes.map((lane, at) => (
         <LaneList key={lane.key} lane={lane} at={at} width={width} leader={leader} top={top} {...shared} />

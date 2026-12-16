@@ -20,6 +20,10 @@ import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import kotlin.math.max
+import kotlin.math.abs
+
+// Programs move about three lines for each notch of a wheel.
+private const val ROWS_PER_WHEEL = 3
 
 class T3TerminalView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   private val container = FrameLayout(context)
@@ -71,6 +75,7 @@ class T3TerminalView(context: Context, appContext: AppContext) : ExpoView(contex
   private var rows = 0
   private var cellSize = 0 to 0
   private var measuredCols = 0
+  private var wheelRows = 0
   private var measuredRows = 0
   private var clearingInput = false
   private var isCleanedUp = false
@@ -190,10 +195,7 @@ class T3TerminalView(context: Context, appContext: AppContext) : ExpoView(contex
     terminalCanvas.fontSizeSp = fontSize
     terminalCanvas.onRequestKeyboard = { requestKeyboardFocus() }
     terminalCanvas.onScrollRows = { delta ->
-      if (terminalHandle != 0L) {
-        GhosttyBridge.nativeScroll(terminalHandle, delta)
-        renderSnapshot()
-      }
+      if (terminalHandle != 0L) scrollRows(delta)
     }
     terminalCanvas.onCellMetricsChanged = { emitResize() }
     terminalCanvas.selectionDelegate = object : TerminalSelectionDelegate {
@@ -486,6 +488,28 @@ class T3TerminalView(context: Context, appContext: AppContext) : ExpoView(contex
       GhosttyBridge.nativeClearSelection(terminalHandle)
       terminalCanvas.resetSelectionState()
     }
+  }
+
+  // A full-screen program keeps its history to itself, so the drag goes to it.
+  private fun scrollRows(delta: Int) {
+    val target = if (readOnly) 0 else GhosttyBridge.nativeWheelTarget(terminalHandle)
+    if (target == 0) {
+      GhosttyBridge.nativeScroll(terminalHandle, delta)
+      renderSnapshot()
+      return
+    }
+    wheelRows += delta
+    val step = if (target == 1) ROWS_PER_WHEEL else 1
+    val count = wheelRows / step
+    if (count == 0) return
+    wheelRows -= count * step
+    val up = count < 0
+    val key = when {
+      target == 1 -> "\u001B[<${if (up) 64 else 65};${cols / 2 + 1};${rows / 2 + 1}M"
+      up -> "\u001B[A"
+      else -> "\u001B[B"
+    }
+    onInput(mapOf("data" to key.repeat(abs(count))))
   }
 
   private fun renderSnapshot() {

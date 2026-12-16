@@ -5,7 +5,7 @@ import { useConnection, useCore, useEnvironments } from '../../app/hooks';
 import { useNav } from '../../app/routes';
 import type { ConnectionStatus, EnvironmentRecord } from '../../core/index.ts';
 import {
-  BackBar,
+  TitleBar,
   Button,
   Confirm,
   Field,
@@ -121,7 +121,7 @@ export function MachinesScreen() {
     <View style={styles.root}>
       <Screen>
         <ScrollView contentContainerStyle={insets} showsVerticalScrollIndicator={false}>
-          <BackBar title="Machines" onBack={nav.back} actions={null} />
+          <TitleBar title="Machines" onBack={nav.back} />
           {environments.length > 0 ? (
             <Panel>
               {environments.map((record, index) => (

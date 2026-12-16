@@ -274,6 +274,21 @@ Java_expo_modules_t3terminal_GhosttyBridge_nativeScroll(JNIEnv*, jclass, jlong h
   ghostty_terminal_scroll_viewport(session->terminal, scroll);
 }
 
+// Who scrolls: 0 the terminal's own history, 1 the program by mouse wheel,
+// 2 a full-screen program by arrow keys.
+extern "C" JNIEXPORT jint JNICALL
+Java_expo_modules_t3terminal_GhosttyBridge_nativeWheelTarget(JNIEnv*, jclass, jlong handle) {
+  auto* session = FromHandle(handle);
+  if (session == nullptr) return 0;
+  std::lock_guard<std::mutex> lock(session->mutex);
+  bool tracking = false;
+  ghostty_terminal_get(session->terminal, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking);
+  if (tracking) return 1;
+  GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+  ghostty_terminal_get(session->terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
+  return screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE ? 2 : 0;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_expo_modules_t3terminal_GhosttyBridge_nativeSetTheme(
     JNIEnv* env, jclass, jlong handle, jint foreground, jint background, jint cursor,

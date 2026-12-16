@@ -115,7 +115,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 10,
-    backgroundColor: colors.accent,
+    backgroundColor: colors.accentFill,
     alignItems: "center",
     justifyContent: "center",
     margin: 2,

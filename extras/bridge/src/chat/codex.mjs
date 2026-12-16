@@ -410,10 +410,32 @@ async function processPids(rootPid) {
   }
 }
 
-async function openSessionHandles(pid, sessionsDir) {
+/** The files a process has open, from Linux's /proc. Null where that doesn't exist. */
+async function procFiles(pid, procDir) {
+  const folder = path.join(procDir, String(pid), 'fd');
+  let names;
+  try {
+    names = await fsp.readdir(folder);
+  } catch {
+    return null;
+  }
+  const files = await Promise.all(
+    names.map((name) => fsp.readlink(path.join(folder, name)).catch(() => '')),
+  );
+  return files.filter(Boolean);
+}
+
+async function openSessionHandles(pid, sessionsDir, procDir) {
   if (!Number.isInteger(pid) || pid <= 0) return [];
   const root = await fsp.realpath(sessionsDir).catch(() => path.resolve(sessionsDir));
   const pids = await processPids(pid);
+  const fromProc = await Promise.all(pids.map((one) => procFiles(one, procDir)));
+  if (fromProc.some(Boolean)) {
+    const files = fromProc.flatMap((list) => list ?? []);
+    return [...new Set(files)].filter(
+      (file) => file.startsWith(root + path.sep) && file.endsWith('.jsonl'),
+    );
+  }
   const found = new Set();
   for (let index = 0; index < pids.length; index += 32) {
     const batch = pids.slice(index, index + 32).join(',');
@@ -454,23 +476,72 @@ function isSubagent(meta) {
   return false;
 }
 
-async function findSessionByMeta(cwd, startedAt, root) {
-  const wantedCwd = normalisePath(cwd);
-  if (!wantedCwd || !Number.isFinite(startedAt)) return null;
-  const day = new Date(startedAt);
-  const dirs = [];
-  for (const delta of [-1, 0, 1]) {
+/** The dated folders around a time, which is how Codex files its sessions. */
+function dayFolders(root, time) {
+  const day = new Date(time);
+  return [-1, 0, 1].map((delta) => {
     const date = new Date(day.getFullYear(), day.getMonth(), day.getDate() + delta);
-    const folder = path.join(
+    return path.join(
       root,
       String(date.getFullYear()),
       String(date.getMonth() + 1).padStart(2, '0'),
       String(date.getDate()).padStart(2, '0'),
     );
-    dirs.push(folder);
+  });
+}
+
+/**
+ * Finds the conversation by its name. Codex puts the name in the terminal's title
+ * as "name | folder" and keeps every name in session_index.jsonl. This covers a
+ * Codex whose background server holds the files, and a resumed conversation.
+ */
+async function findSessionByTitle(title, cwd, root) {
+  const wantedCwd = normalisePath(cwd);
+  const shown = typeof title === 'string' ? title.trim() : '';
+  if (!shown || !wantedCwd) return null;
+  const suffix = ` | ${path.basename(wantedCwd)}`;
+  const wanted = shown.endsWith(suffix) ? shown.slice(0, -suffix.length).trim() : shown;
+  let text;
+  try {
+    text = await fsp.readFile(path.join(path.dirname(root), 'session_index.jsonl'), 'utf8');
+  } catch {
+    return null;
   }
+  const names = new Map();
+  for (const line of text.split('\n')) {
+    try {
+      const entry = JSON.parse(line);
+      if (entry?.id) names.set(entry.id, entry.thread_name);
+    } catch {
+      // A line still being written.
+    }
+  }
+  const found = [];
+  for (const [id, name] of names) {
+    if (name !== wanted) continue;
+    // The id starts with the time the conversation was made.
+    const made = Number.parseInt(String(id).replaceAll('-', '').slice(0, 12), 16);
+    if (!Number.isFinite(made)) continue;
+    for (const dir of dayFolders(root, made)) {
+      const names = await fsp.readdir(dir).catch(() => []);
+      const file = names.find((entry) => entry.endsWith(`${id}.jsonl`));
+      if (!file) continue;
+      const first = await firstLine(path.join(dir, file)).catch(() => null);
+      const meta = first?.type === 'session_meta' ? first.payload : null;
+      if (meta && !isSubagent(meta) && normalisePath(meta.cwd) === wantedCwd) {
+        found.push({ path: path.join(dir, file), sessionId: meta.session_id || meta.id || null });
+      }
+      break;
+    }
+  }
+  return found.length === 1 ? found[0] : null;
+}
+
+async function findSessionByMeta(cwd, startedAt, root) {
+  const wantedCwd = normalisePath(cwd);
+  if (!wantedCwd || !Number.isFinite(startedAt)) return null;
   const candidates = [];
-  for (const dir of dirs) {
+  for (const dir of dayFolders(root, startedAt)) {
     let names;
     try {
       names = await fsp.readdir(dir);
@@ -501,13 +572,23 @@ async function findSessionByMeta(cwd, startedAt, root) {
   return { type: 'codex', path: candidate.path, sessionId: candidate.sessionId };
 }
 
-export async function matchCodex({ terminal, pid, cwd, sessionsDir = defaultSessionsDir() } = {}) {
+export async function matchCodex({
+  terminal,
+  pid,
+  cwd,
+  title,
+  startedAt,
+  sessionsDir = defaultSessionsDir(),
+  procDir = '/proc',
+} = {}) {
   const givenPid = pid ?? terminal?.pid;
   const rawPid = Number.isInteger(givenPid) ? givenPid : Number(givenPid);
   const numericPid = Number.isInteger(rawPid) && rawPid > 0 ? rawPid : null;
-  const handles = await openSessionHandles(numericPid, sessionsDir);
-  if (handles.length === 1) {
-    const file = handles[0];
+  const handles = await openSessionHandles(numericPid, sessionsDir, procDir);
+  // Codex also keeps the sessions of its own helpers open, such as the guardian
+  // that reviews commands. The conversation is the one that isn't a helper's.
+  const own = [];
+  for (const file of handles) {
     let meta = null;
     try {
       const first = await firstLine(file);
@@ -515,6 +596,13 @@ export async function matchCodex({ terminal, pid, cwd, sessionsDir = defaultSess
     } catch {
       // The open handle is enough to identify the file.
     }
+    if (isSubagent(meta)) continue;
+    const written = await fsp.stat(file).then((stat) => stat.mtimeMs, () => 0);
+    own.push({ file, meta, written });
+  }
+  if (own.length > 0) {
+    // A new conversation in the same Codex can leave the old file open.
+    const { file, meta } = own.sort((a, b) => b.written - a.written)[0];
     return {
       program: 'codex',
       sessionId: meta?.session_id || meta?.id || null,
@@ -523,12 +611,12 @@ export async function matchCodex({ terminal, pid, cwd, sessionsDir = defaultSess
       pid: numericPid,
     };
   }
-  if (handles.length > 1) return null;
 
-  const start = Number.isFinite(terminal?.startedAt)
-    ? terminal.startedAt
-    : await processStartTime(numericPid);
-  const found = await findSessionByMeta(cwd, start, sessionsDir);
+  const given = startedAt ?? terminal?.startedAt;
+  const start = Number.isFinite(given) ? given : await processStartTime(numericPid);
+  const found =
+    (await findSessionByTitle(title, cwd, sessionsDir)) ??
+    (await findSessionByMeta(cwd, start, sessionsDir));
   if (!found) return null;
   return {
     program: 'codex',

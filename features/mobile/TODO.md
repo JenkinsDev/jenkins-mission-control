@@ -30,7 +30,9 @@
 - [x] Usage (code and tests; not seen on a phone yet)
 
 ## 4. Notifications
-- [ ] Ask the user about the Firebase project
+- [x] Plan without Firebase (notes/notifications.md)
+- [x] Decided: a permanent quiet entry in the notification drawer is fine
+- [ ] Decide whether finished agents alert too
 - [ ] Needs you, finished, cleared when read
 
 ## 5. Finish

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { BackHandler, ScrollView, StyleSheet } from 'react-native';
 
 import { TestScreen } from '../../app/TestScreen';
-import { BackBar, Icon, Panel, Row, Screen, colors } from '../../ui';
+import { TitleBar, Icon, Panel, Row, Screen, colors } from '../../ui';
 import { Gallery } from '../../ui/Gallery';
 
 type DeveloperView = 'menu' | 'test' | 'gallery';
@@ -35,7 +35,7 @@ export function Developer({ onBack }: DeveloperProps) {
 
   return (
     <Screen>
-      <BackBar title="Developer" onBack={onBack} actions={null} />
+      <TitleBar title="Developer" onBack={onBack} />
       <ScrollView contentContainerStyle={styles.scroll}>
         <Panel>
           <Row

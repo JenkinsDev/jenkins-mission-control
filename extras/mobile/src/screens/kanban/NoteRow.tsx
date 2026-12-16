@@ -15,9 +15,32 @@ import { authorLabel, authorProgram, noteAge } from './format.ts';
 import { Markdown } from './MarkdownView';
 import type { Note } from './types.ts';
 
+/** How far the history's text sits from the left edge of its rail. */
+export const RAIL = 24;
+
+/** The line down the left of the history, and the dot beside each entry. */
+export const railStyles = StyleSheet.create({
+  rail: {
+    position: 'absolute',
+    left: spacing.screenEdge + 3,
+    top: 0,
+    bottom: 0,
+    width: 1,
+    backgroundColor: colors.sheetBorder,
+  },
+  dot: {
+    position: 'absolute',
+    left: spacing.screenEdge,
+    top: 6,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: colors.accentLine,
+  },
+});
+
 export interface NoteRowProps {
   note: Note;
-  first: boolean;
   last: boolean;
   editing: boolean;
   canEdit: boolean;
@@ -30,7 +53,6 @@ export interface NoteRowProps {
 
 export const NoteRow = memo(function NoteRow({
   note,
-  first,
   last,
   editing,
   canEdit,
@@ -50,7 +72,9 @@ export const NoteRow = memo(function NoteRow({
   }, [editing, note.id]);
 
   return (
-    <View style={[styles.note, first ? styles.first : styles.divider, last ? styles.last : null]}>
+    <View style={styles.note}>
+      <View style={[railStyles.rail, last ? styles.railEnd : null]} />
+      <View style={[railStyles.dot, canEdit && !editing ? styles.dotByMenu : null]} />
       {editing ? (
         <>
           <TextInput
@@ -77,13 +101,7 @@ export const NoteRow = memo(function NoteRow({
       ) : (
         <>
           <View style={styles.head}>
-            <View style={styles.avatar}>
-              {program ? (
-                <ProgramIcon program={program} size={16} />
-              ) : (
-                <Text style={styles.initial}>{name.slice(0, 1).toUpperCase()}</Text>
-              )}
-            </View>
+            {program ? <ProgramIcon program={program} size={16} /> : null}
             <Text style={styles.author} numberOfLines={1}>
               {name}
             </Text>
@@ -108,39 +126,22 @@ export const NoteRow = memo(function NoteRow({
 
 const styles = StyleSheet.create({
   note: {
-    marginHorizontal: spacing.screenEdge,
-    paddingHorizontal: spacing.panelPadding,
-    paddingVertical: spacing.x20,
-    gap: spacing.x12,
-    backgroundColor: colors.panel,
+    paddingLeft: spacing.screenEdge + RAIL,
+    paddingRight: spacing.screenEdge,
+    paddingBottom: spacing.x24,
+    gap: spacing.x4,
   },
-  first: {
-    borderTopLeftRadius: radii.panel,
-    borderTopRightRadius: radii.panel,
+  // The menu button makes the author's line taller.
+  dotByMenu: {
+    top: 11,
   },
-  divider: {
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
-  },
-  last: {
-    borderBottomLeftRadius: radii.panel,
-    borderBottomRightRadius: radii.panel,
-    marginBottom: spacing.x12,
+  railEnd: {
+    bottom: spacing.x24,
   },
   head: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-  },
-  avatar: {
-    width: 18,
-    alignItems: 'center',
-  },
-  initial: {
-    fontFamily: fontFamilies.semiBold,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.tabSelectedIcon,
+    gap: spacing.x8,
   },
   author: {
     ...typography.smallMedium,

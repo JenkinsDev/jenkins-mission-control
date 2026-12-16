@@ -15,7 +15,7 @@ import { useCore, useEnvironments } from '../../app/hooks';
 import { useNav } from '../../app/routes';
 import type { PairLink } from '../../core/index.ts';
 import {
-  BackBar,
+  TitleBar,
   Button,
   Confirm,
   Icon,
@@ -270,11 +270,11 @@ export function PairScreen({ link, focused = true }: PairScreenProps) {
       <Screen>
         <KeyboardSpace>
         <ScrollView contentContainerStyle={insets} keyboardShouldPersistTaps="handled">
-        <BackBar
+        <TitleBar
           title="Pair"
           subtitle="Connect this phone to a machine"
           onBack={nav.back}
-          actions={null}
+         
         />
           <Panel>
             <View style={styles.panelBody}>

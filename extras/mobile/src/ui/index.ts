@@ -1,7 +1,5 @@
 export { Backdrop } from './Backdrop';
 export type { BackdropProps } from './Backdrop';
-export { BackBar } from './BackBar';
-export type { BackBarProps } from './BackBar';
 export { Button } from './Button';
 export type { ButtonProps, ButtonVariant } from './Button';
 export { Chips } from './Chips';

@@ -9,7 +9,7 @@ import {
 } from "react-native";
 
 import { TerminalKeyBar, TerminalView, type TerminalViewHandle } from "../../terminal";
-import { BackBar, IconButton, colors, radii } from "../../ui";
+import { TitleBar, IconButton, colors, radii } from "../../ui";
 
 export interface FullTerminalProps {
   environment: string;
@@ -67,7 +67,7 @@ export const FullTerminal = memo(function FullTerminal({
 
   return (
     <View style={styles.root}>
-      <BackBar
+      <TitleBar
         title={title}
         subtitle={`Terminal · ${machineName}`}
         onBack={onBack}

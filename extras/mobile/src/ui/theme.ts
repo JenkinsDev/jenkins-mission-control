@@ -5,7 +5,10 @@ export const colors = {
   muted: '#b7b7d8',
   dim: '#9797bf',
   accent: '#a78bfa',
-  onAccent: '#12121f',
+  // Filled buttons. The lighter accent is for text, icons and lines.
+  accentFill: '#3f4488',
+  accentLine: '#8f95e8',
+  onAccent: '#f4f4ff',
   background: '#0b0f21',
   screen: '#171728',
   canvas: '#141424',
@@ -125,9 +128,9 @@ export const fontFamilies = {
 export const typography = {
   title: {
     fontFamily: fontFamilies.semiBold,
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.56,
+    fontSize: 24,
+    lineHeight: 30,
+    letterSpacing: -0.4,
     color: colors.text,
   } satisfies TextStyle,
   sheetTitle: {

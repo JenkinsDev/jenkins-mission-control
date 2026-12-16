@@ -16,7 +16,9 @@ Changes from upstream:
 - `writeOutputBase64(data, reset)` accepts base64 encoded bytes, so JS never
   decodes terminal UTF-8 itself.
 - A read-only view keeps the shared grid's full size and shows its bottom-left
-  corner. Upstream clamps the grid to the view.
+  corner, and a drag moves around it. Upstream clamps the grid to the view.
+- A drag on a full-screen program is sent to it as a mouse wheel or arrow keys.
+  The keyboard opens on a tap instead of on touching down.
 - `CMakeLists.txt` includes the local header copy.
 - `expo-module.config.json` lists Android only.
 

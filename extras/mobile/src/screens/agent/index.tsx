@@ -25,7 +25,8 @@ import {
   type TailInfo,
 } from "../../terminal";
 import {
-  BackBar,
+  IconButton,
+  TitleBar,
   Confirm,
   Empty,
   Screen,
@@ -576,14 +577,20 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
         style={[styles.header, { paddingTop: insets.top, transform: [{ translateY: headerY }] }]}
         onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
       >
-        <BackBar
+        <TitleBar
           title={title}
           subtitle={subtitle}
           onBack={nav.back}
-          onMore={() => {
-            setCloseError(null);
-            setMenuOpen(true);
-          }}
+          actions={
+            <IconButton
+              icon="dots"
+              label="More actions"
+              onPress={() => {
+                setCloseError(null);
+                setMenuOpen(true);
+              }}
+            />
+          }
         />
         {connection ? (
           <ConnectionBanner

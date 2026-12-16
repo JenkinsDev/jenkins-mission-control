@@ -1,8 +1,7 @@
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Button, Panel, Tag, colors, fontFamilies, radii, spacing, typography } from '../../ui/index';
+import { Button, colors, fontFamilies, radii, spacing, typography } from '../../ui/index';
 import { Markdown } from './MarkdownView';
-import { needsTag, priorityLabel, priorityTone } from './model';
 import type { Card } from './types.ts';
 import { isDirty, type CardEdit } from './edit.ts';
 
@@ -38,10 +37,8 @@ export function CardIntro({
   onKeepEditing,
 }: CardIntroProps) {
   const dirty = isDirty(edit);
-  const after = needsTag(card);
-  const hasTags = Boolean(card.priority || after || card.archived);
   return (
-    <Panel style={styles.intro}>
+    <View style={styles.intro}>
       {editing ? (
         <>
           <TextInput
@@ -79,17 +76,6 @@ export function CardIntro({
         </>
       ) : (
         <>
-          <Text style={styles.title}>{card.title}</Text>
-          {hasTags ? (
-            <View style={styles.tags}>
-              {card.priority ? (
-                <Tag label={priorityLabel(card.priority)} tone={priorityTone(card.priority)} />
-              ) : null}
-              {after ? <Tag label={after} /> : null}
-              {card.archived ? <Tag label="Archived" /> : null}
-            </View>
-          ) : null}
-          <View style={hasTags ? null : styles.descriptionGap}>
             {card.description.trim() ? (
               <Markdown
                 text={card.description}
@@ -100,7 +86,6 @@ export function CardIntro({
             ) : (
               <Text style={styles.noDescription}>No description yet.</Text>
             )}
-          </View>
         </>
       )}
       {conflict ? (
@@ -122,21 +107,15 @@ export function CardIntro({
           </View>
         </View>
       ) : null}
-    </Panel>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   intro: {
-    paddingHorizontal: spacing.panelPadding,
-    paddingVertical: 14,
-  },
-  title: {
-    fontFamily: fontFamilies.semiBold,
-    fontSize: 21,
-    lineHeight: 27,
-    letterSpacing: -0.21,
-    color: colors.text,
+    paddingHorizontal: spacing.screenEdge,
+    paddingTop: spacing.x8,
+    paddingBottom: spacing.x24,
   },
   titleInput: {
     fontFamily: fontFamilies.semiBold,
@@ -166,16 +145,6 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     color: colors.text,
     textAlignVertical: 'top',
-  },
-  tags: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.x8,
-    marginTop: spacing.x12,
-    marginBottom: 14,
-  },
-  descriptionGap: {
-    marginTop: spacing.x12,
   },
   noDescription: {
     ...typography.body,

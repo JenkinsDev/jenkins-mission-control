@@ -1,188 +1,130 @@
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Icon, Panel, StatusMark, colors, fontFamilies, spacing, typography } from '../../ui/index';
+import { StatusMark, Tag, colors, minTouch, spacing, typography } from '../../ui/index';
 import type { AgentView } from './agent.ts';
-import {
-  LINK_KINDS,
-  columnOfCard,
-  linkTargets,
-  priorityLabel,
-} from './model';
-import type { Board, Card, LinkKind } from './types.ts';
+import { LINK_KINDS, linkTargets, priorityLabel, priorityTone } from './model';
+import type { Card, LinkKind } from './types.ts';
 
 export interface CardMetaProps {
-  board: Board;
   card: Card;
   agent: AgentView | null;
   canEdit: boolean;
-  onColumn: () => void;
   onPriority: () => void;
   onLink: (way: LinkKind) => void;
+  onNewLink: () => void;
   onAgent: () => void;
 }
 
-function MetaRow({
+function Item({
   label,
-  value,
-  first,
-  onPress,
   disabled,
+  onPress,
+  children,
 }: {
   label: string;
-  value: string;
-  first: boolean;
-  onPress?: () => void;
-  disabled?: boolean;
+  disabled: boolean;
+  onPress: () => void;
+  children: ReactNode;
 }) {
-  const content = (
-    <>
-      <Text style={styles.label}>{label}</Text>
-      <Text style={styles.value} numberOfLines={2}>
-        {value}
-      </Text>
-      {onPress ? (
-        <Icon name="ch" size={16} color={disabled ? colors.dim : colors.muted} />
-      ) : null}
-    </>
-  );
-  if (!onPress) return <View style={styles.row}>{content}</View>;
   return (
     <Pressable
-      style={({ pressed }) => [
-        styles.row,
-        first ? null : styles.rowDivider,
-        pressed && !disabled ? styles.pressed : null,
-      ]}
+      style={({ pressed }) => [styles.item, pressed ? styles.pressed : null]}
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={`${label} ${value}`}
-      accessibilityState={{ disabled: Boolean(disabled) }}
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
     >
-      {content}
+      {children}
     </Pressable>
   );
 }
 
+/** Priority, links and agent on one line of tappable words that wraps when it has to. */
 export function CardMeta({
-  board,
   card,
   agent,
   canEdit,
-  onColumn,
   onPriority,
   onLink,
+  onNewLink,
   onAgent,
 }: CardMetaProps) {
-  const column = columnOfCard(board, card.column_id) || 'Unknown column';
-  const needs = linkTargets(card, LINK_KINDS[0]).join(', ');
-  const neededBy = linkTargets(card, LINK_KINDS[1]).join(', ');
-  const together = linkTargets(card, LINK_KINDS[2]).join(', ');
-  const agentLive = Boolean(agent?.live);
+  const priority = priorityLabel(card.priority);
   return (
-    <Panel style={styles.panel}>
-      <MetaRow
-        label="Column"
-        value={column}
-        first
-        onPress={onColumn}
-        disabled={!canEdit}
-      />
-      <MetaRow
-        label="Priority"
-        value={priorityLabel(card.priority)}
-        first={false}
-        onPress={onPriority}
-        disabled={!canEdit}
-      />
-      <MetaRow
-        label="Needs"
-        value={needs || 'None'}
-        first={false}
-        onPress={() => onLink(LINK_KINDS[0])}
-        disabled={!canEdit}
-      />
-      <MetaRow
-        label="Needed by"
-        value={neededBy || 'None'}
-        first={false}
-        onPress={() => onLink(LINK_KINDS[1])}
-        disabled={!canEdit}
-      />
-      <MetaRow
-        label="Goes with"
-        value={together || 'None'}
-        first={false}
-        onPress={() => onLink(LINK_KINDS[2])}
-        disabled={!canEdit}
-      />
+    <View style={styles.line}>
+      <Item label={`Priority: ${priority}`} disabled={!canEdit} onPress={onPriority}>
+        {card.priority ? (
+          <Tag label={priority} tone={priorityTone(card.priority)} style={styles.word} />
+        ) : (
+          <Text style={styles.quiet}>{priority}</Text>
+        )}
+      </Item>
+      {LINK_KINDS.map((way) => {
+        const names = linkTargets(card, way).join(', ');
+        if (!names) return null;
+        const label = `${way.label} ${names}`;
+        return (
+          <Item key={way.key} label={label} disabled={!canEdit} onPress={() => onLink(way)}>
+            <Tag label={label} style={styles.word} />
+          </Item>
+        );
+      })}
+      {canEdit ? (
+        <Item label="Link a card" disabled={false} onPress={onNewLink}>
+          <Text style={styles.quiet}>Link a card</Text>
+        </Item>
+      ) : null}
       {agent ? (
-        <Pressable
-          style={({ pressed }) => [
-            styles.row,
-            styles.rowDivider,
-            pressed && agentLive ? styles.pressed : null,
-          ]}
+        <Item
+          label={agent.live ? `Open agent ${agent.name}` : 'Agent ended'}
+          disabled={!agent.live}
           onPress={onAgent}
-          disabled={!agentLive}
-          accessibilityRole="button"
-          accessibilityLabel={agentLive ? `Open agent ${agent.name}` : 'Agent ended'}
-          accessibilityState={{ disabled: !agentLive }}
         >
-          <Text style={styles.label}>Agent</Text>
-          {agentLive ? (
+          {agent.live ? (
             <>
               <StatusMark status={agent.status} />
-              <Text style={styles.value} numberOfLines={1}>
+              <Text style={styles.agent} numberOfLines={1}>
                 {agent.name}
               </Text>
-              <Icon name="ch" size={16} color={colors.muted} />
             </>
           ) : (
-            <Text style={[styles.value, styles.ended]} numberOfLines={1}>
-              agent ended
-            </Text>
+            <Text style={styles.quiet}>Agent ended</Text>
           )}
-        </Pressable>
+        </Item>
       ) : null}
-    </Panel>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  panel: {
-    marginBottom: spacing.x12,
+  line: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 18,
+    paddingHorizontal: spacing.screenEdge,
   },
-  row: {
-    minHeight: 44,
-    paddingHorizontal: spacing.panelPadding,
-    paddingVertical: 11,
+  item: {
+    minHeight: minTouch,
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x8,
   },
-  rowDivider: {
-    borderTopWidth: 1,
-    borderTopColor: colors.divider,
+  // Tag sits at the top of its row unless told otherwise.
+  word: {
+    alignSelf: 'center',
   },
   pressed: {
-    backgroundColor: colors.raised,
+    opacity: 0.6,
   },
-  label: {
-    ...typography.body,
-    flex: 1,
-    minWidth: 0,
-    color: colors.muted,
-  },
-  value: {
-    fontFamily: fontFamilies.regular,
-    fontSize: 15,
-    lineHeight: 21,
-    color: colors.text,
-    flexShrink: 1,
-    textAlign: 'right',
-  },
-  ended: {
+  quiet: {
+    ...typography.small,
     color: colors.dim,
+  },
+  agent: {
+    ...typography.smallMedium,
+    flexShrink: 1,
   },
 });

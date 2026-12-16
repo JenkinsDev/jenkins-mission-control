@@ -108,6 +108,51 @@ test('matchCodex uses open handles, then session metadata and refuses ambiguity'
   t.after(() => fs.closeSync(handle));
   const byHandle = await matchCodex({ terminal: { startedAt: 0 }, pid: process.pid, cwd: '/elsewhere', sessionsDir });
   assert.equal(byHandle.path, main);
+
+  // Codex keeps its guardian's session open beside the conversation.
+  const helper = fs.openSync(subagent, 'r');
+  t.after(() => fs.closeSync(helper));
+  const besideHelper = await matchCodex({ terminal: { startedAt: 0 }, pid: process.pid, cwd: '/elsewhere', sessionsDir });
+  assert.equal(besideHelper.path, main);
+
+  // With two conversations open, the one written to last is the current one.
+  const newer = path.join(folder, 'rollout-newer.jsonl');
+  writeJsonl(newer, [metaRecord({ cwd: '/work/alpha', ts: startedAt + 5000 })]);
+  fs.utimesSync(main, new Date(startedAt), new Date(startedAt));
+  const second = fs.openSync(newer, 'r');
+  t.after(() => fs.closeSync(second));
+  const latest = await matchCodex({ terminal: { startedAt: 0 }, pid: process.pid, cwd: '/elsewhere', sessionsDir });
+  assert.equal(latest.path, newer);
+});
+
+test('matchCodex finds a conversation by its name, and reads /proc on Linux', async (t) => {
+  const root = tempDir(t);
+  const sessionsDir = path.join(root, 'sessions');
+  const made = new Date(2026, 11, 10, 9, 0, 0).getTime();
+  const hex = made.toString(16).padStart(12, '0');
+  const id = `${hex.slice(0, 8)}-${hex.slice(8)}-7a02-8e04-297bf9c4600c`;
+  const file = path.join(sessionsDir, '2026', '12', '10', `rollout-x-${id}.jsonl`);
+  writeJsonl(file, [metaRecord({ cwd: '/work/alpha', ts: made })]);
+  const index = path.join(root, 'session_index.jsonl');
+  writeJsonl(index, [
+    { id, thread_name: 'Old name' },
+    { id, thread_name: 'Fix the gate' },
+  ]);
+  const look = (title, cwd = '/work/alpha') =>
+    matchCodex({ pid: null, cwd, title, startedAt: made + 5 * 86400000, sessionsDir });
+
+  // Resumed days later, so the start time says nothing.
+  assert.equal((await look('Fix the gate | alpha')).path, file);
+  assert.equal((await look('Fix the gate')).path, file);
+  assert.equal(await look('Old name | alpha'), null);
+  assert.equal(await look('Fix the gate | beta', '/work/beta'), null);
+
+  const procDir = path.join(root, 'proc');
+  fs.mkdirSync(path.join(procDir, '999999', 'fd'), { recursive: true });
+  fs.symlinkSync(file, path.join(procDir, '999999', 'fd', '44'));
+  fs.symlinkSync('/dev/null', path.join(procDir, '999999', 'fd', '0'));
+  const open = await matchCodex({ pid: 999999, cwd: '/elsewhere', sessionsDir, procDir });
+  assert.equal(open.path, file);
 });
 
 test('openCodex maps modern records, dedupes, clips and returns full items', async (t) => {
