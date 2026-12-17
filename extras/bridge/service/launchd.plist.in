@@ -9,6 +9,7 @@
     <string>@NODE@</string>
     <string>@BRIDGE@</string>
     <string>serve</string>
+    <string>--tailscale</string>
   </array>
   <key>WorkingDirectory</key>
   <string>@WORKDIR@</string>

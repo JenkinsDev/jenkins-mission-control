@@ -6,6 +6,7 @@ import {
   inspectServePort,
   parseTailscaleStatus,
   readTailscaleStatus,
+  setupServe,
   TailscaleError,
   tailscaleHttpsUrl,
 } from '../src/server/tailscale.mjs';
@@ -201,6 +202,121 @@ test('tailscale errors do not echo raw stderr', async () => {
     }),
     (err) => err.code === 'serve-failed' && !err.message.includes('tskey-SECRET'),
   );
+});
+
+test('setupServe sets up every port independently and logs each', async () => {
+  const logs = [];
+  const calls = [];
+  const results = await setupServe({
+    ports: [
+      { servePort: 4318, localPort: 4318 },
+      { servePort: 4319, localPort: 4319 },
+    ],
+    status: STATUS_OK,
+    magicDns: 'box.tail.ts.net',
+    ensure: async (args) => {
+      calls.push(args);
+      return { url: tailscaleHttpsUrl(args.magicDns, args.servePort), already: false };
+    },
+    log: (line) => logs.push(line),
+  });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(results, [
+    { servePort: 4318, ok: true, url: 'https://box.tail.ts.net:4318' },
+    { servePort: 4319, ok: true, url: 'https://box.tail.ts.net:4319' },
+  ]);
+  assert.equal(logs.length, 2);
+  assert.match(logs[0], /tailscale\.serve 4318 ok/);
+  assert.match(logs[1], /tailscale\.serve 4319 ok/);
+});
+
+test('setupServe keeps going when the first port fails', async () => {
+  const logs = [];
+  const tried = [];
+  const results = await setupServe({
+    ports: [
+      { servePort: 4318, localPort: 4318 },
+      { servePort: 4319, localPort: 4319 },
+    ],
+    status: STATUS_OK,
+    magicDns: 'box.tail.ts.net',
+    ensure: async ({ servePort }) => {
+      tried.push(servePort);
+      if (servePort === 4318) {
+        throw new TailscaleError(
+          'port-in-use',
+          'Port 4318 is already being served by something else.',
+        );
+      }
+      return { url: 'https://box.tail.ts.net:4319', already: true };
+    },
+    log: (line) => logs.push(line),
+  });
+  assert.deepEqual(tried, [4318, 4319]);
+  assert.equal(results[0].ok, false);
+  assert.equal(results[0].error, 'Port 4318 is already being served by something else.');
+  assert.equal(results[1].ok, true);
+  assert.match(logs[0], /tailscale\.serve 4318 failed: Port 4318/);
+  assert.match(logs[1], /tailscale\.serve 4319 already/);
+});
+
+test('setupServe fails every port without calling ensure when MagicDNS is missing', async () => {
+  let calls = 0;
+  const logs = [];
+  const results = await setupServe({
+    ports: [
+      { servePort: 4318, localPort: 4318 },
+      { servePort: 4319, localPort: 4319 },
+    ],
+    status: STATUS_OK,
+    magicDns: null,
+    ensure: async () => {
+      calls += 1;
+      return { url: 'https://box.tail.ts.net:4318', already: false };
+    },
+    log: (line) => logs.push(line),
+  });
+  assert.equal(calls, 0);
+  assert.equal(results.length, 2);
+  assert.ok(results.every((result) => result.ok === false && result.error));
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /Tailscale has no MagicDNS name for this machine/);
+});
+
+test('setupServe adds the operator hint for access-denied failures', async () => {
+  const logs = [];
+  const results = await setupServe({
+    ports: [{ servePort: 4318, localPort: 4318 }],
+    status: STATUS_OK,
+    magicDns: 'box.tail.ts.net',
+    ensure: async () => {
+      throw new TailscaleError('serve-failed', 'tailscale serve failed (Access denied).');
+    },
+    log: (line) => logs.push(line),
+  });
+  assert.equal(results[0].ok, false);
+  assert.match(logs[0], /Access denied/);
+  assert.match(logs[0], /On Linux run once: sudo tailscale set --operator=\$USER/);
+});
+
+test('setupServe never throws when ensure throws a plain error', async () => {
+  const logs = [];
+  const results = await setupServe({
+    ports: [
+      { servePort: 4318, localPort: 4318 },
+      { servePort: 4319, localPort: 4319 },
+    ],
+    status: STATUS_OK,
+    magicDns: 'box.tail.ts.net',
+    ensure: async () => {
+      throw new Error('boom');
+    },
+    log: (line) => logs.push(line),
+  });
+  assert.equal(results.length, 2);
+  assert.ok(results.every((result) => result.ok === false && result.error === 'boom'));
+  assert.equal(logs.length, 2);
+  assert.match(logs[0], /boom/);
 });
 
 test('pair links carry the https url, code and name', () => {

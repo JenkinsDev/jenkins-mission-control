@@ -6,8 +6,8 @@ import { createBridgeServer } from './src/server/server.mjs';
 import { openStore, resolveStateDir } from './src/server/store.mjs';
 import {
   buildPairLink,
-  ensureTailscaleServe,
   readTailscaleStatus,
+  setupServe,
   tailscaleHttpsUrl,
 } from './src/server/tailscale.mjs';
 
@@ -108,34 +108,10 @@ async function serve({ tailscale }) {
   }
   const ownerLogin = dev ? null : status.login;
   const magicDns = dev ? null : status.magicDns;
-  if (tailscale && !magicDns) {
-    console.error('Tailscale has no MagicDNS name for this machine.');
-    process.exit(1);
-  }
   if (tailscale) {
-    try {
-      await ensureTailscaleServe({
-        port,
-        status,
-        magicDns,
-        log: logLine,
-      });
-    } catch (err) {
-      console.error(err.message);
-      process.exit(1);
-    }
-    try {
-      await ensureTailscaleServe({
-        port: 4319,
-        servePort: 4319,
-        localPort: webPort,
-        status,
-        magicDns,
-        log: logLine,
-      });
-    } catch (err) {
-      console.error(err.message);
-    }
+    const ports = [{ servePort: port, localPort: port }];
+    if (webPort) ports.push({ servePort: 4319, localPort: webPort });
+    await setupServe({ ports, status, magicDns, log: console.error });
   }
 
   const { createHc } = await import('./src/hc/index.mjs');

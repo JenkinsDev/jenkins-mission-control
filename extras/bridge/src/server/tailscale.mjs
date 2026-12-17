@@ -281,6 +281,43 @@ export async function ensureTailscaleServe({
   return { url, already: false };
 }
 
+export async function setupServe({
+  ports,
+  status,
+  magicDns,
+  ensure = ensureTailscaleServe,
+  log = () => {},
+}) {
+  if (!magicDns) {
+    const message = 'Tailscale has no MagicDNS name for this machine.';
+    log(message);
+    return ports.map(({ servePort }) => ({ servePort, ok: false, error: message }));
+  }
+  const results = [];
+  for (const { servePort, localPort } of ports) {
+    try {
+      const result = await ensure({
+        port: localPort,
+        servePort,
+        localPort,
+        status,
+        magicDns,
+      });
+      const state = result?.already ? 'already' : 'ok';
+      log(`${new Date().toISOString()} tailscale.serve ${servePort} ${state}`);
+      results.push({ servePort, ok: true, url: result?.url });
+    } catch (err) {
+      const message = err?.message ?? String(err);
+      const hint = /access denied|permission|not allowed/i.test(message)
+        ? ' On Linux run once: sudo tailscale set --operator=$USER'
+        : '';
+      log(`${new Date().toISOString()} tailscale.serve ${servePort} failed: ${message}${hint}`);
+      results.push({ servePort, ok: false, error: message });
+    }
+  }
+  return results;
+}
+
 export function buildPairLink({ url, code, name }) {
   return (
     'missioncontrol://pair' +

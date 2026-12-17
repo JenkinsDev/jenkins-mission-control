@@ -5,7 +5,7 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=@WORKDIR@
-ExecStart="@NODE@" "@BRIDGE@" serve
+ExecStart="@NODE@" "@BRIDGE@" serve --tailscale
 Environment="PATH=@PATH@"
 Restart=on-failure
 RestartSec=5

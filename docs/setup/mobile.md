@@ -48,8 +48,8 @@ run more than once.
   the user journal. To keep it running while you are logged out, run
   `loginctl enable-linger "$USER"` once.
 
-The service runs `node bridge.mjs serve` with the PATH that ran
-`install.sh`. It never runs `tailscale serve`.
+The service runs `node bridge.mjs serve --tailscale` with the PATH that ran
+`install.sh`, so every start puts the bridge on the tailnet (see below).
 
 Check that the bridge is up:
 
@@ -75,27 +75,32 @@ On Linux, `systemctl --user status mc-bridge.service` and
 
 ## Serve over Tailscale
 
-This is a separate step you run once on each machine. `install.sh` never does
-it.
+The bridge service does this itself each time it starts, on macOS and Linux.
+It runs `tailscale serve` for both of its ports, the same as:
 
 ```sh
 tailscale serve --bg --https=4318 http://127.0.0.1:4318
 tailscale serve --bg --https=4319 http://127.0.0.1:4319
 ```
 
+It first checks that HTTPS certificates are enabled on the tailnet and that
+the ports aren't already serving something else. A port that is already set up
+is left as it is. If a port can't be served, the bridge logs why in
+`bridge.err.log` (macOS) or the user journal (Linux) and keeps running on this
+machine; the phone can't reach it until that's fixed.
+
+Two things it can't do for you:
+
+- HTTPS certificates must be enabled in the Tailscale admin console.
+- On Linux, `tailscale serve` needs your user to be Tailscale's operator. Run
+  `sudo tailscale set --operator=$USER` once, then restart the bridge.
+
 Check it with `tailscale serve status`. The bridge is then at
 `https://<machine>.<tailnet>.ts.net:4318`. Port 4319 carries local web pages
 (a dev server on `localhost`) that the phone opens from a chat link. It only
 answers a paired phone: the phone asks the bridge for a one-time link, which
-sets a cookie for that page. Without the 4319 line, those links tell you to
-run it. HTTPS certificates must be enabled
-in the Tailscale admin console first. Use Serve, not Funnel: Funnel would
+sets a cookie for that page. Serve keeps both, never Funnel: Funnel would
 publish the bridge to the public internet.
-
-When you run the bridge by hand, `node bridge.mjs serve --tailscale` runs the
-same `tailscale serve` commands after checking the HTTPS capability and that
-the ports aren't already serving something else. The login service runs plain
-`serve` and leaves this step to you.
 
 ## Build and install the app
 

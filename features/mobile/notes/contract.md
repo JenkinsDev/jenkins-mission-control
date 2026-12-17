@@ -245,9 +245,9 @@ with `Host: localhost:<port>`; nothing is rewritten. A new ticket moves the
 cookie to its port. Revoking a device ends its cookies. Hello lists `web` in
 `features` once 4319 is listening.
 
-Port 4319 is put on the tailnet the same way as 4318: once by hand with
-`tailscale serve --bg --https=4319 http://127.0.0.1:4319`, or by
-`node bridge.mjs serve --tailscale`, which now sets up both ports. When
+Port 4319 is put on the tailnet the same way as 4318: the login service runs
+`node bridge.mjs serve --tailscale`, which sets up both ports on every start
+and only logs a failure. When
 `tailscale serve status` shows nothing on 4319, `web.open` answers
 `unavailable` with that command in its message, so the phone can show it.
 
