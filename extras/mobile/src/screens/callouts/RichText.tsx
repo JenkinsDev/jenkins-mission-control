@@ -22,6 +22,8 @@ export interface InlineRichProps {
   style?: StyleProp<TextStyle>;
   onLink: (url: string) => void;
   boldColor?: string;
+  /** Clamps the text, like the mock's -webkit-line-clamp. */
+  numberOfLines?: number;
 }
 
 function inlineNodes(
@@ -80,12 +82,17 @@ export function InlineRichText({
   style,
   onLink,
   boldColor,
+  numberOfLines,
 }: InlineRichProps) {
   const nodes = useMemo(
     () => parts ?? parseInline(text ?? ''),
     [parts, text],
   );
-  return <Text style={style}>{inlineNodes(nodes, onLink, 'i', boldColor)}</Text>;
+  return (
+    <Text style={style} numberOfLines={numberOfLines} ellipsizeMode={numberOfLines ? 'tail' : undefined}>
+      {inlineNodes(nodes, onLink, 'i', boldColor)}
+    </Text>
+  );
 }
 
 function BlockView({

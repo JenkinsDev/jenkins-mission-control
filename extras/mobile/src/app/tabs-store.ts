@@ -22,11 +22,13 @@ export function pageForTab(tab: TabName): PageIndex | null {
   switch (tab) {
     case 'inbox':
       return 0;
+    case 'callouts':
+      return 1;
     case 'spaces':
     case 'usage':
-      return 1;
-    case 'kanban':
       return 2;
+    case 'kanban':
+      return 3;
     case 'new':
       return null;
   }
@@ -35,7 +37,8 @@ export function pageForTab(tab: TabName): PageIndex | null {
 /** The tab name kept in the store for a page the user swiped to. */
 export function tabForPage(page: PageIndex): TabName {
   if (page === 0) return 'inbox';
-  if (page === 1) return 'spaces';
+  if (page === 1) return 'callouts';
+  if (page === 2) return 'spaces';
   return 'kanban';
 }
 

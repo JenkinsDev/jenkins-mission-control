@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
 import { terminalKey } from '../../core/index.ts';
 import { ProgramIcon, fontFamilies, rd, rdRadii } from '../../ui';
@@ -6,12 +7,11 @@ import { useLinks } from '../agent/useLinks.ts';
 import { InlineRichText, LinkNotice } from '../callouts/RichText.tsx';
 import {
   agentAge,
-  calloutAge,
   programKey,
   withAlpha,
 } from '../callouts/model.ts';
 import type { AgentView } from '../callouts/useAgents.ts';
-import type { HomeNoteItem } from './model.ts';
+import type { CalloutsLink } from './model.ts';
 
 function SpaceMark({ agent }: { agent: AgentView }) {
   const letter = Array.from(agent.spaceName.trim())[0]?.toUpperCase() ?? '?';
@@ -24,6 +24,43 @@ function SpaceMark({ agent }: { agent: AgentView }) {
 
 function hasSpace(agent: AgentView): boolean {
   return agent.present && agent.spaceName.length > 0;
+}
+
+/** "2 decisions in Callouts": leads Needs you while decisions are open, and opens Callouts. */
+export function CalloutsLinkRow({
+  link,
+  onPress,
+}: {
+  link: CalloutsLink;
+  onPress: () => void;
+}) {
+  const icon = {
+    fill: 'none',
+    stroke: rd.needs,
+    strokeWidth: 1.75,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+  };
+  return (
+    <Pressable
+      style={styles.link}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${link.title}. ${link.subtitle}`}
+    >
+      <Svg width={20} height={20} viewBox="0 0 24 24">
+        <Path d="m3 11 18-5v12L3 14v-3z" {...icon} />
+        <Path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" {...icon} />
+      </Svg>
+      <View style={styles.linkTx}>
+        <Text style={styles.linkTitle}>{link.title}</Text>
+        <Text style={styles.linkSub}>{link.subtitle}</Text>
+      </View>
+      <Svg width={18} height={18} viewBox="0 0 24 24">
+        <Path d="m9 18 6-6-6-6" {...icon} />
+      </Svg>
+    </Pressable>
+  );
 }
 
 export function EmptyCard({ text }: { text: string }) {
@@ -120,37 +157,6 @@ export function StalledRow({
   );
 }
 
-export function ReadNoteRow({
-  item,
-  first,
-  now,
-  onPress,
-}: {
-  item: HomeNoteItem;
-  first: boolean;
-  now: number;
-  onPress: () => void;
-}) {
-  const { agent, callout, machineId } = item;
-  const { onLink, message } = useLinks(terminalKey(machineId, callout.agent));
-  return (
-    <Pressable
-      style={[styles.row, first ? null : styles.rowDivider]}
-      onPress={onPress}
-      accessibilityRole="button"
-    >
-      {hasSpace(agent) ? <SpaceMark agent={agent} /> : null}
-      <View style={styles.tx}>
-        <InlineRichText text={callout.title} style={styles.nm} onLink={onLink} />
-        <Text style={[styles.meta, styles.metaRead]}>
-          Note from {agent.title} {'\u00b7'} {calloutAge(callout.created_at, now)}
-        </Text>
-        <LinkNotice message={message} />
-      </View>
-    </Pressable>
-  );
-}
-
 export function ReadAgentRow({
   agent,
   first,
@@ -219,6 +225,36 @@ export function RunningRow({
 }
 
 const styles = StyleSheet.create({
+  // Round 32's .link: color-mix(in srgb, #f0849a 12%, rgba(17,18,30,.96)) computes to
+  // rgba(45,32,45,0.965); the border is color-mix(#f0849a 30%, transparent).
+  link: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 16,
+    backgroundColor: 'rgba(45,32,45,0.965)',
+    borderWidth: 1,
+    borderColor: 'rgba(240,132,154,0.3)',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  linkTx: {
+    flex: 1,
+    minWidth: 0,
+  },
+  linkTitle: {
+    fontFamily: fontFamilies.medium,
+    fontSize: 14,
+    lineHeight: 18,
+    color: rd.text,
+  },
+  linkSub: {
+    marginTop: 2,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.dim,
+  },
   card: {
     borderRadius: rdRadii.card,
     backgroundColor: rd.card,

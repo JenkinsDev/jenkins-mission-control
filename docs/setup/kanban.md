@@ -68,6 +68,11 @@ A decision can carry `options`, a list of 2 to 6 short strings set when it is
 posted. The views show the options as buttons, and the answer stays free
 text, so you can still write anything else.
 
+The server only stores an answer and doesn't tell the agent. Each view
+sends it to the agent's terminal itself, as `Answer to your decision #<id>
+"<title>": <answer>`. The desktop inbox does this with `hc send`, and the
+phone queues it in its outbox.
+
 ## MCP
 `config/skillshare.yaml` has one `mcp.servers.kanban` entry with the URL
 `http://127.0.0.1:4317/mcp`. `skillshare sync` (run by `install.sh`) writes

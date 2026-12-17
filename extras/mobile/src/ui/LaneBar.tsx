@@ -7,12 +7,21 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { fontFamilies, rd } from '../../ui';
-import { HOME_SECTIONS, laneFlex } from './model.ts';
+import { fontFamilies } from './theme';
+import { rd } from './tokens';
 
 // CSS `transition: opacity .3s` uses the default `ease` curve.
 const CSS_EASE = Easing.bezier(0.25, 0.1, 0.25, 1);
 const DIM = 0.45;
+
+/**
+ * A lane's share of the colour bar. The square root keeps a busy lane from
+ * squeezing the others, and an empty lane keeps half a share so it can still be tapped.
+ * Counts 1, 0, 4 and 1 give the mock's 1, 0.5, 2 and 1.
+ */
+export function laneFlex(count: number): number {
+  return Math.max(0.5, Math.sqrt(Math.max(0, count)));
+}
 
 function Segment({
   color,
@@ -47,36 +56,45 @@ function Segment({
   );
 }
 
+export interface LaneBarLane {
+  key: string;
+  title: string;
+  color: string;
+  count: number;
+}
+
+export interface LaneBarLabel {
+  key: string;
+  count: number;
+  /** The words after the count, such as "to read". */
+  text: string;
+}
+
 export interface LaneBarProps {
-  counts: readonly number[];
+  lanes: readonly LaneBarLane[];
+  labels: readonly LaneBarLabel[];
   activeIndex: number;
   onSelect: (index: number) => void;
 }
 
 /** The colour bar that works as the lane tabs, and the count line under it. */
-export function LaneBar({ counts, activeIndex, onSelect }: LaneBarProps) {
-  const labelled = HOME_SECTIONS.map((section, index) => ({
-    key: section.key,
-    text: section.title.toLowerCase(),
-    count: counts[index] ?? 0,
-  })).filter((entry) => entry.count > 0);
-
+export function LaneBar({ lanes, labels, activeIndex, onSelect }: LaneBarProps) {
   return (
     <View>
       <View style={styles.bar}>
-        {HOME_SECTIONS.map((section, index) => (
+        {lanes.map((lane, index) => (
           <Segment
-            key={section.key}
-            color={section.color}
-            flex={laneFlex(counts[index] ?? 0)}
+            key={lane.key}
+            color={lane.color}
+            flex={laneFlex(lane.count)}
             active={index === activeIndex}
-            label={`${section.title}: ${counts[index] ?? 0}`}
+            label={`${lane.title}: ${lane.count}`}
             onPress={() => onSelect(index)}
           />
         ))}
       </View>
       <View style={styles.barl}>
-        {labelled.map((entry) => (
+        {labels.map((entry) => (
           <Text key={entry.key} style={styles.barlText}>
             <Text style={styles.barlCount}>{entry.count}</Text> {entry.text}
           </Text>
@@ -99,9 +117,10 @@ const styles = StyleSheet.create({
     flex: 1,
     borderRadius: 5,
   },
+  // Round 32 sets the counts 14 apart from the left, where round 31 spread them out.
   barl: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    gap: 14,
     marginHorizontal: 16,
     height: 16,
   },

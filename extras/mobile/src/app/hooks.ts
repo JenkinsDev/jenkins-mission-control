@@ -11,6 +11,7 @@ import type {
   OutboxItem,
   UsageSnapshot,
 } from '../core/index.ts';
+import { answerMessage } from '../core/index.ts';
 
 export const CoreContext = createContext<Core | null>(null);
 
@@ -77,14 +78,27 @@ export function useCalloutActions(): {
   close(machineId: string, id: number): Promise<void>;
   markRead(machineId: string, id: number): Promise<void>;
 } {
-  const { callouts } = useCore();
+  const { callouts, outbox } = useCore();
   return useMemo(
     () => ({
-      answer: (machineId: string, id: number, answer: string) =>
-        callouts.answer(machineId, id, answer),
+      // The kanban server only stores the answer, so it is also sent to the agent's
+      // chat, as the desktop inbox does.
+      answer: async (machineId: string, id: number, answer: string) => {
+        await callouts.answer(machineId, id, answer);
+        const callout = callouts
+          .getSnapshot()
+          .machines.find((machine) => machine.machineId === machineId)
+          ?.callouts.find((entry) => entry.id === id);
+        if (!callout) return;
+        outbox.enqueue({
+          environment: machineId,
+          terminal: callout.agent,
+          text: answerMessage(callout, answer),
+        });
+      },
       close: (machineId: string, id: number) => callouts.close(machineId, id),
       markRead: (machineId: string, id: number) => callouts.markRead(machineId, id),
     }),
-    [callouts],
+    [callouts, outbox],
   );
 }

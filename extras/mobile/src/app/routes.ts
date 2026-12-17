@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 
-export type TabName = 'inbox' | 'kanban' | 'new' | 'spaces' | 'usage';
+export type TabName = 'inbox' | 'callouts' | 'kanban' | 'new' | 'spaces' | 'usage';
 
 export interface AgentParams {
   environment: string;

@@ -41,6 +41,7 @@ import {
   tabForPage,
   useTabsState,
 } from './tabs-store';
+import { CalloutsScreen } from '../screens/callouts';
 import { EnvironmentsScreen } from '../screens/environments';
 import { FirstRunScreen, PairScreen } from '../screens/pairing';
 import { HomeScreen } from '../screens/home';
@@ -89,6 +90,9 @@ const STACK_OPTIONS: NativeStackNavigationOptions = {
 // usePageInsets adds its own 16; the mock's page scroll padding-bottom is 110.
 const PAGE_BOTTOM_CLEARANCE = 94;
 
+// Agents, Callouts, Environments and Kanban.
+const LAST_PAGE = 3;
+
 function TabsScreen() {
   const { tab, newKey, newParams } = useTabsState();
   const insets = useSafeAreaInsets();
@@ -125,14 +129,14 @@ function TabsScreen() {
   );
 
   const syncPage = useCallback((raw: number) => {
-    const next = Math.max(0, Math.min(2, Math.round(raw))) as PageIndex;
+    const next = Math.max(0, Math.min(LAST_PAGE, Math.round(raw))) as PageIndex;
     targetPageRef.current = next;
     setTab(tabForPage(next));
   }, []);
 
   const closePlus = useCallback(() => {
     setPlus({ open: false, form: null });
-    const current = Math.max(0, Math.min(2, Math.round(page.value))) as PageIndex;
+    const current = Math.max(0, Math.min(LAST_PAGE, Math.round(page.value))) as PageIndex;
     targetPageRef.current = current;
     setTab(tabForPage(current));
   }, [page]);
@@ -239,10 +243,10 @@ function TabsScreen() {
             contentContainerStyle={styles.pagesContent}
             horizontal
             pagingEnabled
-            // On Kanban and Agents, sideways swipes move between lanes (decision #18). Pulling past
-            // the edge lane, or the dock, changes page. Two nested sideways scrollers fight on Android.
-            // Agents is the tab named 'inbox' in tabs-store.
-            scrollEnabled={tab !== 'kanban' && tab !== 'inbox'}
+            // On Agents, Callouts and Kanban, sideways swipes move between lanes (decision #18).
+            // Pulling past the edge lane, or the dock, changes page. Two nested sideways scrollers
+            // fight on Android. Agents is the tab named 'inbox' in tabs-store.
+            scrollEnabled={tab !== 'kanban' && tab !== 'inbox' && tab !== 'callouts'}
             bounces={false}
             showsHorizontalScrollIndicator={false}
             scrollEventThrottle={16}
@@ -251,7 +255,10 @@ function TabsScreen() {
             <View style={[styles.page, { width }]}>
               <HomeScreen />
             </View>
-            {/* Home and Environments handle the status bar themselves, so they scroll under it. */}
+            <View style={[styles.page, { width }]}>
+              <CalloutsScreen />
+            </View>
+            {/* Agents, Callouts and Environments handle the status bar themselves, so they scroll under it. */}
             <View style={[styles.page, { width }]}>
               <EnvironmentsScreen />
             </View>

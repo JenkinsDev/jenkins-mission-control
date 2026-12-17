@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createCallouts } from "../callouts.ts";
+import { answerMessage, createCallouts } from "../callouts.ts";
 import type { Callout } from "../callouts.ts";
 import { createKanban } from "../kanban.ts";
 import type { EnvironmentInfo } from "../protocol.ts";
@@ -224,4 +224,11 @@ test("callouts are asked for again on an interval, without a board rev change", 
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(calls.length, after);
   kanban.dispose();
+});
+
+test("answerMessage matches the text the desktop inbox sends", () => {
+  assert.equal(
+    answerMessage({ id: 7, title: "Push main?" }, "Push main."),
+    'Answer to your decision #7 "Push main?": Push main.',
+  );
 });

@@ -1,32 +1,12 @@
 import { useMemo } from 'react';
 
 import { useCore, useInbox } from '../../app/hooks.ts';
-import type { InboxCard, InboxStatus, Space } from '../../core/index.ts';
+import type { InboxCard, Space } from '../../core/index.ts';
 import { resolveSpaceColor } from '../../ui';
+import { agentKey, lookupAgent, type AgentIndex, type AgentView } from './agents.ts';
 
-export interface AgentView {
-  key: string;
-  machineId: string;
-  machineName: string;
-  address: string;
-  present: boolean;
-  title: string;
-  program: string | null;
-  spaceId: string | null;
-  spaceName: string;
-  spaceColor: string;
-  status: InboxStatus | null;
-  message: string | null;
-  since: number | null;
-  tabName: string;
-  offline: boolean;
-}
-
-export type AgentIndex = Map<string, AgentView>;
-
-export function agentKey(machineId: string, address: string): string {
-  return `${machineId}\u0000${address}`;
-}
+export { agentKey, lookupAgent };
+export type { AgentIndex, AgentView };
 
 function programOf(card: InboxCard): string | null {
   const terminal = card.terminal.program;
@@ -78,33 +58,6 @@ export function useAgentIndex(): AgentIndex {
     }
     return buildAgentIndex(cards, spacesByMachine);
   }, [core, inbox]);
-}
-
-export function lookupAgent(
-  index: AgentIndex,
-  machineId: string,
-  address: string,
-  machineName: string,
-): AgentView {
-  const found = index.get(agentKey(machineId, address));
-  if (found) return found;
-  return {
-    key: agentKey(machineId, address),
-    machineId,
-    machineName,
-    address,
-    present: false,
-    title: address,
-    program: null,
-    spaceId: null,
-    spaceName: '',
-    spaceColor: resolveSpaceColor(null),
-    status: null,
-    message: null,
-    since: null,
-    tabName: '',
-    offline: false,
-  };
 }
 
 export function useCalloutAgent(

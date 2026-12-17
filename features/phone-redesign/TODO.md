@@ -139,3 +139,9 @@ Agreed 2026-12-17: fresh look from a design round, and much smoother but correct
 ## New space
 - [x] space.create in the contract and bridge, with tests; New space form in the + sheet (MC-44)
 - [ ] Restart the bridge, then on the phone: make a space with a name and a folder, check it shows in Herdr with that name
+
+## Callouts page and icon dock
+- [x] Design round r32: a Callouts page of its own, and icons in the dock (design/phone-ui-r32.html)
+- [x] User picks a direction: Lanes (decision #64)
+- [x] Build: Callouts page with lanes, icon dock with badge, Agents without callouts (MC-46)
+- [ ] On the phone: dock icons and pill, badge, answer a decision inline, edge pulls between all four pages

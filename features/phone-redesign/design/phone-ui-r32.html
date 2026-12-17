@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone UI r32: Callouts page and icon dock</title>
+<style>
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-SemiBold.ttf"); font-weight: 600; }
+:root { --needs: #f0849a; --stalled: #e8b06a; --read: #86aaf0; --running: #72d0c2; --idle: #7d7b93; --text: #f1eff8; --muted: #c9c7da; --dim: #a3a1b8; --faint: #8a889f; --card: rgba(17,18,30,.96); --spring: cubic-bezier(.34,1.3,.5,1); --ease: cubic-bezier(.2,.7,.2,1); }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; }
+body { background: #050509; color: var(--text); font-family: Geist, system-ui, sans-serif; padding: 28px 24px 80px; }
+h1 { font-size: 22px; font-weight: 600; }
+.lead { color: #a0a0aa; font-size: 14px; line-height: 20px; margin-top: 6px; max-width: 1000px; }
+.row { display: flex; flex-wrap: wrap; gap: 28px; margin-top: 22px; }
+.col { width: 360px; }
+.col > b { display: block; font-size: 15px; font-weight: 600; }
+.col > span { display: block; color: #a0a0aa; font-size: 12.5px; line-height: 18px; margin: 3px 0 12px; min-height: 54px; }
+
+.phone { width: 360px; height: 760px; border-radius: 42px; overflow: hidden; position: relative; background: #0b0c14; box-shadow: 0 0 0 9px #101015, 0 0 0 10px #2c2c36; }
+.glow { position: absolute; inset: 0 0 auto 0; height: 320px; background: radial-gradient(120% 80% at 30% -10%, rgba(111,149,236,.30), transparent 60%), radial-gradient(90% 60% at 90% 0%, rgba(168,70,94,.20), transparent 60%); pointer-events: none; }
+.page { position: absolute; inset: 0; display: none; flex-direction: column; padding-top: 30px; }
+.page.on { display: flex; }
+.top { position: relative; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 4px 16px 6px; flex: none; }
+.top .t { flex: 1; font-size: 26px; font-weight: 600; letter-spacing: -.3px; }
+svg { display: block; }
+.logo { width: 16px; height: 16px; display: inline-grid; place-items: center; flex: 0 0 auto; }
+.logo img { width: 13px; height: 13px; }
+.meta { font-size: 12.5px; color: var(--faint); margin-top: 3px; line-height: 17px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.scroll { position: relative; z-index: 1; flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 110px; scrollbar-width: none; }
+.scroll::-webkit-scrollbar { display: none; }
+.empty { border-radius: 16px; background: var(--card); border: 1px solid rgba(255,255,255,.06); padding: 14px 16px; font-size: 14px; color: var(--dim); }
+.botfade { position: absolute; left: 0; right: 0; bottom: 0; height: 110px; z-index: 5; pointer-events: none; background: linear-gradient(rgba(11,12,20,0), #0b0c14 60%); }
+
+/* Lanes: round 31 design B, the colour bar as tabs */
+.bar { position: relative; z-index: 2; display: flex; gap: 4px; margin: 6px 16px 4px; height: 10px; flex: none; }
+.bar i { border-radius: 5px; opacity: .45; transition: opacity .3s; cursor: pointer; }
+.bar i.on { opacity: 1; }
+.barl { position: relative; z-index: 2; display: flex; gap: 14px; margin: 0 16px; font-size: 12px; color: var(--faint); flex: none; }
+.barl b { color: var(--text); font-weight: 600; }
+.lanes { position: relative; z-index: 1; flex: 1; min-height: 0; display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 10px 14px 0; scrollbar-width: none; }
+.lanes::-webkit-scrollbar { display: none; }
+.lane { flex: none; width: 302px; scroll-snap-align: start; scroll-margin-left: 14px; display: flex; flex-direction: column; min-height: 0; }
+.lane .body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 110px; scrollbar-width: none; }
+.lane .body::-webkit-scrollbar { display: none; }
+.sect { font-size: 22px; font-weight: 600; letter-spacing: -.2px; margin: 8px 2px 10px; display: flex; align-items: baseline; gap: 8px; }
+.sect span { font-size: 13px; font-weight: 500; color: var(--faint); }
+
+/* Cards */
+.ac { border-radius: 16px; background: var(--card); border: 1px solid rgba(255,255,255,.06); overflow: hidden; margin-bottom: 8px; cursor: pointer; }
+.ac .band { padding: 6px 14px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.ac .in { padding: 11px 14px 12px; }
+.who { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); line-height: 18px; }
+.ac .q { margin-top: 6px; font-size: 15px; line-height: 21px; font-weight: 600; }
+.ac .lead2 { margin-top: 5px; font-size: 13.5px; line-height: 19px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ckind { font-size: 12px; font-weight: 600; margin-top: 8px; }
+.ckind.needs { color: var(--needs); } .ckind.read { color: var(--read); }
+.run { display: flex; align-items: center; gap: 10px; }
+.run .tx { flex: 1; min-width: 0; }
+.run .nm { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.run .st { margin-top: 3px; font-size: 12.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dot.running { background: var(--running); animation: pulse 1.8s ease infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(114,208,194,.55); } 100% { box-shadow: 0 0 0 7px rgba(114,208,194,0); } }
+.link { display: flex; align-items: center; gap: 10px; border-radius: 16px; background: color-mix(in srgb, var(--needs) 12%, var(--card)); border: 1px solid color-mix(in srgb, var(--needs) 30%, transparent); padding: 12px 14px; margin-bottom: 8px; cursor: pointer; font-size: 14px; font-weight: 500; }
+.link .tx { flex: 1; }
+.link .tx small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--dim); font-weight: 400; }
+.link svg { color: var(--needs); }
+
+/* Callout rows and decisions, from round 29 */
+.opts { display: flex; flex-direction: column; gap: 6px; margin-top: 11px; }
+.opt { text-align: left; border: 1.5px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04); color: var(--text); font: 500 14px Geist; line-height: 19px; padding: 10px 12px; border-radius: 10px; cursor: pointer; }
+.opt.on { border-color: var(--needs); background: color-mix(in srgb, var(--needs) 14%, transparent); }
+.opts.done .opt { cursor: default; color: var(--muted); }
+.opts.done .opt.on { color: var(--text); }
+.drow { display: flex; gap: 8px; margin-top: 8px; }
+.drow button { flex: 1; height: 40px; border: 0; border-radius: 10px; font: 600 14px Geist; cursor: pointer; background: rgba(255,255,255,.07); color: var(--text); }
+.drow .b-send { background: var(--needs); color: #2a0d14; display: none; }
+.dec.picked .b-send { display: block; }
+.dec.picked .b-other { display: none; }
+.cst { font-size: 12.5px; font-weight: 600; margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cst.needs { color: var(--needs); } .cst.read { color: var(--read); } .cst.done { color: var(--faint); font-weight: 500; }
+.clist { border-radius: 16px; background: var(--card); border: 1px solid rgba(255,255,255,.06); overflow: hidden; margin-bottom: 8px; }
+.cr { padding: 11px 16px; cursor: pointer; }
+.cr + .cr { border-top: 1px solid rgba(255,255,255,.05); }
+.cr .t { font-size: 14.5px; font-weight: 500; line-height: 19px; }
+.cr .meta { margin-top: 2px; }
+
+/* B: one list with sections */
+.sec { padding: 18px 6px 8px; font-size: 13.5px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.sec i { width: 8px; height: 8px; border-radius: 50%; }
+.sec span { color: var(--faint); font-weight: 500; }
+.vB .scroll { padding-left: 12px; padding-right: 12px; }
+.vB .psub { font-size: 13px; color: var(--dim); padding: 0 16px 2px; flex: none; position: relative; z-index: 2; }
+
+/* C: feed */
+.chips { position: relative; z-index: 2; display: flex; gap: 6px; padding: 8px 16px 4px; flex: none; }
+.chips button { height: 32px; padding: 0 12px; border-radius: 16px; border: 0; background: rgba(255,255,255,.06); color: var(--dim); font: 500 13px Geist; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.chips button.on { background: rgba(255,255,255,.16); color: var(--text); }
+.chips button b { font-weight: 600; color: var(--needs); }
+.vC .scroll { padding: 6px 12px 110px; }
+.fi { position: relative; display: flex; gap: 12px; padding: 12px 14px 12px 12px; border-radius: 16px; background: var(--card); border: 1px solid rgba(255,255,255,.06); margin-bottom: 8px; cursor: pointer; }
+.fi .rail { width: 3px; border-radius: 2px; flex: none; background: rgba(255,255,255,.08); }
+.fi.needs .rail { background: var(--needs); } .fi.unread .rail { background: var(--read); }
+.fi .tx { flex: 1; min-width: 0; }
+.fi .t { font-size: 15px; font-weight: 500; line-height: 20px; margin-top: 4px; }
+.fi.unread .t, .fi.needs .t { font-weight: 600; }
+.fi .lead2 { margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.fi .when { margin-left: auto; font-size: 12px; color: var(--faint); }
+.fi.done .t { color: var(--muted); }
+.day { font-size: 12.5px; font-weight: 600; color: var(--faint); padding: 8px 4px 8px; }
+
+/* Placeholder pages */
+.ph { margin: 12px 16px; }
+
+/* Docks */
+.dock { position: absolute; left: 0; right: 0; bottom: 16px; z-index: 6; display: flex; justify-content: center; align-items: center; gap: 10px; pointer-events: none; }
+.pager { pointer-events: auto; position: relative; display: flex; height: 48px; padding: 4px; border-radius: 24px; background: rgba(17,18,30,.96); border: 1px solid rgba(255,255,255,.08); }
+.pager button { position: relative; z-index: 1; border: 0; background: none; color: var(--dim); font: 500 13.5px Geist; cursor: pointer; transition: color .2s; display: flex; align-items: center; justify-content: center; gap: 7px; }
+.pager svg.ico { width: 22px; height: 22px; stroke: currentColor; stroke-width: 1.75; fill: none; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.badge { position: absolute; top: 3px; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px; background: var(--needs); color: #2a0d14; font: 600 11px/17px Geist; text-align: center; box-shadow: 0 0 0 2px rgba(17,18,30,1); }
+.badge.zero { display: none; }
+.plus { pointer-events: auto; width: 48px; height: 48px; border-radius: 24px; border: 0; background: #e9e7f3; color: #11121c; display: grid; place-items: center; cursor: pointer; transition: transform .3s var(--spring); }
+.plus:active { transform: scale(.9); }
+.plus svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 2.4; fill: none; stroke-linecap: round; }
+/* A: icons only, light highlight slides under the active icon */
+.dA .pager button { width: 56px; }
+.dA .pager button.on { color: var(--text); }
+.dA .hl { position: absolute; top: 4px; bottom: 4px; left: 4px; width: 56px; border-radius: 20px; background: rgba(255,255,255,.12); transition: transform .42s var(--spring); }
+.dA .badge { left: 31px; }
+/* B: icons, and the active page shows its name */
+.dB .pager { gap: 0; }
+.dB .pager button { flex: none; width: 42px; padding: 0 0 0 10px; justify-content: flex-start; border-radius: 20px; overflow: hidden; white-space: nowrap; transition: width .42s var(--spring), background .2s, color .2s; }
+.dB .pager button.on { width: var(--w); background: rgba(255,255,255,.12); color: var(--text); }
+.dB .pager button .lb { opacity: 0; transition: opacity .2s; }
+.dB .pager button.on .lb { opacity: 1; }
+.dB .badge { left: 24px; }
+/* C: icons only, a short bar slides under the active icon */
+.dC .pager button { width: 58px; color: var(--faint); }
+.dC .pager button.on { color: var(--text); }
+.dC .hl { position: absolute; bottom: 6px; left: 4px; width: 58px; height: 3px; display: flex; justify-content: center; transition: transform .42s var(--spring); }
+.dC .hl::after { content: ""; width: 18px; height: 3px; border-radius: 2px; background: var(--text); }
+.dC .pager button svg.ico { margin-top: -4px; }
+.dC .badge { left: 33px; top: 2px; }
+
+/* Sheet: the one shared sheet */
+.nsheet { position: absolute; inset: 0; z-index: 8; background: rgba(6,7,12,.6); opacity: 0; pointer-events: none; transition: opacity .25s; }
+.nsheet.open { opacity: 1; pointer-events: auto; }
+.nsheet .sh { position: absolute; left: 0; right: 0; bottom: 0; max-height: 86%; overflow-y: auto; border-radius: 20px 20px 0 0; background: #12131f; border-top: 1px solid rgba(255,255,255,.08); padding: 10px 18px 26px; transform: translateY(100%); transition: transform .42s var(--spring); scrollbar-width: none; }
+.nsheet.open .sh { transform: none; }
+.nsheet .grab { width: 40px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.2); margin: 0 auto 12px; }
+.cdh { font-size: 12.5px; color: var(--faint); }
+.sh h3.ct { font-size: 20px; line-height: 26px; margin: 4px 0 6px; font-weight: 600; }
+.cwho { display: flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--muted); margin-top: 2px; }
+.mdb { margin: 12px 0 4px; font-size: 14px; line-height: 20px; color: var(--muted); }
+.mdb p { margin: 0 0 8px; } .mdb ul { margin: 0 0 8px; padding-left: 18px; } .mdb li { margin-bottom: 4px; } .mdb b { color: var(--text); }
+.crow { padding: 10px 0; border-top: 1px solid rgba(255,255,255,.07); }
+.crow .cl { font-size: 12px; color: var(--faint); margin-bottom: 6px; }
+.sh .opts { margin-top: 0; }
+.ghost { display: block; width: 100%; margin-top: 8px; height: 42px; border: 0; border-radius: 10px; background: rgba(255,255,255,.06); color: var(--text); font: 500 14px Geist; cursor: pointer; }
+.note { margin-top: 14px; font-size: 12.5px; line-height: 18px; color: #a0a0aa; }
+</style>
+</head>
+<body>
+<h1>Round 32: a Callouts page, and a dock of icons</h1>
+<p class="lead">Callouts leave Agents and get their own page, the second one in the dock. The callouts are real, read from the kanban server on David’s MacBook Pro. Two decisions (t94’s MC-43 and t102’s VO-27) and t94 and t102’s last four notes are shown as they looked before you answered and read them, so the open states have something in them. Tap the dock to change pages, swipe or tap the colour bar to change lanes, and tap a callout to open its sheet. Answering a decision moves it to the answered pile and lowers the badge.</p>
+
+<div class="row" id="row"></div>
+
+<script>
+// Real callouts from GET /callouts on 2026-12-17. Shown as they looked while open: see OPENED and UNREAD.
+const RAW = [{"id": 63, "kind": "note", "agent": "t94", "card": null, "title": "Old-app screenshots left out of the commit", "body": "I committed and pushed everything else (c84980a, e2873ee). The folder features/phone-redesign/design/current/ is still untracked on purpose. It holds screenshots of the old app, and 5-usage.png shows your email address, so I did not push them to GitHub. Delete the folder, or tell me to commit it without that one image.", "created_at": 1797541406346, "read_at": 1797541835100, "closed_at": null, "answer": null, "options": null}, {"id": 62, "kind": "note", "agent": "t94", "card": "MC-44", "title": "New space is built but not tried against the real Herdr app", "body": "Bridge and phone tests pass. I did not make a real space on your desktop. So it is unchecked whether Herdr picks up the new tab within 5 seconds and keeps the name and folder. The bridge needs a restart to offer space.create: launchctl kickstart -k gui/$(id -u)/com.jenkins.mission-control.bridge. Until then the form says the bridge needs updating.", "created_at": 1797541162527, "read_at": 1797541854676, "closed_at": null, "answer": null, "options": null}, {"id": 61, "kind": "note", "agent": "t102", "card": "VO-4", "title": "The second batch is saved locally at 8c32ff16", "body": "All three workers closed. I verified filtered venue reports and split-analysis CLI parity on synthetic data. The research tools passed 223 tests and 108 subtests. The integrity checks passed 13 tests. Lint and types passed. Main is clean, 163 commits ahead of origin. No push or deployment.", "created_at": 1797541156652, "read_at": 1797541872388, "closed_at": null, "answer": null, "options": null}, {"id": 60, "kind": "note", "agent": "t94", "card": null, "title": "Choices made without a mock in the Agents page, + sheet and mic button", "body": "None of this has been checked on a phone yet.\n\n- **Agents bar:** a segment is sized by the square root of its lane's count, with a floor so an empty lane still shows. The count line under it leaves out lanes at zero.\n- **+ sheet:** offline machines show as dimmed chips. The model id beside Model is gone, as in the mock. A board shows its machine name only when two boards share a name.\n- **Mic button:** it is a light grey circle when idle and a pink one with a soft pulse while listening. It goes beside Send.\n- **Voice input** needs a new phone build. The command is in the chat.", "created_at": 1797541072693, "read_at": 1797541884763, "closed_at": null, "answer": null, "options": null}, {"id": 59, "kind": "note", "agent": "t102", "card": "VO-27", "title": "Three more Flash workers are handling offline checks", "body": "The next batch covers the split analysis tool reading files on import, FIFO accounting for position reversals, and separation of live, paper and simulated reports. I built a synthetic command-line baseline to check that the split analysis still produces identical output. Decisions #55 and #56 remain separate.", "created_at": 1797541010985, "read_at": 1797541891479, "closed_at": null, "answer": null, "options": null}, {"id": 58, "kind": "decision", "agent": "t94", "card": "MC-43", "title": "Delete the old New agent and New card screens?", "body": "The + sheet now has its own New agent and New card forms. These files are no longer used by anything: screens/new/index.tsx (the old New agent screen), its MachinePicker, WherePicker, AgentPicker and ModelPicker, and screens/kanban/NewCardSheet.tsx. The forms still use the shared logic in screens/new (rules, start, search, folder search).\n\n- **Delete them**: removes the dead code now.\n- **Keep them for now**: leave them until you have tried the new forms on the phone.", "created_at": 1797541005366, "read_at": 1797541788988, "closed_at": 1797541788988, "answer": "Delete them", "options": ["Delete them", "Keep them for now"]}, {"id": 57, "kind": "note", "agent": "t94", "card": "MC-44", "title": "New space adds a bridge method, space.create", "body": "A space in Herdr needs at least one tab, so a space made from the phone starts with one tab running your login shell in the chosen folder, the same way agent.start makes a space today. The contract gains space.create {name, folder} and a space.create feature flag in hello. Nothing is renamed or removed, so older phones keep working. The name is written once the desktop app picks up the new terminal. If the app is not open on that machine, the space appears unnamed (named after its folder) when it next opens.", "created_at": 1797540871939, "read_at": 1797541894364, "closed_at": null, "answer": null, "options": null}, {"id": 56, "kind": "decision", "agent": "t102", "card": "VO-27", "title": "How should we stress missing prices?", "body": "I recommend a separate sensitivity report for exit gaps using last close and explicit shocks. Missing entry prices would remain unfilled. A second scenario could also value hypothetical missed entries, which needs an assumption about whether a trade could occur. Existing research results would stay unchanged.", "created_at": 1797540711584, "read_at": 1797541802167, "closed_at": 1797541802167, "answer": "Defer scenarios", "options": ["Exit gaps only", "Include hypothetical entries", "Defer scenarios"]}, {"id": 55, "kind": "decision", "agent": "t102", "card": "VO-13", "title": "How should the report rank losses by leg?", "body": "I recommend a separate offline table of long and short P&L by account, split into overnight and intraday components. It would exclude unreconciled sessions and leave existing report formats alone. Ranking individual sessions instead answers which day hurt most. This choice blocks the new loss table.", "created_at": 1797540708366, "read_at": 1797541818353, "closed_at": 1797541818353, "answer": "Both tables", "options": ["Account totals by leg", "Worst sessions by leg", "Both tables"]}, {"id": 54, "kind": "note", "agent": "t102", "card": "VO-4", "title": "All six workers closed and the spread count is fixed", "body": "I reproduced a failure where one dated order and one undated order counted as two sessions. The reported count now agrees with the eligibility check. My runs passed 220 research tool tests and 108 subtests plus 52 targeted tests. I fixed a fixture type annotation and reran its tests, lint and type checks. No production change.", "created_at": 1797540652481, "read_at": 1797541896208, "closed_at": null, "answer": null, "options": null}, {"id": 53, "kind": "decision", "agent": "t94", "card": null, "title": "Which layout should the Agents page take?", "body": "Round 31 lays Home out like Kanban and renames it Agents: features/phone-redesign/design/phone-ui-r31.html (also at http://100.101.218.98:8765/features/phone-redesign/design/phone-ui-r31.html). All three use real cards and swipe sideways between the lanes Needs you, Stalled, To read and Running.\n\n- **Board twin**: exactly the Kanban layout, with each lane's name, dot, count and underline on top of the lane. The page title replaces the colour bar.\n- **Colour bar as tabs**: the colour bar stays as the lane tabs, and each lane has its name in large type.\n- **Two lanes in view**: narrower lanes with coloured pill names, so the next lane is half on screen.\n\nThis blocks building the page.", "created_at": 1797540631157, "read_at": 1797540690534, "closed_at": 1797540690534, "answer": "Colour bar as tabs", "options": ["Board twin", "Colour bar as tabs", "Two lanes in view"]}, {"id": 52, "kind": "note", "agent": "t102", "card": "VO-27", "title": "The missing-outcome scan now stops at the development cutoff", "body": "A synthetic panel showed that the classifier could use a later reappearance when supplied extra dates. I bounded both the exit and the later scan. The 11 tests passed locally. The normal export already filters dates. This is no evidence of contamination in historical results.", "created_at": 1797540587105, "read_at": 1797541897770, "closed_at": null, "answer": null, "options": null}, {"id": 51, "kind": "note", "agent": "t94", "card": null, "title": "Agent chat: Turn cards built, speed work done without FlashList so far", "body": "The chat now draws in round 30's Turn cards look: new header, composer and background. Each turn's rows are still separate list cells, so long chats stay virtualised.\n\nSpeed changes:\n- Scrolling, following new messages and hiding the header now run on the UI thread.\n- Rows no longer redraw when another message streams.\n- Parsed markdown is kept, so scrolling back doesn't parse it again.\n- The message box rises with the keyboard frame by frame.\n\nI haven't added FlashList v2 yet. I'd rather you feel these changes first; if scrolling is still rough, FlashList is the next step.\n\nStill in the old style: the open-question panel above the message box, the terminal strip and the prompt keys.\n\nNothing here has been seen on the phone.", "created_at": 1797540447385, "read_at": 1797540514504, "closed_at": null, "answer": null, "options": null}, {"id": 50, "kind": "note", "agent": "t102", "card": "VO-13", "title": "Six workers are active across three P0 tickets", "body": "I took over VO-13 and VO-27 from the paused leads. Two additional Flash workers are testing cash reconciliation and reserved-date boundaries. I’m retaining all three cards until their evidence requirements are met.", "created_at": 1797540382877, "read_at": 1797540503922, "closed_at": null, "answer": null, "options": null}, {"id": 45, "kind": "decision", "agent": "t94", "card": null, "title": "Which direction should the new agent chat take?", "body": "Round 30 has four directions, all using the same real exchange with t94: features/phone-redesign/design/phone-ui-r30.html (also at http://100.101.218.98:8765/features/phone-redesign/design/phone-ui-r30.html).\n\n- **Transcript**: the agent's replies sit on the page with no bubble, your messages are the only bubbles, and commands fold under a one-line summary.\n- **Turn cards**: each answer from the agent (thinking, commands, reply and question) is one card.\n- **Rail**: the notes-timeline track, with a dot per event coloured by what it is.\n- **Focus**: large type, finished commands as chips, and a live strip above the message box for what is running now.\n\nThis blocks building the chat. The speed work waits for your measurement on the phone.", "created_at": 1797539972780, "read_at": 1797540012090, "closed_at": 1797540012090, "answer": "Turn cards", "options": ["Transcript", "Turn cards", "Rail", "Focus"]}, {"id": 44, "kind": "decision", "agent": "t102", "card": "VO-30", "title": "May I remove the four remaining extra checkouts?", "body": "All four have clean tracked files and only ignored caches or local Python environments. Removing the checkouts frees their directories and keeps every branch, including the two tips outside main. Keeping them postpones cleanup. Branch deletion and pushing remain separate.", "created_at": 1797539917423, "read_at": 1797540022412, "closed_at": 1797540022412, "answer": "Remove checkouts only", "options": ["Remove checkouts only", "Keep all four"]}];
+const OPENED = [58, 56];          // decisions shown before they were answered
+const UNREAD = [63, 62, 61, 60];  // notes shown before they were read
+const NOW = 1797541406346 + 2 * 60000;
+const MACHINE = 'David’s MacBook Pro';
+const SP = { mc: { name: 'Mission Control', color: '#5b8def' }, vo: { name: 'Vega', color: '#22a99a' } };
+const AG = { t94: { prog: 'claude', space: 'mc' }, t102: { prog: 'codex', space: 'vo' } };
+const LOGO = (p) => `../../../extras/mobile/assets/programs/${p}.svg`;
+
+const I = {
+  agents: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+  callouts: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+  envs: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+  kanban: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7"/><path d="M12 7v4"/><path d="M16 7v9"/>',
+};
+const ico = (k) => `<svg class="ico" viewBox="0 0 24 24">${I[k]}</svg>`;
+const CHEV = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
+const PAGES = [['agents', 'Agents'], ['callouts', 'Callouts'], ['envs', 'Environments'], ['kanban', 'Kanban']];
+
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const inl = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+function md(t) { const out = []; let ul = null;
+  t.split('\n').forEach(l => { const b = l.match(/^\s*-\s+(.*)/);
+    if (b) { (ul = ul || []).push(b[1]); return; } if (ul) { out.push(`<ul>${ul.map(x => `<li>${inl(x)}</li>`).join('')}</ul>`); ul = null; }
+    if (l.trim()) out.push(`<p>${inl(l)}</p>`); });
+  if (ul) out.push(`<ul>${ul.map(x => `<li>${inl(x)}</li>`).join('')}</ul>`);
+  return out.join(''); }
+const lead = (c) => { const p = c.body.split('\n').find(l => l.trim() && !/^\s*-\s/.test(l)); return p ? inl(p) : ''; };
+const ago = (c) => { const m = Math.round((NOW - c.created_at) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : `${Math.floor(m / 60)}h ${m % 60}m ago`; };
+const clock = (c) => new Date(c.created_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const isOpen = (c) => c.kind === 'decision' && !c.closed_at;
+const isUnread = (c) => c.kind === 'note' && !c.read_at;
+const cState = (c) => c.kind === 'decision' ? (!c.closed_at ? ['needs', 'Open decision'] : c.answer ? ['done', `Answered \u201c${esc(c.answer)}\u201d`] : ['done', 'Closed without an answer']) : (!c.read_at ? ['read', 'Unread note'] : ['done', 'Note, read']);
+const whoLine = (c) => { const a = AG[c.agent]; return `<span class="logo"><img src="${LOGO(a.prog)}"></span><span>${c.agent}</span>`; };
+const where = (c) => `${SP[AG[c.agent].space].name}${c.card ? ` · ${c.card}` : ''}`;
+
+// Each phone gets its own copy of the data, so answering in one leaves the others alone.
+const fresh = () => RAW.map(c => ({ ...c, ...(OPENED.includes(c.id) ? { closed_at: null, answer: null } : {}), ...(UNREAD.includes(c.id) ? { read_at: null } : {}) }));
+
+function decBlock(c) {
+  return `<div class="dec" data-dec="${c.id}"><div class="opts">${c.options.map(o => `<button class="opt" data-opt="${esc(o)}">${esc(o)}</button>`).join('')}</div>
+    <div class="drow"><button class="b-other" data-sheet="${c.id}">Other answer</button><button class="b-send" data-send="${c.id}">Send</button></div></div>`; }
+function decisionCard(c) { const s = SP[AG[c.agent].space];
+  return `<div class="ac" data-callout="${c.id}"><div class="band" style="background:color-mix(in srgb, ${s.color} 30%, transparent)">${s.name}${c.card ? ` · ${c.card}` : ''}</div><div class="in"><div class="who">${whoLine(c)}</div>
+    <div class="q">${esc(c.title)}</div>${decBlock(c)}<div class="meta">${MACHINE} · ${ago(c)}</div></div></div>`; }
+function noteCard(c) {
+  return `<div class="ac" data-callout="${c.id}"><div class="in"><div class="who">${whoLine(c)}<span>· ${where(c)}</span></div>
+    <div class="q">${esc(c.title)}</div><div class="lead2">${lead(c)}</div><div class="meta">${ago(c)}</div></div></div>`; }
+function cRow(c) { const [k, t] = cState(c);
+  return `<div class="cr" data-callout="${c.id}"><div class="t">${esc(c.title)}</div><div class="cst ${k}">${t}</div><div class="meta">${c.agent} · ${where(c)} · ${ago(c)}</div></div>`; }
+
+function cSheet(c) { const [k, t] = cState(c), open = isOpen(c);
+  return `<div class="grab"></div><div class="cdh"><span class="cst ${k}" style="display:inline">${t.startsWith('Answered') ? 'Answered' : t}</span></div><h3 class="ct">${esc(c.title)}</h3>
+    <div class="cwho">${whoLine(c)}</div><div class="meta">${where(c)} · ${MACHINE} · ${ago(c)}</div>
+    <div class="mdb">${md(c.body)}</div>
+    ${open ? `<div class="crow"><div class="cl">Your answer</div>${decBlock(c).replace('data-sheet', 'data-x')}</div>`
+      : c.kind === 'decision' ? `<div class="crow"><div class="cl">Your answer</div><div class="opts done">${c.options.map(o => `<div class="opt ${o === c.answer ? 'on' : ''}">${esc(o)}</div>`).join('')}</div></div>` : ''}
+    <button class="ghost" data-closesheet>Open the chat where this was posted</button>`; }
+
+// Agents without callouts: the four lanes stay, and only agents fill them.
+function agentsHTML(C, withLink) {
+  const od = C.filter(isOpen).length;
+  const lanes = [
+    ['needs', 'Needs you', 0, `${withLink && od ? `<div class="link" data-go="1">${ico('callouts').replace('class="ico"', 'width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"')}<div class="tx">${od} decision${od > 1 ? 's' : ''} in Callouts<small>t94 and t102 are waiting on your answers</small></div>${CHEV}</div>` : ''}<div class="empty">No agent is blocked.</div>`],
+    ['stalled', 'Stalled', 0, '<div class="empty">Nothing has stalled.</div>'],
+    ['read', 'To read', 1, `<div class="ac"><div class="in run"><span class="logo"><img src="${LOGO('codex')}"></span><div class="tx"><div class="nm">t102</div><div class="st">Vega / Vega post-deploy fleet checks · done</div></div></div></div>`],
+    ['running', 'Running', 2, `<div class="ac"><div class="in run"><span class="logo"><img src="${LOGO('claude')}"></span><div class="tx"><div class="nm">t94</div><div class="st">Mission Control / 1 · working</div></div><span class="dot running"></span></div></div>
+      <div class="ac"><div class="in run"><span class="logo"><img src="${LOGO('claude')}"></span><div class="tx"><div class="nm">mc-r32</div><div class="st">Mission Control / 1 · working</div></div><span class="dot running"></span></div></div>`],
+  ];
+  return lanesHTML('Agents', lanes, lanes.filter(l => l[2]).map(l => `<span><b>${l[2]}</b> ${l[1].toLowerCase()}</span>`).join(''));
+}
+function lanesHTML(title, lanes, counts) {
+  const flex = (n) => Math.max(.5, Math.sqrt(n));
+  return `<div class="glow"></div><div class="top"><div class="t">${title}</div></div>
+    <div class="bar">${lanes.map((l, i) => `<i class="${i ? '' : 'on'}" style="flex:${flex(l[2])};background:var(--${l[0]})" data-lane="${i}"></i>`).join('')}</div>
+    <div class="barl">${counts}</div>
+    <div class="lanes">${lanes.map(l => `<div class="lane"><div class="sect">${l[1]}<span>${l[2]}</span></div><div class="body">${l[3]}</div></div>`).join('')}</div>`;
+}
+
+// A: lanes, the same as Agents
+function calloutsA(C) {
+  const dec = C.filter(isOpen), unr = C.filter(isUnread), rest = C.filter(c => !isOpen(c) && !isUnread(c));
+  const lanes = [
+    ['needs', 'Decisions', dec.length, dec.length ? dec.map(decisionCard).join('') : '<div class="empty">No decision is waiting on you.</div>'],
+    ['read', 'To read', unr.length, unr.length ? unr.map(noteCard).join('') : '<div class="empty">You have read every note.</div>'],
+    ['idle', 'Earlier', rest.length, `<div class="clist">${rest.map(cRow).join('')}</div>`],
+  ];
+  return lanesHTML('Callouts', lanes, `<span><b>${dec.length}</b> to decide</span><span><b>${unr.length}</b> to read</span>`);
+}
+// B: one list with sections
+function calloutsB(C) {
+  const dec = C.filter(isOpen), unr = C.filter(isUnread), rest = C.filter(c => !isOpen(c) && !isUnread(c));
+  const sec = (k, t, n) => `<div class="sec"><i style="background:var(--${k})"></i>${t}<span>${n}</span></div>`;
+  return `<div class="glow"></div><div class="top"><div class="t">Callouts</div></div>
+    <div class="psub">${dec.length ? `${dec.length} decision${dec.length > 1 ? 's' : ''} waiting on you` : 'Nothing is waiting on you'}</div>
+    <div class="scroll">
+      ${dec.length ? sec('needs', 'Waiting on you', dec.length) + dec.map(decisionCard).join('') : ''}
+      ${unr.length ? sec('read', 'To read', unr.length) + `<div class="clist">${unr.map(cRow).join('')}</div>` : ''}
+      ${sec('idle', 'Earlier', rest.length)}<div class="clist">${rest.map(cRow).join('')}</div>
+    </div>`;
+}
+// C: one feed by time, with filters
+function calloutsC(C, f) {
+  const dec = C.filter(isOpen).length, unr = C.filter(isUnread).length;
+  const keep = { all: () => true, dec: c => c.kind === 'decision', notes: c => c.kind === 'note', open: c => isOpen(c) || isUnread(c) }[f];
+  const list = [...C.filter(isOpen), ...C.filter(c => !isOpen(c))].filter(keep);
+  const item = (c) => { const cls = isOpen(c) ? 'needs' : isUnread(c) ? 'unread' : 'done', [k, t] = cState(c);
+    return `<div class="fi ${cls}" data-callout="${c.id}"><div class="rail"></div><div class="tx"><div class="who">${whoLine(c)}<span class="when">${clock(c)}</span></div>
+      <div class="t">${esc(c.title)}</div>${isOpen(c) ? decBlock(c) : `<div class="cst ${k}">${t}</div>`}</div></div>`; };
+  const chip = (k, t, n) => `<button class="${f === k ? 'on' : ''}" data-filter="${k}">${t}${n ? ` <b>${n}</b>` : ''}</button>`;
+  return `<div class="glow"></div><div class="top"><div class="t">Callouts</div></div>
+    <div class="chips">${chip('all', 'All')}${chip('open', 'New', dec + unr)}${chip('dec', 'Decisions')}${chip('notes', 'Notes')}</div>
+    <div class="scroll"><div class="day">Today</div>${list.map(item).join('') || '<div class="empty">Nothing here.</div>'}</div>`;
+}
+function placeholder(t) { return `<div class="glow"></div><div class="top"><div class="t">${t}</div></div><div class="ph empty">This page is the same as in round 29.</div>`; }
+
+function dockHTML(kind, C) {
+  const od = C.filter(isOpen).length;
+  const btn = (p, i) => `<button data-page="${i}">${ico(p[0])}${kind === 'dB' ? `<span class="lb">${p[1]}</span>` : ''}${p[0] === 'callouts' ? `<span class="badge ${od ? '' : 'zero'}">${od}</span>` : ''}</button>`;
+  return `<div class="dock ${kind}"><div class="pager">${kind !== 'dB' ? '<span class="hl"></span>' : ''}${PAGES.map(btn).join('')}</div><button class="plus" aria-label="New"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>`;
+}
+
+const VARIANTS = [
+  { label: 'A. Lanes, the same as Agents', sub: 'Callouts swipe sideways between Decisions, To read and Earlier, with the colour bar as tabs as on Agents. The dock is icons only, and a soft pill slides under the page you are on.', dock: 'dA', page: 1, render: (ph) => calloutsA(ph.C) },
+  { label: 'B. One list in sections', sub: 'One page that scrolls down: decisions waiting on you with their answers, then notes to read, then everything earlier. The dock shows the name of the page you are on beside its icon.', dock: 'dB', page: 1, render: (ph) => calloutsB(ph.C) },
+  { label: 'C. A feed by time', sub: 'Every callout in one feed, newest first, with open decisions held at the top and a coloured edge for anything new. Filters at the top narrow it, and a short bar slides under the active icon in the dock.', dock: 'dC', page: 1, render: (ph) => calloutsC(ph.C, ph.f) },
+  { label: 'D. Agents without callouts', sub: 'The four lanes stay, and only agents fill them, so Needs you holds blocked agents and To read holds finished ones. While decisions are open, Needs you leads with a row that opens Callouts.', dock: 'dA', page: 0, render: (ph) => calloutsA(ph.C), link: true },
+];
+
+const row = document.getElementById('row');
+VARIANTS.forEach((v, vi) => {
+  const col = document.createElement('div'); col.className = 'col';
+  col.innerHTML = `<b>${v.label}</b><span>${v.sub}</span><div class="phone v${'ABCD'[vi]}"></div>`;
+  row.appendChild(col);
+  const el = col.querySelector('.phone');
+  const ph = { C: fresh(), f: 'all', page: v.page, v, el };
+  draw(ph);
+  el.addEventListener('click', (e) => onClick(ph, e));
+});
+
+function draw(ph) {
+  const v = ph.v, keep = {};
+  ph.el.querySelectorAll('.page').forEach(p => { const l = p.querySelector('.lanes, .scroll'); if (l) keep[p.dataset.p] = [l.scrollLeft, l.scrollTop]; });
+  ph.el.innerHTML = `<div class="page" data-p="0">${agentsHTML(ph.C, true)}</div><div class="page" data-p="1">${v.render(ph)}</div>
+    <div class="page" data-p="2">${placeholder('Environments')}</div><div class="page" data-p="3">${placeholder('Kanban')}</div>
+    <div class="botfade"></div>${dockHTML(v.dock, ph.C)}<div class="nsheet"><div class="sh"></div></div>`;
+  ph.el.querySelectorAll('.page').forEach(p => { const l = p.querySelector('.lanes, .scroll'); const k = keep[p.dataset.p]; if (l && k) { l.scrollLeft = k[0]; l.scrollTop = k[1]; } wireLanes(p); });
+  setPage(ph, ph.page, true);
+}
+function setPage(ph, i, instant) {
+  ph.page = i;
+  ph.el.querySelectorAll('.page').forEach(p => p.classList.toggle('on', +p.dataset.p === i));
+  const btns = [...ph.el.querySelectorAll('.pager button')];
+  btns.forEach((b, j) => b.classList.toggle('on', j === i));
+  // B: the active button is as wide as its icon and name
+  btns.forEach(b => { const lb = b.querySelector('.lb'); if (lb) b.style.setProperty('--w', `${10 + 22 + 7 + lb.offsetWidth + 14}px`); });
+  const hl = ph.el.querySelector('.pager .hl');
+  // A redraw builds a new dock, so place its marker under the current page without sliding.
+  if (hl) { if (instant) hl.style.transition = 'none'; hl.style.transform = `translateX(${btns[i].offsetLeft - 4}px)`; if (instant) { hl.offsetWidth; hl.style.transition = ''; } }
+}
+function wireLanes(p) {
+  const lanes = p.querySelector('.lanes'); if (!lanes) return;
+  const segs = [...p.querySelectorAll('.bar i')];
+  lanes.addEventListener('scroll', () => { const i = Math.round(lanes.scrollLeft / 316); segs.forEach((s, j) => s.classList.toggle('on', j === i)); });
+  segs.forEach((s, j) => s.addEventListener('click', (e) => { e.stopPropagation(); lanes.scrollTo({ left: j * 316, behavior: 'smooth' }); }));
+}
+function openSheet(ph, id) {
+  const c = ph.C.find(x => x.id === id);
+  if (isUnread(c)) c.read_at = NOW;
+  const ns = ph.el.querySelector('.nsheet');
+  ns.querySelector('.sh').innerHTML = cSheet(c); ns.dataset.id = id;
+  requestAnimationFrame(() => ns.classList.add('open'));
+  ph.dirty = true;
+}
+function closeSheet(ph) {
+  const ns = ph.el.querySelector('.nsheet'); ns.classList.remove('open');
+  if (ph.dirty) { ph.dirty = false; setTimeout(() => draw(ph), 300); }
+}
+function onClick(ph, e) {
+  const t = e.target;
+  const pg = t.closest('[data-page]'); if (pg) return setPage(ph, +pg.dataset.page);
+  const go = t.closest('[data-go]'); if (go) return setPage(ph, +go.dataset.go);
+  const fl = t.closest('[data-filter]'); if (fl) { ph.f = fl.dataset.filter; return draw(ph); }
+  if (t.classList.contains('nsheet') || t.closest('[data-closesheet]')) return closeSheet(ph);
+  const opt = t.closest('.opt'); const dec = t.closest('.dec');
+  if (opt && dec && !opt.closest('.done')) { dec.querySelectorAll('.opt').forEach(o => o.classList.toggle('on', o === opt)); dec.classList.add('picked'); return; }
+  const send = t.closest('[data-send]');
+  if (send) { const c = ph.C.find(x => x.id === +send.dataset.send), on = dec.querySelector('.opt.on'); c.answer = on.dataset.opt; c.closed_at = c.read_at = NOW;
+    if (ph.el.querySelector('.nsheet.open')) { ph.dirty = true; return closeSheet(ph); } return draw(ph); }
+  const sh = t.closest('[data-sheet]'); if (sh) return openSheet(ph, +sh.dataset.sheet);
+  if (dec || t.closest('.nsheet')) return;
+  const co = t.closest('[data-callout]'); if (co) return openSheet(ph, +co.dataset.callout);
+}
+</script>
+</body>
+</html>

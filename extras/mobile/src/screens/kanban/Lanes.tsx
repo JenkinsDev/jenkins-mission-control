@@ -121,7 +121,7 @@ export function Lanes({ columns, model, terminals, onOpenCard }: LanesProps) {
           gesture.dx > 12 &&
           Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2,
         onPanResponderRelease: (_, gesture) => {
-          if (gesture.dx > 50 || gesture.vx > 0.4) shellRef.current.goTo(1);
+          if (gesture.dx > 50 || gesture.vx > 0.4) shellRef.current.goTo(2);
         },
       }),
     [],

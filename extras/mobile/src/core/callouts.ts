@@ -42,6 +42,15 @@ interface MachineRecord {
   error: string | null;
 }
 
+// The text an answered decision sends to the agent's chat. The desktop inbox sends
+// the same text (extras/herdr-app/mods/hd-inbox/callouts.js).
+export function answerMessage(
+  callout: { id: number; title: string },
+  text: string,
+): string {
+  return `Answer to your decision #${callout.id} "${callout.title}": ${text}`;
+}
+
 function messageOf(err: unknown): string {
   if (err instanceof Error && err.message) return err.message;
   if (typeof err === "string" && err) return err;
