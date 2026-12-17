@@ -44,7 +44,7 @@ bumps the global `rev` in the same transaction.
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
--- rows: schema_version = '2', rev = '0'
+-- rows: schema_version = '3', rev = '0'
 
 CREATE TABLE projects (
   id          TEXT PRIMARY KEY,           -- the key, e.g. 'MC'
@@ -90,14 +90,31 @@ CREATE TABLE notes (
   body       TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE callouts (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind       TEXT NOT NULL,                -- 'note' or 'decision'
+  agent      TEXT NOT NULL,                -- hc terminal address of the agent that posted it
+  card_id    TEXT REFERENCES cards(id) ON DELETE SET NULL,
+  title      TEXT NOT NULL,
+  body       TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  read_at    INTEGER,
+  closed_at  INTEGER,                      -- decisions only
+  answer     TEXT                          -- the user's answer to a decision
+);
 CREATE INDEX cards_by_column ON cards(column_id, position);
 CREATE INDEX notes_by_card ON notes(card_id, id);
 CREATE INDEX links_by_target ON links(to_card);
+CREATE INDEX callouts_by_agent ON callouts(agent, id);
+CREATE INDEX callouts_by_card ON callouts(card_id, id);
 ```
 Times are milliseconds since the epoch.
 
 A version 1 database is copied to `kanban.db.v1-<ms>` and then upgraded in
 one transaction. Columns named "Done" get `done = 1`.
+
+A version 2 database is copied to `kanban.db.v2-<ms>` and then upgraded in
+one transaction. Version 3 adds the `callouts` table and its indexes.
 
 If `schema_version` is higher than this code knows, refuse to start with a
 clear message and leave the file alone. If the file is not a database or
@@ -138,10 +155,22 @@ database that exists.
   either card.
 - `agent` is free text up to 64 characters. Setting it to the value it
   already has is fine. An archived card's `agent` is cleared.
+- **A callout** is a message an agent posts to the user and then carries
+  on. A `note` is something the user should know. A `decision` is something
+  only the user can settle, and it is open until it is closed. Callouts
+  belong to the machine, and a card is optional. Deleting the card keeps
+  the callout and clears its card. Callouts are allowed in archived
+  projects and on archived cards.
+- Only a decision can be closed or answered. Doing either to a note is
+  `invalid`. An answer closes the decision. Closing or answering also marks
+  it read. A closed decision can't be answered or reopened: an answer is a
+  `conflict`, and `closed: false` is `invalid`.
+- A callout is **pending** while the user still has something to do with
+  it: a decision that is open, or a note that is unread.
 
 ### Limits
-Strings are trimmed before the check, except description and note body,
-which only lose trailing whitespace.
+Strings are trimmed before the check, except description, note body,
+callout body and callout answer, which only lose trailing whitespace.
 
 | Field | Rule |
 |---|---|
@@ -152,6 +181,10 @@ which only lose trailing whitespace.
 | card description | up to 20000 characters |
 | note body | 1 to 20000 characters |
 | note author | 1 to 64 characters, no line breaks |
+| callout agent | 1 to 64 characters, no line breaks |
+| callout title | 1 to 200 characters, no line breaks |
+| callout body | up to 20000 characters |
+| callout answer | 1 to 20000 characters |
 | columns per project | 20 |
 | request body | 256 KiB |
 
@@ -163,8 +196,8 @@ Every failure is `KanbanError` with one of these codes:
 | Code | HTTP | Meaning |
 |---|---|---|
 | `invalid` | 400 | the input breaks a rule above |
-| `not_found` | 404 | no such project, column, card, note or route |
-| `conflict` | 409 | stale `rev`, taken key or name, non-empty column, archived project |
+| `not_found` | 404 | no such project, column, card, note, callout or route |
+| `conflict` | 409 | stale `rev`, taken key or name, non-empty column, archived project, answer to a closed decision |
 | `too_large` | 413 | request body over the limit |
 | `forbidden` | 403 | request guard refused it |
 | `internal` | 500 | anything unexpected; the message is generic, the detail goes to stderr |
@@ -194,8 +227,10 @@ Link     { id, kind, from, to }
 CardSummary { id, column_id, position, title, agent, rev, notes, archived, updated_at, priority }
              notes is the count; has_description: boolean is included too
 Card     CardSummary without `notes` count, plus { project_id, description, created_at,
-         links: [Link], notes: [Note] }   (oldest note first)
+         links: [Link], notes: [Note], callouts: [Callout] }   (oldest first in both lists)
 Note     { id, author, body, created_at }
+Callout  { id, kind, agent, card, title, body, created_at, read_at, closed_at, answer }
+           card is a card id or null; read_at, closed_at and answer are null until set
 Board    { project: Project, columns: [Column & { cards: [CardSummary] }], links: [Link], rev }
            columns and cards in position order; archived cards left out
            unless ?archived=1, where they come in a top-level `archived: [CardSummary]`
@@ -226,12 +261,21 @@ Board    { project: Project, columns: [Column & { cards: [CardSummary] }], links
 | `DELETE /links/:id` | | 204 |
 | `PATCH /notes/:id` | `{ body }` | `Note` |
 | `DELETE /notes/:id` | | 204 |
+| `GET /callouts` | | `{ callouts: [Callout], rev }`, newest first. `?agent=<address>` and `?card=<card id>` narrow it, `?pending=1` keeps only pending ones, `?limit=<1 to 500>` caps it (default 100). |
+| `POST /callouts` | `{ kind, agent, title, body?, card? }` | 201 `Callout` |
+| `PATCH /callouts/:id` | `{ read?, closed?, answer? }` | `Callout` |
+| `POST /callouts/read` | `{ agent? }` | `{ read: <how many changed> }`. Marks every unread callout read, or every one from that agent. |
 
 - `PATCH /cards/:id` with `title` or `description` requires `rev`, and it
   must equal the card's current `rev`, else `conflict`. `agent`,
   `priority` and `archived` alone need no `rev`. A patch that changes nothing still
   answers 200 and doesn't bump any rev.
 - `PATCH` with an empty body is `invalid`.
+- `PATCH /callouts/:id`: `read` is a boolean and can go both ways.
+  `closed` can only be `true`. `answer` is a string. A patch that changes
+  nothing still answers 200 and doesn't bump the rev.
+- An unknown `card` in `POST /callouts` or in `?card=` is `not_found`. A
+  `limit` or `pending` that isn't as described is `invalid`.
 - Project ids in paths are matched without case (`mc` finds `MC`), and so
   are card ids.
 - An unknown path is `not_found`; a known path with the wrong method is
@@ -263,7 +307,9 @@ answer is `application/json`. `GET /mcp` and `DELETE /mcp` answer 405.
 named like MC-12. When you work from a card, call start_card before you
 begin and finish_card when the work is done, giving your $HC_TERMINAL_ID
 as the agent. Add a note with add_note when you are blocked. Check
-"Waiting on" in the card for cards that should be finished first.`
+"Waiting on" in the card for cards that should be finished first. When the
+user needs to know something or has to decide something and you are
+carrying on, post it with post_callout.`
 
 ### Tools
 Projects are named by id (`MC`). Columns are named by their name, matched
@@ -287,6 +333,8 @@ without case, or by numeric id. Cards by id (`MC-12`).
 | `link_cards` | `card`, `kind` (`needs` or `goes_with`), `other` | `MC-3 now needs MC-1.` or `MC-3 now goes with MC-1.` |
 | `unlink_cards` | `card`, `kind`, `other` | `MC-3 no longer needs MC-1.` or `MC-3 no longer goes with MC-1.` |
 | `archive_card` | `card` | `Archived MC-3.` |
+| `post_callout` | `agent`, `kind` (`note` or `decision`), `title`, `body?`, `card?` | `Posted decision #12.` then the agent's open decisions (below). |
+| `close_callout` | `callout` (its number) | `Closed #12.` |
 
 There are no tools that delete anything, and none that create, rename or
 archive projects or columns. Each tool has a one-sentence description and
@@ -310,6 +358,29 @@ The target is `column`, or else the project's first done column; a project
 with neither is `invalid`: `Project MC has no done column. Name one with
 column.` Then it adds `note` with `agent` as the author, moves the card and
 clears its agent.
+
+#### post_callout and close_callout
+`post_callout` answers `Posted note #12.` or `Posted decision #12.`. When
+the agent has open decisions, this one included, a blank line follows and
+then the list, oldest first and at most five, with `and 2 more` on a last
+line when there are more:
+```
+Posted decision #12.
+
+Your open decisions:
+- #9 Which backup destination to use
+- #12 Keep or drop the replay code
+```
+`close_callout` is for a decision the user answered in the chat. A note is
+`invalid`: `Callout 12 is a note. Only decisions are closed.` A decision
+that is already closed is not an error: `#12 is already closed.`
+
+Callouts never appear in the card or board text below. They are for the
+user, and the views read them through REST.
+
+`start_card` ends its answer with one more line after the card: `Post a
+callout with post_callout when the user needs to know or decide something
+while you carry on.`
 
 #### create_cards
 Each item is checked like `create_card`. `needs` lists the cards the new card

@@ -1,0 +1,43 @@
+# Callouts TODO
+
+See [PLAN.md](PLAN.md).
+
+## Before building
+- [x] Brief the phone redesign agent on callouts (2026-12-17)
+- [x] Check whether Herdr reuses terminal addresses: it doesn't on one core (notes/herdr-findings.md)
+- [x] Research the Stop hook from the docs (notes/stop-hook.md)
+- [x] Try the Stop hook in a live Claude Code session (found and fixed: it did nothing when run through the install's symlink)
+- [x] Find how the hook can tell a delegate from a lead: `hc get <address> --json` has `parent` (notes/herdr-findings.md)
+- [x] Agree with David how the hook is installed: a skillshare hooks entry in `config/skillshare.yaml`
+
+## Server and tools
+- [x] Contract: table, routes, tools (docs: features/kanban/notes/contract.md)
+- [x] Store: `callouts` table and schema version 3, with tests
+- [x] REST routes, and `callouts` on `GET /cards/:id`, with tests
+- [x] `post_callout` and `close_callout`, with tests
+- [x] Describe callouts in docs/setup/kanban.md
+- [x] Restart the live kanban server on the new code (database copied, then upgraded to version 3)
+
+## Reminders
+- [x] `extras/rules/callouts.md` written
+- [x] Run `install.sh` to link the rule, after the server restart
+- [x] One sentence in the MCP instructions and one line in the `start_card` reply (docs: features/kanban/notes/contract.md)
+- [x] Stop hook script with tests (`extras/claude-hooks/callouts-stop.mjs`)
+- [x] Stop hook install step (docs: docs/setup/overview.md, docs/setup/skillshare.md)
+- [ ] Install on david-desktop
+
+## Desktop
+- [ ] Design round for the Inbox and the card dialog (design-exploration)
+- [ ] Inbox: open decisions raise an agent to "Needs you", unread notes show
+- [ ] Inbox: read, mark read, reply, close
+- [ ] Card dialog: callouts among the notes (docs: docs/setup/herdr.md)
+
+## Phone
+- [ ] Callouts in the phone redesign's mocks (features/phone-redesign)
+- [x] Record the gap in features/mobile/TODO.md
+- [ ] Build with phone redesign phase 1
+
+## Later
+- [ ] A Stop hook for Codex, which documents one (notes/stop-hook.md)
+- [ ] Wake a closed agent's session to deliver a reply
+- [ ] Phone notifications for callouts (MC-16)

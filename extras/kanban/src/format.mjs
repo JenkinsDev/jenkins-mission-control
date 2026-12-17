@@ -106,3 +106,13 @@ export function formatCard(card, board) {
   }
   return lines.join('\n');
 }
+
+export function formatOpenDecisions(decisions) {
+  if (decisions.length === 0) return '';
+  const lines = ['Your open decisions:'];
+  for (const decision of decisions.slice(0, 5)) {
+    lines.push(`- #${decision.id} ${decision.title}`);
+  }
+  if (decisions.length > 5) lines.push(`and ${decisions.length - 5} more`);
+  return lines.join('\n');
+}

@@ -1,7 +1,8 @@
 # Kanban
 
 Projects with columns, cards and notes, shown in Herdr's Kanban view (⌘3)
-and open to every agent through MCP.
+and open to every agent through MCP. The same server stores callouts, the
+messages agents post to you while they carry on.
 
 ## Server
 `extras/kanban/server.mjs` is a Node 24 program with no npm dependencies.
@@ -27,8 +28,9 @@ copy.db"` while it runs.
 
 The server never deletes or recreates a database. It refuses to start on a
 file that isn't a database or that a newer version wrote. When it opens a
-version 1 database it first saves a copy as `kanban.db.v1-<time>` in the
-same folder, then upgrades it. A server from before the upgrade can't open
+database from an older version it first saves a copy as
+`kanban.db.v<version>-<time>` in the same folder, then upgrades it. The
+current version is 3. A server from before the upgrade can't open
 the upgraded file.
 
 - A project's id is its key, such as `MC`. It is made from the name and
@@ -50,6 +52,18 @@ the upgraded file.
 - An archived project refuses changes until it is restored. It can be
   deleted as it is.
 
+## Callouts
+A callout is a message an agent posts to you and then carries on. A note is
+something you should know, and it is unread until it is marked read. A
+decision is something only you can settle, and it stays open until it is
+answered or closed. Each one records the agent's terminal address and,
+when the work came from one, a card. Deleting the card keeps the callout.
+
+They live in the `callouts` table and are read and changed through
+`/callouts` in the REST API. `GET /cards/:id` lists a card's callouts next
+to its notes. The rule that tells agents when to post one is
+`extras/rules/callouts.md`.
+
 ## MCP
 `config/skillshare.yaml` has one `mcp.servers.kanban` entry with the URL
 `http://127.0.0.1:4317/mcp`. `skillshare sync` (run by `install.sh`) writes
@@ -58,7 +72,8 @@ it into Claude Code, Codex, OpenCode and Antigravity.
 Tools: `list_projects`, `get_board`, `get_card`, `create_card`,
 `create_cards`, `update_card`, `move_card`, `add_note`, `claim_card`,
 `release_card`, `start_card`, `finish_card`, `set_priority`, `link_cards`,
-`unlink_cards`, `archive_card`. Agents can't delete anything and can't
+`unlink_cards`, `archive_card`, `post_callout`, `close_callout`. Agents
+can't delete anything and can't
 create or change projects and columns. Those are done in the view.
 
 - `start_card` claims a card, moves it to In progress and adds a note in one
@@ -66,6 +81,10 @@ create or change projects and columns. Those are done in the view.
   the done column and releases it. Both refuse a card another agent holds.
   The "Start agent" brief on desktop and phone tells agents to use them, and
   the `done` rule says a card is closed before the work is reported done.
+- `post_callout` posts a callout and answers with one line, then the
+  agent's open decisions, at most five. `close_callout` closes a decision
+  you answered in the chat. Callouts never appear in the card or board text
+  agents read.
 - `get_card` takes one card or a list of up to 20. `create_cards` makes up
   to 30 cards with the `needs` links between them.
 - Replies are short markdown, not JSON. `get_board` leaves out the cards in

@@ -14,6 +14,11 @@ import {
   description as descriptionValue,
   noteBody,
   noteAuthor,
+  calloutKind,
+  calloutAgent,
+  calloutTitle,
+  calloutBody,
+  calloutAnswer,
   agentValue,
   positionValue,
   revValue,
@@ -24,7 +29,7 @@ import {
   linkKind,
 } from './validate.mjs';
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -75,9 +80,23 @@ CREATE TABLE IF NOT EXISTS notes (
   body       TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS callouts (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind       TEXT NOT NULL,
+  agent      TEXT NOT NULL,
+  card_id    TEXT REFERENCES cards(id) ON DELETE SET NULL,
+  title      TEXT NOT NULL,
+  body       TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  read_at    INTEGER,
+  closed_at  INTEGER,
+  answer     TEXT
+);
 CREATE INDEX IF NOT EXISTS cards_by_column ON cards(column_id, position);
 CREATE INDEX IF NOT EXISTS notes_by_card ON notes(card_id, id);
 CREATE INDEX IF NOT EXISTS links_by_target ON links(to_card);
+CREATE INDEX IF NOT EXISTS callouts_by_agent ON callouts(agent, id);
+CREATE INDEX IF NOT EXISTS callouts_by_card ON callouts(card_id, id);
 `;
 
 // Version 1 had no priorities, links or done columns. SCHEMA_SQL makes the
@@ -162,6 +181,21 @@ function noteFromRow(row) {
   return { id: row.id, author: row.author, body: row.body, created_at: row.created_at };
 }
 
+function calloutFromRow(row) {
+  return {
+    id: row.id,
+    kind: row.kind,
+    agent: row.agent,
+    card: row.card_id,
+    title: row.title,
+    body: row.body,
+    created_at: row.created_at,
+    read_at: row.read_at,
+    closed_at: row.closed_at,
+    answer: row.answer,
+  };
+}
+
 function cardSummaryFromRow(row) {
   return {
     id: row.id,
@@ -239,16 +273,20 @@ export function openStore(dbPath) {
     db.exec('PRAGMA journal_mode = WAL');
     db.exec('PRAGMA foreign_keys = ON');
     db.exec('PRAGMA busy_timeout = 3000');
-    if (oldVersion === 1 && dbPath !== ':memory:') {
-      const copy = `${dbPath}.v1-${now()}`;
+    if (oldVersion !== null && oldVersion < SCHEMA_VERSION && dbPath !== ':memory:') {
+      const copy = `${dbPath}.v${oldVersion}-${now()}`;
       db.prepare('VACUUM INTO ?').run(copy);
       console.log(`Upgrading the kanban database. The old one is kept at ${copy}`);
     }
-    db.exec(SCHEMA_SQL);
-
     db.exec('BEGIN IMMEDIATE');
     try {
+      db.exec(SCHEMA_SQL);
       if (oldVersion === 1) db.exec(UPGRADE_TO_2_SQL);
+      if (oldVersion !== null && oldVersion < SCHEMA_VERSION) {
+        db.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(
+          String(SCHEMA_VERSION),
+        );
+      }
       db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)").run(
         String(SCHEMA_VERSION),
       );
@@ -425,6 +463,10 @@ export function openStore(dbPath) {
         .all(row.id, row.id)
         .map(linkFromRow),
       notes,
+      callouts: db
+        .prepare('SELECT * FROM callouts WHERE card_id = ? ORDER BY id ASC')
+        .all(row.id)
+        .map(calloutFromRow),
     };
   }
 
@@ -480,6 +522,15 @@ export function openStore(dbPath) {
       )
       .all(columnId)
       .map((row) => row.id);
+  }
+
+  function findCallout(calloutId) {
+    if (!Number.isInteger(calloutId) || calloutId < 1) {
+      throw new KanbanError('not_found', `Callout ${calloutId} was not found.`);
+    }
+    const row = db.prepare('SELECT * FROM callouts WHERE id = ?').get(calloutId);
+    if (!row) throw new KanbanError('not_found', `Callout ${calloutId} was not found.`);
+    return row;
   }
 
   // A note that can be changed: it exists and its project isn't archived.
@@ -1071,6 +1122,172 @@ export function openStore(dbPath) {
       mutation(() => {
         db.prepare('DELETE FROM notes WHERE id = ?').run(noteId);
         return { value: undefined, changed: true };
+      });
+    },
+
+    getCallout(calloutId) {
+      return calloutFromRow(findCallout(calloutId));
+    },
+
+    listCallouts(options = {}) {
+      const { agent: filterAgent, card, pending, limit } = options;
+      let agent = undefined;
+      if (filterAgent !== undefined) agent = calloutAgent(filterAgent);
+      let cardId = null;
+      if (card !== undefined) {
+        if (typeof card !== 'string') invalid('Callout card must be a card id.');
+        cardId = findCard(card).id;
+      }
+      if (pending !== undefined && typeof pending !== 'boolean') {
+        invalid('pending must be true or false.');
+      }
+      if (
+        limit !== undefined &&
+        (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 500)
+      ) {
+        invalid('limit must be an integer from 1 to 500.');
+      }
+      const conditions = [];
+      const params = [];
+      if (agent !== undefined) {
+        conditions.push('agent = ?');
+        params.push(agent);
+      }
+      if (cardId !== null) {
+        conditions.push('card_id = ?');
+        params.push(cardId);
+      }
+      if (pending === true) {
+        conditions.push(
+          "((kind = 'decision' AND closed_at IS NULL) OR (kind = 'note' AND read_at IS NULL))",
+        );
+      }
+      const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      return db
+        .prepare(`SELECT * FROM callouts ${where} ORDER BY id DESC LIMIT ?`)
+        .all(...params, limit === undefined ? 100 : limit)
+        .map(calloutFromRow);
+    },
+
+    addCallout(input) {
+      if (!isPlainObject(input)) invalid('Request body must be a JSON object.');
+      checkFields(input, ['kind', 'agent', 'title', 'body', 'card'], 'Callout');
+      if (!('kind' in input)) invalid('Callout kind is required.');
+      if (!('agent' in input)) invalid('Callout agent is required.');
+      if (!('title' in input)) invalid('Callout title is required.');
+      const kind = calloutKind(input.kind);
+      const agent = calloutAgent(input.agent);
+      const title = calloutTitle(input.title);
+      const body = input.body === undefined ? '' : calloutBody(input.body);
+      let cardId = null;
+      if (input.card !== undefined && input.card !== null) {
+        if (typeof input.card !== 'string') invalid('Callout card must be a card id.');
+        cardId = findCard(input.card).id;
+      }
+      return mutation(() => {
+        const ts = now();
+        const result = db
+          .prepare(
+            `INSERT INTO callouts
+               (kind, agent, card_id, title, body, created_at, read_at, closed_at, answer)
+             VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
+          )
+          .run(kind, agent, cardId, title, body, ts);
+        return {
+          value: {
+            id: Number(result.lastInsertRowid),
+            kind,
+            agent,
+            card: cardId,
+            title,
+            body,
+            created_at: ts,
+            read_at: null,
+            closed_at: null,
+            answer: null,
+          },
+          changed: true,
+        };
+      });
+    },
+
+    updateCallout(calloutId, patch) {
+      if (!isPlainObject(patch)) invalid('Request body must be a JSON object.');
+      checkFields(patch, ['read', 'closed', 'answer'], 'Callout patch');
+      if (Object.keys(patch).length === 0) invalid('Callout patch cannot be empty.');
+      const row = findCallout(calloutId);
+      const hasRead = 'read' in patch;
+      const hasClosed = 'closed' in patch;
+      const hasAnswer = 'answer' in patch;
+      if (hasRead) booleanValue(patch.read, 'read');
+      if (hasClosed) {
+        const closed = booleanValue(patch.closed, 'closed');
+        if (!closed) invalid('closed can only be true.');
+      }
+      const answer = hasAnswer ? calloutAnswer(patch.answer) : undefined;
+      if (row.kind === 'note' && (hasClosed || hasAnswer)) {
+        invalid(`Callout ${row.id} is a note. Only decisions can be closed or answered.`);
+      }
+      if (row.kind === 'decision' && row.closed_at !== null && hasAnswer) {
+        throw new KanbanError('conflict', `Callout ${row.id} is already closed.`);
+      }
+      return mutation(() => {
+        const ts = now();
+        const closing = (hasClosed && row.closed_at === null) || hasAnswer;
+        let readAt = row.read_at;
+        let closedAt = row.closed_at;
+        let nextAnswer = row.answer;
+        let changed = false;
+        if (hasRead) {
+          if (patch.read && readAt === null) {
+            readAt = ts;
+            changed = true;
+          } else if (!patch.read && readAt !== null) {
+            readAt = null;
+            changed = true;
+          }
+        }
+        if (closing) {
+          if (closedAt === null) {
+            closedAt = ts;
+            changed = true;
+          }
+          if (readAt === null) {
+            readAt = ts;
+            changed = true;
+          }
+        }
+        if (hasAnswer && answer !== nextAnswer) {
+          nextAnswer = answer;
+          changed = true;
+        }
+        if (!changed) return { value: calloutFromRow(row), changed: false };
+        db.prepare('UPDATE callouts SET read_at = ?, closed_at = ?, answer = ? WHERE id = ?').run(
+          readAt,
+          closedAt,
+          nextAnswer,
+          row.id,
+        );
+        const updated = db.prepare('SELECT * FROM callouts WHERE id = ?').get(row.id);
+        return { value: calloutFromRow(updated), changed: true };
+      });
+    },
+
+    markCalloutsRead(input = {}) {
+      if (!isPlainObject(input)) invalid('Request body must be a JSON object.');
+      checkFields(input, ['agent'], 'Callout read');
+      let agent = undefined;
+      if ('agent' in input && input.agent !== undefined) agent = calloutAgent(input.agent);
+      return mutation(() => {
+        const ts = now();
+        const result =
+          agent === undefined
+            ? db.prepare('UPDATE callouts SET read_at = ? WHERE read_at IS NULL').run(ts)
+            : db
+                .prepare('UPDATE callouts SET read_at = ? WHERE read_at IS NULL AND agent = ?')
+                .run(ts, agent);
+        const count = Number(result.changes);
+        return { value: count, changed: count > 0 };
       });
     },
   };

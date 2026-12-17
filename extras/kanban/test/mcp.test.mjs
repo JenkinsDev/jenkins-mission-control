@@ -130,7 +130,7 @@ test('initialize version negotiation, notifications and ping', async (t) => {
   assert.deepEqual(res.data, { jsonrpc: '2.0', id: 'p', result: {} });
 });
 
-test('tools/list has the sixteen tools, schemas and annotations', async (t) => {
+test('tools/list has the eighteen tools, schemas and annotations', async (t) => {
   const { base } = await startHttp(t);
   const res = await postMcp(base, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
   assert.equal(res.status, 200);
@@ -154,6 +154,8 @@ test('tools/list has the sixteen tools, schemas and annotations', async (t) => {
       'link_cards',
       'unlink_cards',
       'archive_card',
+      'post_callout',
+      'close_callout',
     ],
   );
   const readTools = new Set(['list_projects', 'get_board', 'get_card']);
@@ -337,7 +339,7 @@ test('start_card and finish_card', async (t) => {
   assert.match(rest, /^# WF-1 Job\n/);
   assert.match(text, /\nAgent: t9\n/);
   assert.match(text, /\nWaiting on: WF-2\n/);
-  assert.match(text, /- t9, [^:]+:\d\d: Starting the job\.$/);
+  assert.match(text, /- t9, [^:]+:\d\d: Starting the job\.$/m);
   let card = store.getCard('WF-1');
   assert.equal(card.column_id, doing.id);
   assert.equal(card.agent, 't9');
@@ -645,5 +647,135 @@ test('priority and link tools', async (t) => {
   assertToolError(
     await callTool(base, 'link_cards', { ...needs, kind: 'blocks' }),
     /needs or goes_with/,
+  );
+});
+
+test('post_callout posts notes and decisions and lists open decisions oldest first', async (t) => {
+  const { base, store } = await startHttp(t);
+  const board = store.createProject({ name: 'Callouts', key: 'CO' });
+  store.createCard(board.columns[0].id, { title: 'Card' });
+
+  let text = assertToolSuccess(
+    await callTool(base, 'post_callout', { agent: 't9', kind: 'note', title: 'Just a note' }),
+    'post_callout note',
+  );
+  assert.equal(text, 'Posted note #1.');
+  assert.equal(store.getCallout(1).title, 'Just a note');
+  assert.equal(store.getCallout(1).card, null);
+  assert.equal(store.getCallout(1).body, '');
+
+  text = assertToolSuccess(
+    await callTool(base, 'post_callout', {
+      agent: 't9',
+      kind: 'decision',
+      title: 'First decision',
+      body: 'Details here',
+      card: 'co-1',
+    }),
+    'post_callout decision with card',
+  );
+  assert.equal(text, 'Posted decision #2.\n\nYour open decisions:\n- #2 First decision');
+  assert.equal(store.getCallout(2).body, 'Details here');
+  assert.equal(store.getCallout(2).card, 'CO-1');
+
+  // Another agent's decision is not listed, and a closed one drops out.
+  assertToolSuccess(
+    await callTool(base, 'post_callout', { agent: 't4', kind: 'decision', title: 'Other agent' }),
+    'post_callout other agent',
+  );
+  const closed = store.addCallout({ kind: 'decision', agent: 't9', title: 'Closed decision' });
+  store.updateCallout(closed.id, { closed: true });
+  const more = [];
+  for (const title of ['Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh']) {
+    more.push(store.addCallout({ kind: 'decision', agent: 't9', title }));
+  }
+
+  text = assertToolSuccess(
+    await callTool(base, 'post_callout', { agent: 't9', kind: 'note', title: 'Progress' }),
+    'post_callout note with open decisions',
+  );
+  assert.equal(
+    text,
+    [
+      'Posted note #11.',
+      '',
+      'Your open decisions:',
+      '- #2 First decision',
+      `- #${more[0].id} Second`,
+      `- #${more[1].id} Third`,
+      `- #${more[2].id} Fourth`,
+      `- #${more[3].id} Fifth`,
+      'and 2 more',
+    ].join('\n'),
+  );
+
+  assertToolError(
+    await callTool(base, 'post_callout', { agent: 't9', kind: 'note', title: '' }),
+    /Callout title/,
+  );
+  assertToolError(
+    await callTool(base, 'post_callout', { agent: 't9', kind: 'alert', title: 'Bad kind' }),
+    /Callout kind must be note or decision/,
+  );
+  assertToolError(
+    await callTool(base, 'post_callout', { agent: 't9', kind: 'note', title: 'X', card: 'CO-99' }),
+    /was not found/,
+  );
+  assertToolError(
+    await callTool(base, 'post_callout', { agent: 't9', kind: 'note', title: 'X', extra: true }),
+    /Unknown argument "extra"/,
+  );
+
+  // Callouts never show up in card, board or start_card text.
+  text = assertToolSuccess(await callTool(base, 'get_card', { card: 'CO-1' }), 'get_card');
+  assert.equal(text.includes('First decision'), false);
+  assert.equal(text.includes('Your open decisions'), false);
+  text = assertToolSuccess(await callTool(base, 'get_board', { project: 'CO' }), 'get_board');
+  assert.equal(text.includes('First decision'), false);
+  text = assertToolSuccess(
+    await callTool(base, 'start_card', { card: 'CO-1', agent: 't9', note: 'Starting.' }),
+    'start_card',
+  );
+  assert.equal(text.includes('First decision'), false);
+  assert.ok(
+    text.endsWith(
+      '\n\nPost a callout with post_callout when the user needs to know or decide something while you carry on.',
+    ),
+  );
+});
+
+test('close_callout closes decisions, refuses notes and accepts an already closed decision', async (t) => {
+  const { base, store } = await startHttp(t);
+
+  const note = store.addCallout({ kind: 'note', agent: 't9', title: 'A note' });
+  assertToolError(
+    await callTool(base, 'close_callout', { callout: note.id }),
+    new RegExp(`^Callout ${note.id} is a note\\. Only decisions are closed\\.$`),
+  );
+  assert.equal(store.getCallout(note.id).closed_at, null);
+
+  const decision = store.addCallout({ kind: 'decision', agent: 't9', title: 'A decision' });
+  let text = assertToolSuccess(
+    await callTool(base, 'close_callout', { callout: decision.id }),
+    'close_callout',
+  );
+  assert.equal(text, `Closed #${decision.id}.`);
+  assert.notEqual(store.getCallout(decision.id).closed_at, null);
+  const closedAt = store.getCallout(decision.id).closed_at;
+
+  text = assertToolSuccess(
+    await callTool(base, 'close_callout', { callout: decision.id }),
+    'close_callout already closed',
+  );
+  assert.equal(text, `#${decision.id} is already closed.`);
+  assert.equal(store.getCallout(decision.id).closed_at, closedAt);
+
+  assertToolError(
+    await callTool(base, 'close_callout', { callout: 999 }),
+    /Callout 999 was not found/,
+  );
+  assertToolError(
+    await callTool(base, 'close_callout', { callout: String(decision.id) }),
+    /wrong type/,
   );
 });

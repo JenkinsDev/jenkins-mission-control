@@ -1,5 +1,5 @@
 import { KanbanError } from './errors.mjs';
-import { formatBoard, formatCard, formatProjects } from './format.mjs';
+import { formatBoard, formatCard, formatOpenDecisions, formatProjects } from './format.mjs';
 import {
   agentValue,
   cardTitle,
@@ -14,7 +14,7 @@ import {
 } from './validate.mjs';
 
 export const INSTRUCTIONS =
-  "Kanban boards for this machine's projects. Cards are named like MC-12. When you work from a card, call start_card before you begin and finish_card when the work is done, giving your $HC_TERMINAL_ID as the agent. Add a note with add_note when you are blocked. Check \"Waiting on\" in the card for cards that should be finished first.";
+  "Kanban boards for this machine's projects. Cards are named like MC-12. When you work from a card, call start_card before you begin and finish_card when the work is done, giving your $HC_TERMINAL_ID as the agent. Add a note with add_note when you are blocked. Check \"Waiting on\" in the card for cards that should be finished first. When the user needs to know something or has to decide something and you are carrying on, post it with post_callout.";
 
 const SUPPORTED_PROTOCOL_VERSIONS = [
   '2025-11-25',
@@ -436,7 +436,7 @@ export const TOOLS = [
       if (moved) steps.push(moved);
       store.addNote(card.id, { author: agent, body: args.note });
       steps.push('note added');
-      return `Started ${card.id}: ${steps.join(', ')}.\n\n${showCard(store, card.id)}`;
+      return `Started ${card.id}: ${steps.join(', ')}.\n\n${showCard(store, card.id)}\n\nPost a callout with post_callout when the user needs to know or decide something while you carry on.`;
     },
   },
   {
@@ -552,6 +552,60 @@ export const TOOLS = [
     handler(store, args) {
       const card = store.updateCard(args.card, { archived: true });
       return `Archived ${card.id}.`;
+    },
+  },
+  {
+    name: 'post_callout',
+    description: 'Post a callout to the user and carry on: a note they should know about, or a decision only they can settle. Routine progress is not a callout.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agent: AGENT,
+        kind: {
+          type: 'string',
+          enum: ['note', 'decision'],
+          description: 'note for something the user should know. decision for something only the user can settle; post one per decision.',
+        },
+        title: { type: 'string', description: 'One line that makes sense without the chat.' },
+        body: { type: 'string', description: 'The detail in Markdown. For a decision: the options and what each one blocks.' },
+        card: CARD_ID,
+      },
+      required: ['agent', 'kind', 'title'],
+      additionalProperties: false,
+    },
+    handler(store, args) {
+      const input = { agent: args.agent, kind: args.kind, title: args.title };
+      if (args.body !== undefined) input.body = args.body;
+      if (args.card !== undefined) input.card = args.card;
+      const callout = store.addCallout(input);
+      const open = store
+        .listCallouts({ agent: callout.agent, pending: true, limit: 500 })
+        .filter((item) => item.kind === 'decision' && item.closed_at === null)
+        .reverse();
+      const head = `Posted ${callout.kind} #${callout.id}.`;
+      const list = formatOpenDecisions(open);
+      return list ? `${head}\n\n${list}` : head;
+    },
+  },
+  {
+    name: 'close_callout',
+    description: 'Close a decision callout the user answered in the chat.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        callout: { type: 'integer', description: 'Callout number.' },
+      },
+      required: ['callout'],
+      additionalProperties: false,
+    },
+    handler(store, args) {
+      const callout = store.getCallout(args.callout);
+      if (callout.kind === 'note') {
+        invalid(`Callout ${callout.id} is a note. Only decisions are closed.`);
+      }
+      if (callout.closed_at !== null) return `#${callout.id} is already closed.`;
+      store.updateCallout(callout.id, { closed: true });
+      return `Closed #${callout.id}.`;
     },
   },
 ];

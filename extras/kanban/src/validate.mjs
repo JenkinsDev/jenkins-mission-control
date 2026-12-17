@@ -84,6 +84,39 @@ export function noteAuthor(value) {
   return text;
 }
 
+export function calloutKind(value) {
+  if (value !== 'note' && value !== 'decision') {
+    invalid('Callout kind must be note or decision.');
+  }
+  return value;
+}
+
+export function calloutAgent(value) {
+  const text = singleLine(string(value, 'Callout agent').trim(), 'Callout agent');
+  if (text.length < 1 || text.length > 64) invalid('Callout agent must be 1 to 64 characters.');
+  return text;
+}
+
+export function calloutTitle(value) {
+  const text = singleLine(string(value, 'Callout title').trim(), 'Callout title');
+  if (text.length < 1 || text.length > 200) invalid('Callout title must be 1 to 200 characters.');
+  return text;
+}
+
+export function calloutBody(value) {
+  const text = string(value, 'Callout body').trimEnd();
+  if (text.length > 20000) invalid('Callout body can be at most 20000 characters.');
+  return text;
+}
+
+export function calloutAnswer(value) {
+  const text = string(value, 'Callout answer').trimEnd();
+  if (text.length < 1 || text.length > 20000) {
+    invalid('Callout answer must be 1 to 20000 characters.');
+  }
+  return text;
+}
+
 export function agentValue(value) {
   if (value === null) return null;
   const text = string(value, 'Agent').trim();

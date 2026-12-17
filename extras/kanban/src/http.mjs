@@ -376,6 +376,52 @@ export function createHttpServer(store, { version, log = () => {} } = {}) {
         return;
       }
 
+      if (url.pathname === '/callouts') {
+        if (method === 'GET') {
+          const agentRaw = url.searchParams.get('agent');
+          const cardRaw = url.searchParams.get('card');
+          const pendingRaw = url.searchParams.get('pending');
+          const limitRaw = url.searchParams.get('limit');
+          let pending;
+          if (pendingRaw !== null) {
+            if (pendingRaw !== '1') invalid('pending must be 1.');
+            pending = true;
+          }
+          let limit;
+          if (limitRaw !== null) {
+            if (!/^\d+$/.test(limitRaw)) invalid('limit must be an integer from 1 to 500.');
+            limit = Number(limitRaw);
+          }
+          const callouts = store.listCallouts({
+            agent: agentRaw === null ? undefined : agentRaw,
+            card: cardRaw === null ? undefined : cardRaw,
+            pending,
+            limit,
+          });
+          send(200, { callouts, rev: store.getRev() });
+          return;
+        }
+        if (method === 'POST') {
+          send(201, store.addCallout(body()));
+          return;
+        }
+        return methodNotAllowed('GET, POST');
+      }
+
+      if (url.pathname === '/callouts/read') {
+        if (method !== 'POST') return methodNotAllowed('POST');
+        send(200, { read: store.markCalloutsRead(body()) });
+        return;
+      }
+
+      match = url.pathname.match(/^\/callouts\/([^/]+)$/);
+      if (match) {
+        if (method !== 'PATCH') return methodNotAllowed('PATCH');
+        const id = parseNumericId(decodeSegment(match[1]), 'Callout');
+        send(200, store.updateCallout(id, body()));
+        return;
+      }
+
       if (url.pathname === '/links') {
         if (method !== 'POST') return methodNotAllowed('POST');
         send(201, store.addLink(body()));

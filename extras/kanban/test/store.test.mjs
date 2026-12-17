@@ -487,7 +487,7 @@ test('reopening keeps data and bad or newer files are refused untouched', () => 
 
   // Higher schema version leaves the file bytes alone.
   const db = new DatabaseSync(dbPath);
-  db.prepare("UPDATE meta SET value = '3' WHERE key = 'schema_version'").run();
+  db.prepare("UPDATE meta SET value = '4' WHERE key = 'schema_version'").run();
   db.close();
   const beforeNewer = fs.readFileSync(dbPath);
   assert.throws(() => openStore(dbPath), /schema_version/);
@@ -636,4 +636,355 @@ test('a version 1 database is copied, then upgraded with its data', (t) => {
   assert.equal(store.getBoard('OL').links.length, 1);
   store.close();
   assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v1-')).length, 1);
+});
+
+test('callouts: shapes, filters, pending and ordering', () => {
+  const store = openStore(':memory:');
+  try {
+    const board = store.createProject({ name: 'Callouts', key: 'CO' });
+    const card = store.createCard(board.columns[0].id, { title: 'Card' });
+    const note = store.addCallout({ kind: 'note', agent: 't9', title: 'Heads up' });
+    assert.deepEqual(note, {
+      id: note.id,
+      kind: 'note',
+      agent: 't9',
+      card: null,
+      title: 'Heads up',
+      body: '',
+      created_at: note.created_at,
+      read_at: null,
+      closed_at: null,
+      answer: null,
+    });
+    assert.deepEqual(store.getCallout(note.id), note);
+    expectCode(() => store.getCallout(9999), 'not_found');
+    expectCode(() => store.getCallout(0), 'not_found');
+
+    const revBefore = store.getRev();
+    const decision = store.addCallout({
+      kind: 'decision',
+      agent: 't4',
+      title: 'Pick one',
+      body: 'First or second',
+      card: 'co-1',
+    });
+    assert.equal(decision.card, card.id);
+    assert.equal(decision.body, 'First or second');
+    assert.equal(store.getRev(), revBefore + 1);
+
+    const attached = store.addCallout({
+      kind: 'note',
+      agent: 't9',
+      title: 'Also on the card',
+      card: card.id,
+    });
+    assert.deepEqual(store.getCard('co-1').callouts.map((item) => item.id), [
+      decision.id,
+      attached.id,
+    ]);
+
+    assert.deepEqual(store.listCallouts().map((item) => item.id), [
+      attached.id,
+      decision.id,
+      note.id,
+    ]);
+    assert.deepEqual(store.listCallouts({ agent: 't9' }).map((item) => item.id), [
+      attached.id,
+      note.id,
+    ]);
+    assert.deepEqual(store.listCallouts({ card: 'co-1' }).map((item) => item.id), [
+      attached.id,
+      decision.id,
+    ]);
+    assert.deepEqual(store.listCallouts({ limit: 1 }).map((item) => item.id), [attached.id]);
+    assert.deepEqual(store.listCallouts({ pending: true }).map((item) => item.id), [
+      attached.id,
+      decision.id,
+      note.id,
+    ]);
+
+    store.updateCallout(note.id, { read: true });
+    assert.deepEqual(store.listCallouts({ pending: true }).map((item) => item.id), [
+      attached.id,
+      decision.id,
+    ]);
+    store.updateCallout(note.id, { read: false });
+    assert.deepEqual(store.listCallouts({ pending: true }).map((item) => item.id), [
+      attached.id,
+      decision.id,
+      note.id,
+    ]);
+    store.updateCallout(decision.id, { closed: true });
+    assert.deepEqual(store.listCallouts({ pending: true }).map((item) => item.id), [
+      attached.id,
+      note.id,
+    ]);
+    // A closed decision is not pending even when marked unread.
+    store.updateCallout(decision.id, { read: false });
+    assert.deepEqual(store.listCallouts({ pending: true }).map((item) => item.id), [
+      attached.id,
+      note.id,
+    ]);
+
+    expectCode(() => store.listCallouts({ limit: 0 }), 'invalid');
+    expectCode(() => store.listCallouts({ limit: 501 }), 'invalid');
+    expectCode(() => store.listCallouts({ limit: 1.5 }), 'invalid');
+    expectCode(() => store.listCallouts({ limit: '5' }), 'invalid');
+    expectCode(() => store.listCallouts({ pending: 'yes' }), 'invalid');
+    expectCode(() => store.listCallouts({ agent: '' }), 'invalid');
+    expectCode(() => store.listCallouts({ agent: 'a\nb' }), 'invalid');
+    expectCode(() => store.listCallouts({ agent: 'a'.repeat(65) }), 'invalid');
+    expectCode(() => store.listCallouts({ card: 42 }), 'invalid');
+    expectCode(() => store.listCallouts({ card: 'CO-99' }), 'not_found');
+
+    for (let i = 0; i < 101; i += 1) {
+      store.addCallout({ kind: 'note', agent: 't1', title: `Bulk ${i}` });
+    }
+    assert.equal(store.listCallouts().length, 100);
+  } finally {
+    store.close();
+  }
+});
+
+test('callout rules: closing, answering, read toggles and rev bumps', () => {
+  const store = openStore(':memory:');
+  try {
+    const board = store.createProject({ name: 'Rules', key: 'RU' });
+    const note = store.addCallout({ kind: 'note', agent: 't9', title: 'Note' });
+    const firstDecision = store.addCallout({ kind: 'decision', agent: 't9', title: 'Decide' });
+    const secondDecision = store.addCallout({ kind: 'decision', agent: 't9', title: 'Decide 2' });
+
+    expectCode(() => store.updateCallout(note.id, {}), 'invalid');
+    expectCode(() => store.updateCallout(note.id, { read: 'yes' }), 'invalid');
+    expectCode(() => store.updateCallout(note.id, { extra: true }), 'invalid');
+    expectCode(() => store.updateCallout(note.id, { closed: true }), 'invalid');
+    expectCode(() => store.updateCallout(note.id, { answer: 'no' }), 'invalid');
+    expectCode(() => store.updateCallout(9999, { read: true }), 'not_found');
+
+    let rev = store.getRev();
+    const read = store.updateCallout(note.id, { read: true });
+    assert.equal(typeof read.read_at, 'number');
+    assert.equal(store.getRev(), rev + 1);
+    rev = store.getRev();
+    assert.equal(store.updateCallout(note.id, { read: true }).read_at, read.read_at);
+    assert.equal(store.getRev(), rev);
+    const unread = store.updateCallout(note.id, { read: false });
+    assert.equal(unread.read_at, null);
+    assert.equal(store.getRev(), rev + 1);
+
+    expectCode(() => store.updateCallout(firstDecision.id, { closed: false }), 'invalid');
+    expectCode(() => store.updateCallout(firstDecision.id, { closed: 1 }), 'invalid');
+    expectCode(() => store.updateCallout(firstDecision.id, { read: 1 }), 'invalid');
+    expectCode(() => store.updateCallout(firstDecision.id, { answer: 5 }), 'invalid');
+
+    rev = store.getRev();
+    const answered = store.updateCallout(firstDecision.id, { answer: '  Yes  ' });
+    assert.equal(answered.answer, '  Yes');
+    assert.equal(typeof answered.closed_at, 'number');
+    assert.equal(typeof answered.read_at, 'number');
+    assert.equal(store.getRev(), rev + 1);
+
+    expectCode(() => store.updateCallout(firstDecision.id, { answer: 'Again' }), 'conflict');
+    expectCode(() => store.updateCallout(firstDecision.id, { closed: false }), 'invalid');
+    rev = store.getRev();
+    assert.equal(store.updateCallout(firstDecision.id, { closed: true }).closed_at, answered.closed_at);
+    assert.equal(store.getRev(), rev);
+
+    const closed = store.updateCallout(secondDecision.id, { closed: true });
+    assert.equal(typeof closed.closed_at, 'number');
+    assert.equal(typeof closed.read_at, 'number');
+    assert.equal(closed.answer, null);
+    expectCode(() => store.updateCallout(secondDecision.id, { answer: 'late' }), 'conflict');
+
+    const reread = store.updateCallout(firstDecision.id, { read: false });
+    assert.equal(reread.read_at, null);
+    assert.equal(reread.closed_at, answered.closed_at);
+    const readAgain = store.updateCallout(firstDecision.id, { read: true });
+    assert.equal(typeof readAgain.read_at, 'number');
+  } finally {
+    store.close();
+  }
+});
+
+test('callout limits, trimming, types and unknown fields', () => {
+  const store = openStore(':memory:');
+  try {
+    const board = store.createProject({ name: 'Limits', key: 'LM' });
+    const card = store.createCard(board.columns[0].id, { title: 'Card' });
+    const agent64 = 'A'.repeat(64);
+    const title200 = 'T'.repeat(200);
+    const body20000 = 'B'.repeat(20000);
+
+    const full = store.addCallout({
+      kind: 'note',
+      agent: `  ${agent64}  `,
+      title: ` ${title200} `,
+      body: `${body20000}  `,
+      card: card.id,
+    });
+    assert.equal(full.agent, agent64);
+    assert.equal(full.title, title200);
+    assert.equal(full.body, body20000);
+    const leadingBody = store.addCallout({
+      kind: 'note',
+      agent: 'a',
+      title: 'Leading body',
+      body: '  keep leading  ',
+    });
+    assert.equal(leadingBody.body, '  keep leading');
+
+    expectCode(() => store.addCallout({ kind: 'note', agent: 'a', title: 'x', extra: 1 }), 'invalid');
+    expectCode(() => store.addCallout({ agent: 'a', title: 'x' }), 'invalid');
+    expectCode(() => store.addCallout({ kind: 'note', title: 'x' }), 'invalid');
+    expectCode(() => store.addCallout({ kind: 'note', agent: 'a' }), 'invalid');
+    expectCode(() => store.addCallout({ kind: 'note', agent: 'a', title: 'x', body: 5 }), 'invalid');
+    expectCode(() => store.addCallout({ kind: 'note', agent: 'a', title: 'x', card: 5 }), 'invalid');
+    expectCode(() => store.addCallout({ kind: 'note', agent: 'a', title: 'x', card: 'LM-99' }), 'not_found');
+    expectCode(() => store.addCallout({ kind: 'other', agent: 'a', title: 'x' }), 'invalid');
+    expectCode(() => store.addCallout({ kind: 'note', agent: 'A'.repeat(65), title: 'x' }), 'invalid');
+    expectCode(() => store.addCallout({ kind: 'note', agent: 'a\nb', title: 'x' }), 'invalid');
+    expectCode(() => store.addCallout({ kind: 'note', agent: '', title: 'x' }), 'invalid');
+    expectCode(() => store.addCallout({ kind: 'note', agent: 'a', title: 'T'.repeat(201) }), 'invalid');
+    expectCode(() => store.addCallout({ kind: 'note', agent: 'a', title: 'a\nb' }), 'invalid');
+    expectCode(() => store.addCallout({ kind: 'note', agent: 'a', title: '' }), 'invalid');
+    expectCode(() => store.addCallout({ kind: 'note', agent: 'a', title: 'x', body: 'B'.repeat(20001) }), 'invalid');
+
+    const whitespaceBody = store.addCallout({
+      kind: 'note',
+      agent: 'a',
+      title: 'x',
+      body: '   ',
+    });
+    assert.equal(whitespaceBody.body, '');
+
+    const decision = store.addCallout({ kind: 'decision', agent: 'a', title: 'Decide' });
+    const answer20000 = 'X'.repeat(20000);
+    const answered = store.updateCallout(decision.id, { answer: `${answer20000}  ` });
+    assert.equal(answered.answer, answer20000);
+    expectCode(() => store.updateCallout(decision.id, { answer: 'again' }), 'conflict');
+    const decision2 = store.addCallout({ kind: 'decision', agent: 'a', title: 'Decide 2' });
+    expectCode(
+      () => store.updateCallout(decision2.id, { answer: 'X'.repeat(20001) }),
+      'invalid',
+    );
+    expectCode(() => store.updateCallout(decision2.id, { answer: '   ' }), 'invalid');
+    expectCode(() => store.updateCallout(decision2.id, { answer: '' }), 'invalid');
+    const leadingAnswer = store.updateCallout(decision2.id, { answer: '  keep leading  ' });
+    assert.equal(leadingAnswer.answer, '  keep leading');
+  } finally {
+    store.close();
+  }
+});
+
+test('callouts on archived items, deleted cards and deleted projects', () => {
+  const store = openStore(':memory:');
+  try {
+    const board = store.createProject({ name: 'Archive', key: 'AR' });
+    const card = store.createCard(board.columns[0].id, { title: 'Card' });
+    store.updateCard(card.id, { archived: true });
+    const onArchivedCard = store.addCallout({
+      kind: 'note',
+      agent: 't9',
+      title: 'On archived card',
+      card: card.id,
+    });
+    assert.equal(onArchivedCard.card, card.id);
+
+    store.updateProject(board.project.id, { archived: true });
+    const inArchivedProject = store.addCallout({
+      kind: 'decision',
+      agent: 't9',
+      title: 'In archived project',
+      card: card.id,
+    });
+    assert.equal(inArchivedProject.card, card.id);
+    assert.equal(typeof store.updateCallout(inArchivedProject.id, { read: true }).read_at, 'number');
+    assert.equal(store.listCallouts({ agent: 't9', pending: true }).length, 2);
+
+    store.updateProject(board.project.id, { archived: false });
+    store.deleteCard(card.id);
+    const keptAfterCardDelete = store.getCallout(onArchivedCard.id);
+    assert.equal(keptAfterCardDelete.card, null);
+    assert.equal(store.getCallout(inArchivedProject.id).card, null);
+    assert.deepEqual(store.listCallouts({ agent: 't9' }).map((item) => item.id), [
+      inArchivedProject.id,
+      onArchivedCard.id,
+    ]);
+
+    const other = store.createProject({ name: 'Other', key: 'OT' });
+    const otherCard = store.createCard(other.columns[0].id, { title: 'Other card' });
+    const attached = store.addCallout({
+      kind: 'note',
+      agent: 't9',
+      title: 'Attached then removed',
+      card: otherCard.id,
+    });
+    const loose = store.addCallout({ kind: 'note', agent: 't9', title: 'Loose' });
+    store.deleteProject(other.project.id);
+    assert.equal(store.getCallout(attached.id).card, null);
+    assert.equal(store.getCallout(loose.id).card, null);
+    assert.equal(store.listCallouts({ agent: 't9' }).length, 4);
+  } finally {
+    store.close();
+  }
+});
+
+test('a version 2 database is copied, then upgraded with its data kept', (t) => {
+  const dir = tempDir(t);
+  const dbPath = path.join(dir, 'kanban.db');
+  const old = new DatabaseSync(dbPath);
+  old.exec(`
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, folder TEXT,
+      next_number INTEGER NOT NULL DEFAULT 1, archived_at INTEGER,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE columns (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, position INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE cards (id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      column_id INTEGER NOT NULL REFERENCES columns(id), position INTEGER NOT NULL,
+      title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', agent TEXT,
+      rev INTEGER NOT NULL DEFAULT 1, archived_at INTEGER,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, priority INTEGER);
+    CREATE TABLE links (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
+      from_card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      to_card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      UNIQUE (kind, from_card, to_card));
+    CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      author TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
+    INSERT INTO meta VALUES ('schema_version', '2'), ('rev', '7');
+    INSERT INTO projects VALUES ('V2', 'Version Two', '/tmp/v2', 2, NULL, 1, 1);
+    INSERT INTO columns VALUES (1, 'V2', 'To do', 0, 0);
+    INSERT INTO cards VALUES ('V2-1', 'V2', 1, 0, 'Kept card', 'Text', NULL, 1, NULL, 1, 1, NULL);
+    INSERT INTO notes VALUES (1, 'V2-1', 'you', 'Kept note', 1);
+  `);
+  old.close();
+
+  let store = openStore(dbPath);
+  assert.equal(store.getRev(), 7);
+  const card = store.getCard('V2-1');
+  assert.equal(card.title, 'Kept card');
+  assert.equal(card.notes[0].body, 'Kept note');
+  assert.deepEqual(card.callouts, []);
+  const callout = store.addCallout({
+    kind: 'note',
+    agent: 't9',
+    title: 'After upgrade',
+    card: card.id,
+  });
+  assert.equal(callout.card, 'V2-1');
+  store.close();
+
+  const check = new DatabaseSync(dbPath);
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '3');
+  assert.equal(check.prepare('SELECT COUNT(*) AS n FROM callouts').get().n, 1);
+  check.close();
+  assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v1-')).length, 0);
+  assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v2-')).length, 1);
+
+  store = openStore(dbPath);
+  assert.equal(store.getCallout(callout.id).title, 'After upgrade');
+  store.close();
 });

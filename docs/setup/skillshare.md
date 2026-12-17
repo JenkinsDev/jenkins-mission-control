@@ -9,11 +9,18 @@ It also holds the MCP servers every agent gets (`mcp.servers` in the
 config), currently the [kanban server](kanban.md). Add one with
 `skillshare mcp add <name> --url <url> --target <agent>`.
 
+Agent hooks are in the config's `hooks.entries`, currently the callouts
+Stop hook for Claude Code. `skillshare sync` writes each one into the
+agent's own settings and leaves the rest of that file alone. Add one with
+`skillshare hooks add <name> --file <entry.yaml> -g`. The entry's command
+points at a script in `extras/claude-hooks/` through the
+`~/.local/share/jenkins-mission-control` link.
+
 ## Quirks
 - **It writes absolute paths.** Every CLI change rewrites the config with
   `/Users/<name>/...`. `scripts/normalize-config.sh` (run by `install.sh`
   and the pre-commit hook) turns them back into `~/...`.
-- **`skillshare mcp add` strips the blank lines** between the config's
+- **`skillshare mcp add` and `skillshare hooks add` strip the blank lines** between the config's
   sections. Put them back before committing.
 - **It moves a top-level `rules/` folder** to `extras/rules/` on its own,
   even during `--dry-run`. That's why rules live in `extras/rules/`.

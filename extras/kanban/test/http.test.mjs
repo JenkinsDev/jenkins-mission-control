@@ -493,3 +493,134 @@ test('priority, done and link routes', async (t) => {
   res = await api(base, 'DELETE', `/links/${id}`);
   assert.equal(res.status, 404);
 });
+
+test('callout routes: list filters, post, patch, read and method rules', async (t) => {
+  const { base, store } = await startHttp(t);
+  const board = store.createProject({ name: 'Calls', key: 'CL' });
+  const card = store.createCard(board.columns[0].id, { title: 'Card' });
+
+  let res = await api(base, 'GET', '/callouts');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.data, { callouts: [], rev: store.getRev() });
+
+  res = await api(base, 'POST', '/callouts', {
+    json: { kind: 'note', agent: '  t9  ', title: '  Heads up  ', body: 'Body  ', card: 'cl-1' },
+  });
+  assert.equal(res.status, 201);
+  const note = res.data;
+  assert.equal(note.kind, 'note');
+  assert.equal(note.agent, 't9');
+  assert.equal(note.title, 'Heads up');
+  assert.equal(note.body, 'Body');
+  assert.equal(note.card, card.id);
+  assert.equal(note.read_at, null);
+  assert.equal(note.closed_at, null);
+  assert.equal(note.answer, null);
+
+  res = await api(base, 'POST', '/callouts', {
+    json: { kind: 'decision', agent: 't4', title: 'Decide', card: card.id },
+  });
+  assert.equal(res.status, 201);
+  const decision = res.data;
+  assert.equal(decision.body, '');
+  assert.equal(decision.card, card.id);
+
+  res = await api(base, 'GET', '/cards/CL-1');
+  assert.deepEqual(res.data.callouts.map((item) => item.id), [note.id, decision.id]);
+
+  res = await api(base, 'GET', '/callouts');
+  assert.equal(res.status, 200);
+  assert.equal(res.data.rev, store.getRev());
+  assert.deepEqual(res.data.callouts.map((item) => item.id), [decision.id, note.id]);
+
+  res = await api(base, 'GET', '/callouts?agent=t9');
+  assert.deepEqual(res.data.callouts.map((item) => item.id), [note.id]);
+  res = await api(base, 'GET', '/callouts?card=cl-1');
+  assert.deepEqual(res.data.callouts.map((item) => item.id), [decision.id, note.id]);
+  res = await api(base, 'GET', '/callouts?limit=1');
+  assert.deepEqual(res.data.callouts.map((item) => item.id), [decision.id]);
+  res = await api(base, 'GET', '/callouts?limit=500');
+  assert.equal(res.status, 200);
+  res = await api(base, 'GET', '/callouts?pending=1');
+  assert.deepEqual(res.data.callouts.map((item) => item.id), [decision.id, note.id]);
+
+  res = await api(base, 'GET', '/callouts?card=CL-99');
+  assert.equal(res.status, 404);
+  assert.equal(res.data.error.code, 'not_found');
+  for (const query of ['pending=0', 'pending=yes', 'limit=0', 'limit=501', 'limit=abc']) {
+    res = await api(base, 'GET', `/callouts?${query}`);
+    assert.equal(res.status, 400, query);
+    assert.equal(res.data.error.code, 'invalid');
+  }
+
+  res = await api(base, 'POST', '/callouts', {
+    json: { kind: 'note', agent: 't9', title: 'x', card: 'CL-99' },
+  });
+  assert.equal(res.status, 404);
+  assert.equal(res.data.error.code, 'not_found');
+  res = await api(base, 'POST', '/callouts', { json: { kind: 'note', agent: 't9' } });
+  assert.equal(res.status, 400);
+
+  res = await api(base, 'PATCH', `/callouts/${note.id}`, { json: { read: true } });
+  assert.equal(res.status, 200);
+  assert.equal(typeof res.data.read_at, 'number');
+  const revAfterRead = store.getRev();
+  res = await api(base, 'PATCH', `/callouts/${note.id}`, { json: { read: true } });
+  assert.equal(res.status, 200);
+  assert.equal(store.getRev(), revAfterRead);
+  res = await api(base, 'PATCH', `/callouts/${note.id}`, { json: { closed: true } });
+  assert.equal(res.status, 400);
+  assert.equal(res.data.error.code, 'invalid');
+  res = await api(base, 'PATCH', `/callouts/${note.id}`, { json: { answer: 'x' } });
+  assert.equal(res.status, 400);
+  res = await api(base, 'PATCH', `/callouts/${note.id}`, { json: {} });
+  assert.equal(res.status, 400);
+  res = await api(base, 'PATCH', '/callouts/9999', { json: { read: true } });
+  assert.equal(res.status, 404);
+  res = await api(base, 'PATCH', '/callouts/abc', { json: { read: true } });
+  assert.equal(res.status, 404);
+
+  res = await api(base, 'PATCH', `/callouts/${decision.id}`, { json: { answer: 'Yes  ' } });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.answer, 'Yes');
+  assert.equal(typeof res.data.closed_at, 'number');
+  assert.equal(typeof res.data.read_at, 'number');
+  res = await api(base, 'PATCH', `/callouts/${decision.id}`, { json: { answer: 'Again' } });
+  assert.equal(res.status, 409);
+  assert.equal(res.data.error.code, 'conflict');
+  res = await api(base, 'PATCH', `/callouts/${decision.id}`, { json: { closed: false } });
+  assert.equal(res.status, 400);
+
+  const note2 = store.addCallout({ kind: 'note', agent: 't9', title: 'Unread 1' });
+  const note3 = store.addCallout({ kind: 'note', agent: 't4', title: 'Unread 2' });
+  res = await api(base, 'POST', '/callouts/read', { json: { agent: 't9' } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.data, { read: 1 });
+  assert.notEqual(store.getCallout(note2.id).read_at, null);
+  assert.equal(store.getCallout(note3.id).read_at, null);
+  res = await api(base, 'POST', '/callouts/read', { json: {} });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.data, { read: 1 });
+  assert.notEqual(store.getCallout(note3.id).read_at, null);
+  const revBeforeNoop = store.getRev();
+  res = await api(base, 'POST', '/callouts/read', { json: {} });
+  assert.deepEqual(res.data, { read: 0 });
+  assert.equal(store.getRev(), revBeforeNoop);
+  res = await api(base, 'POST', '/callouts/read', { json: { agent: 'a\nb' } });
+  assert.equal(res.status, 400);
+  res = await api(base, 'POST', '/callouts/read', { json: { extra: 1 } });
+  assert.equal(res.status, 400);
+
+  res = await api(base, 'DELETE', '/callouts');
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get('allow'), 'GET, POST');
+  res = await api(base, 'GET', '/callouts/read');
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get('allow'), 'POST');
+  res = await api(base, 'POST', `/callouts/${note.id}`, { json: {} });
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get('allow'), 'PATCH');
+  res = await api(base, 'DELETE', `/callouts/${note.id}`);
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get('allow'), 'PATCH');
+});

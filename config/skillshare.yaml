@@ -54,3 +54,16 @@ mcp:
         - codex
         - opencode
         - antigravity
+
+hooks:
+  entries:
+    callouts-stop:
+      description: Asks a lead Claude Code agent in Herdr to post callouts before it stops, when the turn may have left a decision or an important note only in the chat.
+      bindings:
+        claude:
+          events:
+            Stop:
+              - hooks:
+                  - command: node "$HOME/.local/share/jenkins-mission-control/extras/claude-hooks/callouts-stop.mjs"
+                    timeout: 10
+                    type: command

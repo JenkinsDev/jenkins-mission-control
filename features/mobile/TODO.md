@@ -45,6 +45,11 @@
 - [ ] Decide whether finished agents alert too
 - [ ] Needs you, finished, cleared when read
 
+## Callouts
+- [ ] Callouts on the phone. The desktop gets them first and the phone side
+  is built with the phone redesign's phase 1. David agreed to this gap on
+  2026-12-17 (features/callouts/PLAN.md).
+
 ## 5. Finish
 - [ ] `install.sh` installs and starts the bridge, on macOS and Linux
 - [ ] Other machines' agents can use the shared Kanban board
