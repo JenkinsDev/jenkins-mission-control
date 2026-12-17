@@ -23,5 +23,11 @@
      `"disabled_providers": ["openrouter"]`, then run
      `opencode service restart`. Check with
      `opencode models | grep -c '^openrouter/'` (should print 0).
+   - Codex: in `~/.codex/config.toml` add `daemon_auto_start = false`
+     under `[features]`. With the daemon on, the Codex TUI runs its commands
+     in a shared background server outside Herdr, so they lack
+     `HC_TERMINAL_ID` and `hc run` can't link the delegates Codex starts to
+     its terminal. If a daemon is already running, stop it with
+     `codex app-server daemon stop` once no Codex session needs it.
    - Claude Code plugins: RevenueCat is enabled per project
      (`claude plugin enable revenuecat@claude-plugins-official --scope project`).
