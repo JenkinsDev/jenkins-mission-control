@@ -1,15 +1,10 @@
 // Claude Code transcript reader.
 //
-// matchClaude({terminal, pid, cwd, startedAt?, sessionsDir?, projectsDir?}) -> source | null
-//   First reads ~/.claude/sessions/<pid>.json, checks procStart against
-//   `ps -o lstart=` in UTC so a reused pid does not match, and finds the
-//   transcript in ~/.claude/projects/*/<sessionId>.jsonl.
-//   When that file is missing or does not match (for example when Claude runs
-//   in a sandbox with another pid domain), scans ~/.claude/sessions/*.json for
-//   an interactive session in the same folder whose transcript exists, skips
-//   host-pid files that belong to another live process, and picks the session
-//   starting closest after the terminal's startedAt (newest updatedAt when
-//   startedAt is missing). Scan matches have matchedBy: 'scan'.
+// matchClaude({terminal, pid, cwd, sessionsDir?, projectsDir?}) -> source | null
+//   Reads ~/.claude/sessions/<pid>.json, checks procStart so a reused pid does
+//   not match: on Linux it is clock ticks compared with field 22 of
+//   /proc/<pid>/stat, on macOS it is the `ps -o lstart=` date in UTC. Then
+//   finds the transcript in ~/.claude/projects/*/<sessionId>.jsonl.
 //
 // openClaude(source, {onItems}) -> {latest(limit), older(id, limit), item(id), close()}
 //   Reads the end of the file first, follows it live, and watches the session
@@ -82,158 +77,57 @@ async function findTranscript(projectsDir, sessionId) {
   return null;
 }
 
-function isLivePid(pid) {
-  const value = Number(pid);
-  if (!Number.isInteger(value) || value <= 0) return false;
+async function linuxStartTicks(pid, { procDir = '/proc' } = {}) {
   try {
-    process.kill(value, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function sourceFrom(session, { transcript, sessionsFile, sessionsDir, projectsDir, pid, cwd, matchedBy }) {
-  const source = {
-    program: 'claude',
-    sessionId: session.sessionId,
-    cwd: session.cwd ?? cwd ?? '',
-    path: transcript,
-    pid,
-    sessionsFile,
-    sessionsDir,
-    projectsDir,
-  };
-  if (matchedBy) source.matchedBy = matchedBy;
-  return source;
-}
-
-async function matchClaudeByScan({ rawPid, cwd, startedAt, sessionsDir, projectsDir, exactFile }) {
-  if (!cwd) return null;
-  let names;
-  try {
-    names = await fs.readdir(sessionsDir);
+    const text = await fs.readFile(path.join(procDir, String(pid), 'stat'), 'utf8');
+    const close = text.lastIndexOf(')');
+    if (close === -1) return null;
+    const fields = text.slice(close + 1).trim().split(/\s+/);
+    return fields[19] || null;
   } catch {
     return null;
   }
-  const candidates = [];
-  for (const name of names) {
-    if (!name.endsWith('.json')) continue;
-    const file = path.join(sessionsDir, name);
-    if (exactFile && file === exactFile) continue;
-    let session;
-    try {
-      session = JSON.parse(await fs.readFile(file, 'utf8'));
-    } catch {
-      continue;
-    }
-    if (!session || typeof session.sessionId !== 'string' || !session.sessionId) continue;
-    if (session.kind !== undefined && session.kind !== null && session.kind !== 'interactive') continue;
-    if (typeof session.cwd !== 'string' || !session.cwd) continue;
-    if (!(await samePath(cwd, session.cwd))) continue;
-    const pidDomain = session.pidDomain ?? process.platform;
-    if (
-      pidDomain === process.platform &&
-      String(session.pid) !== String(rawPid) &&
-      isLivePid(session.pid)
-    ) {
-      continue;
-    }
-    const transcript = await findTranscript(projectsDir, session.sessionId);
-    if (!transcript) continue;
-    candidates.push({ session, file, transcript });
-  }
-  if (candidates.length === 0) return null;
-
-  const hasStartedAt = Number.isFinite(startedAt);
-  let pool = candidates;
-  let metric;
-  let pickNewest = false;
-  if (hasStartedAt) {
-    const timed = candidates.filter((candidate) => Number.isFinite(candidate.session.startedAt));
-    if (timed.length > 0) {
-      const preferred = timed.filter((candidate) => candidate.session.startedAt >= startedAt - 5000);
-      const base = preferred.length > 0 ? preferred : timed;
-      const after = base.filter((candidate) => candidate.session.startedAt >= startedAt);
-      pool = after.length > 0 ? after : base;
-      metric = (candidate) => candidate.session.startedAt;
-    }
-  }
-  if (!metric) {
-    metric = (candidate) =>
-      Number.isFinite(candidate.session.updatedAt) ? candidate.session.updatedAt : 0;
-    pickNewest = true;
-    pool = candidates;
-  }
-
-  let best = null;
-  for (const candidate of pool) {
-    if (
-      !best ||
-      (pickNewest ? metric(candidate) > metric(best) : metric(candidate) < metric(best))
-    ) {
-      best = candidate;
-    }
-  }
-  if (!best) return null;
-  const close = pool.some(
-    (candidate) => candidate !== best && Math.abs(metric(candidate) - metric(best)) <= 2000,
-  );
-  if (close) return null;
-  return sourceFrom(best.session, {
-    transcript: best.transcript,
-    sessionsFile: best.file,
-    sessionsDir,
-    projectsDir,
-    pid: best.session.pid,
-    cwd,
-    matchedBy: 'scan',
-  });
 }
 
 export async function matchClaude({
   terminal,
   pid,
   cwd,
-  startedAt,
   sessionsDir = path.join(os.homedir(), '.claude', 'sessions'),
   projectsDir = path.join(os.homedir(), '.claude', 'projects'),
+  procDir = '/proc',
 } = {}) {
   const rawPid = pid ?? terminal?.pid;
-  const hasPid = rawPid !== undefined && rawPid !== null && /^\d+$/.test(String(rawPid));
-  let exactFile = null;
-  if (hasPid) {
-    exactFile = path.join(sessionsDir, `${rawPid}.json`);
-    let session;
-    try {
-      session = JSON.parse(await fs.readFile(exactFile, 'utf8'));
-    } catch {
-      session = null;
-    }
-    if (session && typeof session.sessionId === 'string' && session.sessionId) {
-      if (typeof session.procStart === 'string' && session.procStart) {
-        const actualStart = await processStartOf(rawPid);
-        if (
-          actualStart &&
-          normalizeSpace(session.procStart) === actualStart &&
-          (!cwd || !session.cwd || (await samePath(cwd, session.cwd)))
-        ) {
-          const transcript = await findTranscript(projectsDir, session.sessionId);
-          if (transcript) {
-            return sourceFrom(session, {
-              transcript,
-              sessionsFile: exactFile,
-              sessionsDir,
-              projectsDir,
-              pid: Number(rawPid),
-              cwd,
-            });
-          }
-        }
-      }
-    }
+  if (rawPid === undefined || rawPid === null || !/^\d+$/.test(String(rawPid))) return null;
+  const sessionsFile = path.join(sessionsDir, `${rawPid}.json`);
+  let session;
+  try {
+    session = JSON.parse(await fs.readFile(sessionsFile, 'utf8'));
+  } catch {
+    return null;
   }
-  return matchClaudeByScan({ rawPid, cwd, startedAt, sessionsDir, projectsDir, exactFile });
+  if (!session || typeof session.sessionId !== 'string' || !session.sessionId) return null;
+  if (typeof session.procStart !== 'string' || !session.procStart) return null;
+  if (/^\d+$/.test(session.procStart)) {
+    const ticks = await linuxStartTicks(rawPid, { procDir });
+    if (!ticks || ticks !== session.procStart) return null;
+  } else {
+    const actualStart = await processStartOf(rawPid);
+    if (!actualStart || normalizeSpace(session.procStart) !== actualStart) return null;
+  }
+  if (cwd && session.cwd && !(await samePath(cwd, session.cwd))) return null;
+  const transcript = await findTranscript(projectsDir, session.sessionId);
+  if (!transcript) return null;
+  return {
+    program: 'claude',
+    sessionId: session.sessionId,
+    cwd: session.cwd ?? cwd ?? '',
+    path: transcript,
+    pid: Number(rawPid),
+    sessionsFile,
+    sessionsDir,
+    projectsDir,
+  };
 }
 
 // ---- text helpers -------------------------------------------------------
