@@ -1,12 +1,16 @@
-// The Inbox: lead agents as state cards, grouped by what they need from you.
-// One card design: status mark, name, space › tab · tool · age, controls along
-// the top right, what it's doing, and its sub-agents. Sub-agents are terminals
+// The Inbox: lead agents as state cards in four lanes side by side, by what they
+// need from you. A lane header shows its count and folds the lane to a strip.
+// One card design: status mark, name, space › tab · tool · age, what it's
+// doing, controls under it, and its sub-agents. Sub-agents are terminals
 // started with `hc run` (they record a parent); they open in a peek.
 
-import { View, div, svg, image } from "gpui-kit";
+import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { openPeek } from "./open.js";
 import { agents, terminals, spaces, panes, run, theme, setAgentOrder, openOverlay, checking } from "herdr";
+import { getChanges, listPending } from "./api.js";
+import { decisionsLine, groupCallouts, hasOpenDecision } from "./callouts.js";
+import { calloutBlock, closedAgentsCard } from "./callouts-view.js";
 
 const RANK = { blocked: 3, done: 2, working: 1, idle: 0 };
 const SECTIONS = [
@@ -16,6 +20,7 @@ const SECTIONS = [
   ["idle", "Idle"],
 ];
 const SUBS_SHOWN = 3;
+const wait = (cx, ms) => new Promise((resolve) => cx.timer.after(ms, () => resolve()));
 
 // Sub-agents report done when they hand back to their lead: that's idle here, as in Herdr's list.
 const subStatus = (k) => (k.status === "error" ? "blocked" : k.status === "done" ? "idle" : k.status ?? "idle");
@@ -50,17 +55,43 @@ const peek = (terminal) => openPeek(terminal);
 
 export default class Inbox extends View {
   init(_props, cx) {
-    this.folded = { idle: localStorage.getItem("idle.open") !== "1" };
+    this.folded = {};
+    for (const [key] of SECTIONS) {
+      const saved = localStorage.getItem(`fold.${key}`);
+      this.folded[key] = saved === null
+        ? (key === "idle" && localStorage.getItem("idle.open") !== "1")
+        : saved === "1";
+    }
     this.expanded = new Set(); // cards showing all their sub-agents
     this.confirming = null; // tab id whose close is being confirmed
     this.hovered = null;
+    this.callouts = [];
+    this.calloutsRev = 0;
     if (checking()) return;
     cx.timer.every(30000, (cx) => cx.notify()); // ages
+    cx.spawn(async (cx) => {
+      for (;;) {
+        try {
+          const data = await listPending();
+          this.callouts = data.callouts ?? [];
+          if (typeof data.rev === "number") this.calloutsRev = data.rev;
+          cx.notify();
+          for (;;) {
+            const { rev } = await getChanges(this.calloutsRev);
+            if (rev !== this.calloutsRev) break;
+          }
+        } catch {
+          this.callouts = [];
+          cx.notify();
+          await wait(cx, 5000);
+        }
+      }
+    });
   }
 
   toggle(key, cx) {
     this.folded[key] = !this.folded[key];
-    if (key === "idle") localStorage.setItem("idle.open", this.folded.idle ? "0" : "1");
+    localStorage.setItem(`fold.${key}`, this.folded[key] ? "1" : "0");
     cx.notify();
   }
 
@@ -79,12 +110,17 @@ export default class Inbox extends View {
       seen.has(k.address) ? [] : (seen.add(k.address), [k, ...tree(k.address, seen)]));
     const nested = new Set([...kids.values()].flat().map((k) => k.address));
     const spaceOf = new Map(spaces().map((s) => [s.id, s]));
-    return listed.filter((a) => !nested.has(a.address)).map((a) => {
+    const leads = listed.filter((a) => !nested.has(a.address));
+    const grouped = groupCallouts(this.callouts ?? [], leads.map((a) => a.address));
+    this.closedCallouts = grouped.closed;
+    return leads.map((a) => {
       const subs = tree(a.address).map((k) => ({ k, status: listed.find((x) => x.address === k.address)?.status ?? subStatus(k) }));
-      const state = subs.reduce((s, x) => top(s, x.status), a.status);
+      const callouts = grouped.byAgent.get(a.address) ?? [];
+      let state = subs.reduce((s, x) => top(s, x.status), a.status);
+      if (hasOpenDecision(callouts)) state = top(state, "blocked");
       const me = byAddr.get(a.address);
       const space = spaceOf.get(a.space);
-      return { a, me, subs, state, space, name: cardName(a, space?.tabs.find((c) => c.id === a.tab)) };
+      return { a, me, subs, state, space, callouts, name: cardName(a, space?.tabs.find((c) => c.id === a.tab)) };
     }).sort((x, y) => (RANK[y.state] - RANK[x.state]) || ((y.a.since ?? 0) - (x.a.since ?? 0)));
   }
 
@@ -135,6 +171,8 @@ export default class Inbox extends View {
       return h_flex().gap(6).min_w(0).child(div().flex_none().text_color(t.foreground).child("Waiting for your answer"))
         .when(Boolean(msg), (el) => el.child(div().min_w(0).truncate().text_color(t.dim).child(`· ${msg}`)));
     }
+    const waiting = decisionsLine(card.callouts);
+    if (waiting) return div().min_w(0).truncate().text_color(t.foreground).child(waiting);
     const title = clean(a.title);
     const line = msg || (title !== card.name ? title : "");
     if (!line) return null;
@@ -143,13 +181,15 @@ export default class Inbox extends View {
 
   subRow(t, k, status) {
     const msg = k.report?.msg || clean(k.title);
-    return h_flex().id(`sub-${k.address}`).h(28).px(4).gap(12).items_center().rounded(6).cursor_pointer().text_size(12)
+    return h_flex().id(`sub-${k.address}`).w_full().min_w(0).px(4).py(4).gap(8).items_start().rounded(6).cursor_pointer().text_size(12)
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { cx.stop_propagation(); peek(k.address); })
       .child(this.mark(t, status))
-      .child(div().w(172).flex_none().truncate().text_color(t.foreground).child(k.name || k.address))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(msg))
-      .child(div().flex_none().text_size(11).text_color(t.dim).child(toolLabel(k.program, k.template)));
+      .child(v_flex().flex_1().min_w(0)
+        .child(h_flex().min_w(0).gap(6).items_center()
+          .child(div().min_w(0).truncate().text_color(t.foreground).child(k.name || k.address))
+          .child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(toolLabel(k.program, k.template))))
+        .when(Boolean(msg), (el) => el.child(div().min_w(0).truncate().text_color(t.dim).child(msg))));
   }
 
   card(t, card) {
@@ -159,49 +199,42 @@ export default class Inbox extends View {
     const showX = closable && (this.hovered === a.address || confirming);
     const blockedSub = subs.find((x) => x.status === "blocked");
     const replyTo = a.status === "blocked" ? a.address : blockedSub?.k.address;
-    const stripe = { blocked: t.blocked, done: t.done, working: t.working, idle: t.border }[state];
     const line = this.doing(t, card);
     const shownSubs = this.expanded.has(a.address) ? subs : subs.slice(0, SUBS_SHOWN);
 
-    const acts = h_flex().gap(8).flex_none().items_center()
+    const acts = h_flex().mt(10).ml(24).gap(6).items_center()
       .when(state === "blocked" && Boolean(replyTo), (el) => el.child(this.button(t, `reply-${a.address}`, "Reply", () => peek(replyTo), "primary")))
       .when(state === "done" || state === "working", (el) => el.child(this.button(t, `peek-${a.address}`, "Peek", () => peek(a.address))))
       .child(this.button(t, `open-${a.address}`, "Open", () => this.open(a)))
-      .child(showX
-        ? this.button(t, `x-${a.address}`, svg("mods/workspace-chrome/x.svg").size(14), (cx) => { this.confirming = confirming ? null : a.tab; cx.notify(); }, "ghost")
-        : div().w(28).flex_none());
+      .child(div().flex_1())
+      .when(showX, (el) => el.child(this.button(t, `x-${a.address}`, svg("mods/workspace-chrome/x.svg").size(14), (cx) => { this.confirming = confirming ? null : a.tab; cx.notify(); }, "ghost")));
 
-    const meta = h_flex().gap(6).min_w(0).text_size(12).text_color(t.dim)
-      .child(div().flex_none().child(space?.name ?? a.space_name))
-      .child(div().flex_none().text_color(t.dim).child("›"))
-      .child(div().min_w(0).truncate().child(a.tab_name))
-      .child(div().flex_none().child("·"))
-      .child(div().flex_none().child(toolLabel(a.program, me?.template)))
-      .child(div().flex_none().child("·"))
-      .child(div().flex_none().child(ago(a.since)));
+    const age = ago(a.since);
+    const metaText = [space?.name ?? a.space_name ?? "", "›", a.tab_name ?? "", "·", toolLabel(a.program, me?.template), ...(age ? ["·", age] : [])].join(" ");
+    const meta = div().min_w(0).truncate().text_size(12).text_color(t.dim).child(metaText);
 
-    const head = h_flex().gap(12).items_start().min_w(0)
+    const head = h_flex().gap(8).items_start().min_w(0)
       .child(this.mark(t, state))
       .child(v_flex().flex_1().min_w(0)
-        .child(div().h(20).truncate().text_size(13).font_semibold().text_color(state === "idle" ? t.muted : t.foreground).child(card.name))
-        .child(meta))
-      .child(acts);
+        .child(div().h(20).min_w(0).truncate().text_size(13).font_semibold().text_color(state === "idle" ? t.muted : t.foreground).child(card.name))
+        .child(meta));
 
-    const confirm = v_flex().mt(8).ml(28).p(12).gap(8).rounded(8).bg(t.raised).border(1).border_color(t.border)
+    const confirm = v_flex().mt(8).ml(24).p(12).gap(8).rounded(8).bg(t.raised).border(1).border_color(t.border)
       .child(div().text_size(13).font_semibold().text_color(t.foreground).child(`Close ${a.tab_name}?`))
       .child(div().text_size(12).text_color(t.dim).child(this.closeNote(card)))
       .child(h_flex().gap(8).justify_end()
         .child(this.button(t, `xno-${a.address}`, "Cancel", (cx) => { this.confirming = null; cx.notify(); }))
         .child(this.button(t, `xok-${a.address}`, "Close tab", (cx) => { this.confirming = null; run("tab.close", { id: a.tab, confirmed: true }); cx.notify(); }, "danger")));
 
-    return h_flex().id(`card-${a.address}`).w_full().rounded(8).overflow_hidden().bg(t.surface).border(1).border_color(t.border).cursor_pointer()
-      .hover((s) => s.border_color(t.dim))
+    return v_flex().id(`card-${a.address}`).w_full().rounded(8).border(1).border_color(t.border).cursor_pointer()
+      .hover((s) => s.bg(t.hover).border_color(t.dim))
       .on_hover((h, cx) => { const was = this.hovered; this.hovered = h ? a.address : was === a.address ? null : was; if (was !== this.hovered) cx.notify(); })
       .on_click(() => this.open(a))
-      .child(div().w(3).h_full().flex_none().bg(stripe))
-      .child(v_flex().flex_1().min_w(0).p(12)
+      .child(v_flex().w_full().min_w(0).p(12)
         .child(head)
-        .when(Boolean(line), (el) => el.child(h_flex().mt(8).ml(28).min_w(0).text_size(13).child(line)))
+        .when(Boolean(line), (el) => el.child(h_flex().mt(8).ml(24).min_w(0).text_size(12).child(line)))
+        .when(Boolean(card.callouts?.length), (el) => el.child(calloutBlock(t, this, card.callouts, a.address)))
+        .child(acts)
         .when(confirming, (el) => el.child(confirm))
         .when(subs.length > 0, (el) => el.child(v_flex().mt(12).pt(8).border_t(1).border_color(t.border)
           .children(shownSubs.map(({ k, status }) => this.subRow(t, k, status)))
@@ -212,28 +245,62 @@ export default class Inbox extends View {
               .child(this.expanded.has(a.address) ? "Show fewer" : `+${subs.length - SUBS_SHOWN} more`))))));
   }
 
+  lane(t, s, closed) {
+    const colour = { blocked: t.blocked, done: t.done, working: t.working, idle: t.idle ?? t.dim }[s.key] ?? t.dim;
+    const count = s.cards.length + (s.closed ? 1 : 0);
+    const countColor = s.key === "idle" ? t.muted : colour;
+    const folded = Boolean(this.folded[s.key]);
+
+    if (folded) {
+      return v_flex().id(`lane-${s.key}`).w(56).h_full().min_h(0).flex_none().overflow_hidden()
+        .border_r(1).border_color(t.border)
+        .transition("width", { duration: 180, easing: "ease-out" })
+        .child(v_flex().id(`lane-head-${s.key}`).w(56).h_full().flex_none().border_t(3).border_color(colour)
+          .items_center().justify_center().gap(6).cursor_pointer()
+          .on_click((_e, cx) => this.toggle(s.key, cx))
+          .child(this.mark(t, s.key))
+          .child(div().text_size(13).font_semibold().text_color(countColor).child(String(count))));
+    }
+
+    const rect = PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
+    const header = v_flex().id(`lane-head-${s.key}`).w(330).h(64).flex_none().relative().overflow_hidden()
+      .border_t(3).border_color(colour).cursor_pointer()
+      .on_click((_e, cx) => this.toggle(s.key, cx))
+      .child(globalThis.window.paint_path(rect, Background.linear_gradient(180, colour + "24", colour + "00"))
+        .absolute().top(0).left(0).size_full())
+      .child(h_flex().h_full().px(16).gap(8).items_center()
+        .child(div().text_size(26).font_semibold().line_height("26px").text_color(countColor).child(String(count)))
+        .child(div().text_size(12).font_semibold().text_color(t.muted).child(s.title)));
+
+    return v_flex().id(`lane-${s.key}`).w(330).h_full().min_h(0).flex_none().overflow_hidden()
+      .border_r(1).border_color(t.border)
+      .transition("width", { duration: 180, easing: "ease-out" })
+      .child(header)
+      .child(v_flex().id(`lane-body-${s.key}`).w(330).flex_1().min_h(0).gap(8).px(12).pb(16).overflow_y_scrollbar()
+        .when(s.closed, (el) => el.child(closedAgentsCard(t, this, closed)))
+        .children(s.cards.map((c) => this.card(t, c)))
+        .when(!s.closed && !s.cards.length, (el) => el.child(
+          div().px(4).py(8).text_size(12).text_color(t.dim).child(s.key === "idle" ? "No idle agents" : "Nothing here"))));
+  }
+
   render() {
     const t = theme();
     const cards = this.model();
     setAgentOrder(cards.map((c) => c.a.address));
-    const sections = SECTIONS.map(([key, title]) => ({ key, title, cards: cards.filter((c) => c.state === key) })).filter((s) => s.cards.length);
-
-    const body = v_flex().w_full().max_w(1040).gap(24).children(sections.map((s) => {
-      const folded = Boolean(this.folded[s.key]);
-      return v_flex().gap(8)
-        .child(h_flex().id(`sec-${s.key}`).h(32).gap(8).items_center().cursor_pointer()
-          .on_click((_e, cx) => this.toggle(s.key, cx))
-          .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(14).text_color(t.dim))
-          .child(div().text_size(14).font_semibold().text_color(s.key === "blocked" ? t.blocked : t.muted).child(s.title))
-          .child(div().text_size(12).text_color(t.dim).child(String(s.cards.length))))
-        .when(!folded, (el) => el.children(s.cards.map((c) => this.card(t, c))));
+    const closed = this.closedCallouts ?? [];
+    const closedIn = closed.length ? (hasOpenDecision(closed) ? "blocked" : "done") : null;
+    const sections = SECTIONS.map(([key, title]) => ({
+      key, title, closed: key === closedIn, cards: cards.filter((c) => c.state === key),
     }));
 
     const empty = v_flex().pt(48).items_center().gap(8).text_size(13).text_color(t.dim)
       .child(div().text_color(t.muted).child("No agents running"))
       .child(div().child("Start one with New in the top right."));
 
-    return v_flex().id("inbox").size_full().bg(t.background).overflow_y_scrollbar()
-      .child(v_flex().w_full().px(24).py(24).items_center().child(sections.length ? body : empty));
+    return v_flex().id("inbox").size_full().min_h(0).bg(t.background).overflow_hidden()
+      .when(!cards.length && !closed.length, (el) => el.child(empty))
+      .when(Boolean(cards.length || closed.length), (el) => el.child(
+        h_flex().id("lanes").w_full().flex_1().min_h(0).items_stretch().overflow_x_scrollbar()
+          .children(sections.map((s) => this.lane(t, s, closed)))));
   }
 }

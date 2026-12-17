@@ -50,6 +50,11 @@
   is built with the phone redesign's phase 1. David agreed to this gap on
   2026-12-17 (features/callouts/PLAN.md).
 
+## Inbox columns
+- [ ] The desktop Inbox shows its sections as lanes with big counts
+  (features/inbox-columns/PLAN.md). The phone keeps its own home screen
+  from the phone redesign. David agreed to this gap on 2026-12-17.
+
 ## 5. Finish
 - [ ] `install.sh` installs and starts the bridge, on macOS and Linux
 - [ ] Other machines' agents can use the shared Kanban board
