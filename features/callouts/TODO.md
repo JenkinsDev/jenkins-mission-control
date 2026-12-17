@@ -24,7 +24,7 @@ See [PLAN.md](PLAN.md).
 - [x] One sentence in the MCP instructions and one line in the `start_card` reply (docs: features/kanban/notes/contract.md)
 - [x] Stop hook script with tests (`extras/claude-hooks/callouts-stop.mjs`)
 - [x] Stop hook install step (docs: docs/setup/overview.md, docs/setup/skillshare.md)
-- [ ] Install on david-desktop
+- [x] Install on david-desktop (2026-12-17; its database went from version 1 to 3, with a copy kept)
 
 ## Desktop
 - [ ] Design round for the Inbox and the card dialog (design-exploration)
