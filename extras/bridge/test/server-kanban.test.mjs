@@ -232,6 +232,20 @@ test('kanban pass-through allows only REST routes with localhost Host and no Ori
     assert.equal(noteRequest.headers['content-type'], 'application/json');
     assert.deepEqual(JSON.parse(noteRequest.body), { author: 'me', body: 'hi' });
 
+    const callouts = await client.request('kanban.request', {
+      method: 'GET',
+      path: '/callouts?limit=50',
+    });
+    assert.equal(callouts.status, 200);
+    const answered = await client.request('kanban.request', {
+      method: 'PATCH',
+      path: '/callouts/7',
+      body: { answer: 'Yes' },
+    });
+    assert.equal(answered.status, 200);
+    const allRead = await client.request('kanban.request', { method: 'POST', path: '/callouts/read', body: {} });
+    assert.equal(allRead.status, 200);
+
     const before = fake.requests.length;
     for (const attempt of [
       { method: 'POST', path: '/mcp', body: { jsonrpc: '2.0', id: 1, method: 'ping' } },

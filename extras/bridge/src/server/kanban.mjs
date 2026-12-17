@@ -29,6 +29,9 @@ const ROUTES = [
   { method: 'DELETE', pattern: /^\/links\/[^/]+$/, query: [] },
   { method: 'PATCH', pattern: /^\/notes\/[^/]+$/, query: [] },
   { method: 'DELETE', pattern: /^\/notes\/[^/]+$/, query: [] },
+  { method: 'GET', pattern: /^\/callouts$/, query: ['agent', 'card', 'pending', 'limit'] },
+  { method: 'POST', pattern: /^\/callouts\/read$/, query: [] },
+  { method: 'PATCH', pattern: /^\/callouts\/[^/]+$/, query: [] },
 ];
 
 export function checkKanbanRoute(method, path) {
