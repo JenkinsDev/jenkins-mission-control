@@ -145,6 +145,11 @@ started through a shell, and Claude Code's process is named after its version.
 Only this machine's live terminals. `terminals` covers helpers and plain shells.
 Times are epoch ms.
 
+`title` starts at its first letter or digit. Agents put an animated spinner in
+front of their title while they work, and the bridge drops it, because each new
+frame would otherwise send the whole state to every phone about ten times a
+second. Chat matching inside the bridge still reads the full title.
+
 `starters` offers the same choices as New on the desktop: the installed agents,
 then the templates. `template` is null for an installed agent. `agent.start` adds
 the same line the desktop adds, asking the agent to name its tab.

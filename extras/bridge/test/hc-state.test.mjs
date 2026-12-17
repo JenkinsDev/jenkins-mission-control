@@ -111,6 +111,12 @@ test("state applies every event type and refetches documents", async () => {
     event("title", "t1", { title: "My title" });
     assert.equal(states.at(-1).terminals.find((t) => t.address === "t1").title, "My title");
 
+    event("title", "t1", { title: "\u280b My title" });
+    assert.equal(states.at(-1).terminals.find((t) => t.address === "t1").title, "My title");
+    const before = states.length;
+    event("title", "t1", { title: "\u2819 My title" });
+    assert.equal(states.length, before, "a new spinner frame sends no state");
+
     event("labels", "t1", { labels: { "herdr.space": "sp2", "herdr.tab": "tb2" } });
     t1 = states.at(-1).terminals.find((t) => t.address === "t1");
     assert.equal(t1.space, "sp2");

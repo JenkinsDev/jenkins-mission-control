@@ -160,6 +160,13 @@ function chatOf(program) {
   return program && CHAT_BY_PROGRAM.has(program) ? program : null;
 }
 
+// Agents animate a spinner in front of their title while they work. Each frame
+// would resend the whole state, so the state carries the title from its first
+// letter or digit.
+function stateTitle(title) {
+  return String(title ?? "").replace(/^[^\p{L}\p{N}]+/u, "");
+}
+
 function mapTerminal(record, docIndex) {
   const labels = record.labels ?? {};
   let space = labels["herdr.space"] ?? null;
@@ -177,7 +184,7 @@ function mapTerminal(record, docIndex) {
     space,
     tab,
     name: record.name ?? null,
-    title: record.title ?? "",
+    title: stateTitle(record.title),
     cwd: record.foreground?.cwd ?? record.cwd ?? "",
     startedAt: record.created_ms ?? null,
     program,
