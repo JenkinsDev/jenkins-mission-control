@@ -9,12 +9,14 @@ import type { AgentStartResult, Space, Starter } from '../../core/protocol.ts';
 import { Button, Field, KeyboardSpace, Screen, TitleBar, usePageInsets } from '../../ui';
 import { AgentPicker } from './AgentPicker';
 import { MachinePicker } from './MachinePicker';
+import { ModelPicker } from './ModelPicker';
 import { LoadingBlock, OfflineNotice, PairingNotice } from './Notices';
 import {
   buildStartParams,
   canStart,
   chooseEnvironment,
   findStarter,
+  modelChoices,
   paramsKey,
   prefillTarget,
   unsentMessage,
@@ -73,6 +75,7 @@ export function NewScreen(props: NewScreenProps = {}) {
 
   const [target, setTarget] = useState<WhereTarget | null>(null);
   const [starterId, setStarterId] = useState<string | null>(null);
+  const [modelPick, setModelPick] = useState<Record<string, string>>({});
   const [message, setMessage] = useState(params?.message ?? '');
   const [starting, setStarting] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -85,6 +88,10 @@ export function NewScreen(props: NewScreenProps = {}) {
   const selectedStarter = useMemo(
     () => findStarter(starters, starterId),
     [starters, starterId],
+  );
+  const selectedModel = useMemo(
+    () => modelChoices(selectedStarter, modelPick).picked,
+    [selectedStarter, modelPick],
   );
   const ready = canStart({
     status,
@@ -171,6 +178,11 @@ export function NewScreen(props: NewScreenProps = {}) {
     setFeedback(null);
   }, []);
 
+  const pickModel = useCallback((program: string, family: string) => {
+    setModelPick((current) => ({ ...current, [program]: family }));
+    setFeedback(null);
+  }, []);
+
   const changeMessage = useCallback((text: string) => {
     setMessage(text);
     setFeedback((current) =>
@@ -188,7 +200,7 @@ export function NewScreen(props: NewScreenProps = {}) {
     if (!runner || runner.busy) return;
     if (!ready || !environmentId || !selectedStarter || !target) return;
     const id = environmentId;
-    const startParams = buildStartParams(target, selectedStarter, message);
+    const startParams = buildStartParams(target, selectedStarter, message, selectedModel);
     startEnvironmentRef.current = id;
     setStarting(true);
     setFeedback(null);
@@ -210,7 +222,7 @@ export function NewScreen(props: NewScreenProps = {}) {
       }
       setFeedback({ kind: 'failed', message: result.message });
     });
-  }, [ready, environmentId, selectedStarter, target, message, nav]);
+  }, [ready, environmentId, selectedStarter, selectedModel, target, message, nav]);
 
   let body = null;
   if (selectedEnvironment) {
@@ -256,6 +268,12 @@ export function NewScreen(props: NewScreenProps = {}) {
             selectedId={starterId}
             disabled={controlsDisabled}
             onSelect={selectStarter}
+          />
+          <ModelPicker
+            starter={selectedStarter}
+            picks={modelPick}
+            disabled={controlsDisabled}
+            onPick={pickModel}
           />
           <Field
             label="First message"

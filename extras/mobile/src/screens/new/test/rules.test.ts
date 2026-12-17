@@ -11,6 +11,7 @@ import {
   isSelectable,
   mayHaveStarted,
   machineSummary,
+  modelChoices,
   paramsKey,
   prefillTarget,
   starterProgram,
@@ -149,6 +150,58 @@ test('starters map to program icons and agent.start params', () => {
       '   ',
     ),
     { command: 'opus', folder: '/Users/me/Code/new-one' },
+  );
+});
+
+test('models pick the remembered family, then the starter pick, then the first', () => {
+  const models = [
+    { family: 'opus', name: 'Opus', model: 'claude-opus-4-5' },
+    { family: 'sonnet', name: 'Sonnet', model: 'claude-sonnet-4-5' },
+  ];
+  const withModels: Starter = { ...CLAUDE, models, pick: 'sonnet' };
+  const noModels: Starter = CLAUDE;
+
+  assert.deepEqual(modelChoices(null), { program: '', list: [], picked: null });
+  assert.deepEqual(modelChoices(noModels, { claude: 'opus' }), {
+    program: 'claude',
+    list: [],
+    picked: null,
+  });
+
+  assert.deepEqual(modelChoices({ ...withModels, pick: undefined }, {}), {
+    program: 'claude',
+    list: models,
+    picked: models[0],
+  });
+  assert.equal(modelChoices(withModels, {}).picked, models[1]);
+  assert.equal(modelChoices(withModels, { claude: 'opus' }).picked, models[0]);
+  assert.equal(modelChoices(withModels, { codex: 'opus' }).picked, models[1]);
+  assert.equal(modelChoices({ ...withModels, pick: 'missing' }, {}).picked, models[0]);
+  assert.equal(modelChoices(withModels, { claude: 'missing' }).picked, models[0]);
+});
+
+test('agent.start sends the picked model only for an argv command', () => {
+  const model = { family: 'opus', name: 'Opus', model: 'opus' };
+  const withModels: Starter = { ...CLAUDE, models: [model], pick: 'opus' };
+  const picked = modelChoices(withModels, {}).picked;
+
+  assert.deepEqual(buildStartParams({ kind: 'space', id: 's1' }, withModels, '', picked), {
+    command: ['claude'],
+    space: 's1',
+    model: 'opus',
+  });
+  assert.deepEqual(buildStartParams({ kind: 'space', id: 's1' }, withModels, '', null), {
+    command: ['claude'],
+    space: 's1',
+  });
+  assert.deepEqual(
+    buildStartParams(
+      { kind: 'space', id: 's1' },
+      { ...withModels, template: 'opus', command: ['claude', '--model', 'opus'] },
+      '',
+      picked,
+    ),
+    { command: 'opus', space: 's1' },
   );
 });
 

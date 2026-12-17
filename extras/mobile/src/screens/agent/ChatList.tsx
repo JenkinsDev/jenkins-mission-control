@@ -58,7 +58,9 @@ export interface ChatListProps {
   chatKey: string;
   online: boolean;
   loading: boolean;
+  waiting: boolean;
   error: string | null;
+  onOpenTerminal: () => void;
   canRetryOpen: boolean;
   onRetryOpen: () => void;
   canPage: boolean;
@@ -90,7 +92,9 @@ export const ChatList = memo(function ChatList({
   chatKey,
   online,
   loading,
+  waiting,
   error,
+  onOpenTerminal,
   canRetryOpen,
   onRetryOpen,
   canPage,
@@ -185,6 +189,17 @@ export const ChatList = memo(function ChatList({
   }
 
   if (entries.length === 0) {
+    if (waiting) {
+      return (
+        <Empty
+          style={{ paddingTop: topSpace }}
+          title="No conversation yet"
+          message="It shows here once the agent writes its first reply."
+          actionLabel="Open the terminal"
+          onAction={onOpenTerminal}
+        />
+      );
+    }
     return (
       <Empty
         style={{ paddingTop: topSpace }}

@@ -4,6 +4,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle } from "gpui-base";
 import { run, props, closeOverlay, theme, spaces, knownAgents, exec, shared, setShared, checking, window, home } from "herdr";
+import { MODELS, CLAUDE_MODELS, parseCodexModels, parseAgyModels, parseOpencodeModels, withModel } from "./models.js";
 
 const SWATCHES = ["ansi4", "ansi6", "ansi2", "ansi3", "ansi1", "ansi5", "ansi7", "ansi8"];
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
@@ -21,80 +22,24 @@ const displayPath = (path, userHome) => {
 };
 const activeMachine = () => spaces().find((s) => s.active)?.machine ?? null;
 
-// The models offered for each agent, in the order shown, and the one picked
-// first (the tool's own default). An agent is known by its program's name.
-const MODELS = {
-  claude: { pick: "opus", list: [["opus", "Opus"], ["sonnet", "Sonnet"], ["fable", "Fable"]] },
-  codex: { pick: "astra", list: [["luna", "Luna"], ["sol", "Sol"], ["astra", "Astra"]] },
-  agy: { pick: "neon", list: [["hydrogen", "Hydrogen"], ["neon", "Neon"], ["carbon", "Carbon"]] },
-  opencode: { pick: "deepseek-flash", list: [["deepseek-flash", "DeepSeek Flash"]] },
-};
 const programOf = (argv) => base(argv?.[0] ?? "");
 
-// Higher when `a` is a newer version than `b`: "6.3" > "6.2" > "6".
-function newer(a, b) {
-  const x = a.split(".").map(Number), y = b.split(".").map(Number);
-  for (let i = 0; i < Math.max(x.length, y.length); i++) {
-    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
-  }
-  return 0;
-}
-
-// The newest model of each family among `ids`. `match` gives [family, version]
-// for an id it knows, or null.
-function newest(ids, match) {
-  const best = {};
-  for (const id of ids) {
-    const m = match(id);
-    if (!m) continue;
-    const [family, version, model = id] = m;
-    if (!best[family] || newer(version, best[family].version) > 0) best[family] = { version, model };
-  }
-  return Object.fromEntries(Object.entries(best).map(([family, b]) => [family, b.model]));
-}
-
 // Each tool's newest model per family, read on that machine: family -> model id.
-// Claude Code's aliases always mean its newest model, so it needs no lookup.
 const FINDERS = {
-  claude: async () => ({ opus: "opus", sonnet: "sonnet", fable: "fable" }),
+  claude: async () => CLAUDE_MODELS,
   codex: async (machine) => {
     const r = await exec("sh", ["-lc", "cat ~/.codex/models_cache.json"], { on: machine, timeout: 15000 });
-    const models = (JSON.parse(r.stdout).models ?? []).filter((m) => m.visibility !== "hide").map((m) => m.slug);
-    return newest(models, (id) => {
-      const m = /^gpt-(\d+(?:\.\d+)*)-(luna|sol|astra)$/.exec(id);
-      return m && [m[2], m[1]];
-    });
+    return parseCodexModels(r.stdout);
   },
   agy: async (machine) => {
     const r = await exec("sh", ["-lc", "agy models"], { on: machine, timeout: 30000 });
-    const ids = r.stdout.split("\n").map((line) => line.split("\t")[0].trim());
-    // Each id is a model at one effort, such as gemini-4-neon-high. High is
-    // used where the newest version has it; the bare name takes the tool's default.
-    const found = newest(ids, (id) => {
-      const m = /^(gemini-(\d+(?:\.\d+)*)-(hydrogen|neon|carbon))-[a-z]+$/.exec(id);
-      return m && [m[3], m[2], m[1]];
-    });
-    for (const family of Object.keys(found)) {
-      if (ids.includes(`${found[family]}-high`)) found[family] += "-high";
-    }
-    return found;
+    return parseAgyModels(r.stdout);
   },
   opencode: async (machine) => {
     const r = await exec("sh", ["-lc", "opencode models"], { on: machine, timeout: 15000 });
-    return newest(r.stdout.split("\n").map((line) => line.trim()), (id) => {
-      const m = /^opencode-go\/deepseek-v(\d+(?:\.\d+)*)-flash$/.exec(id);
-      return m && ["deepseek-flash", m[1]];
-    });
+    return parseOpencodeModels(r.stdout);
   },
 };
-
-// The command that starts `run` (the agent's own start command) on `model`.
-function withModel(program, run, model) {
-  if (program === "codex") return [...run, "-m", model];
-  // Interactive OpenCode has no model flag; a private server reads this variable.
-  if (program === "opencode") return ["env", `OPENCODE_CONFIG_CONTENT=${JSON.stringify({ model })}`, ...run, "--standalone"];
-  return [...run, "--model", model];
-}
 
 // Folders at most three levels under home and home/Code, on that machine.
 async function findFolders(query, machine, homes) {

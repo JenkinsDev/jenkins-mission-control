@@ -8,6 +8,12 @@ import { createHc } from "../src/hc/index.mjs";
 import { createClient } from "../src/hc/client.mjs";
 
 const execFileAsync = promisify(execFile);
+const EMPTY_LOOKUPS = {
+  claude: async () => ({}),
+  codex: async () => ({}),
+  agy: async () => ({}),
+  opencode: async () => ({}),
+};
 
 async function waitFor(fn, timeout = 8000) {
   const end = Date.now() + timeout;
@@ -44,7 +50,7 @@ test("watch never resizes, control resizes and gives the size back on close", as
     await raw.ready();
     const run = await raw.request("terminal.run", { argv: ["sh"], size: { cols: 120, rows: 40 } });
     const address = run.address;
-    hc = createHc({ socketPath, sharedPath: path.join(dir, "c", "herdr-app", "shared.json"), log: () => {} });
+    hc = createHc({ socketPath, sharedPath: path.join(dir, "c", "herdr-app", "shared.json"), log: () => {}, lookups: EMPTY_LOOKUPS });
     const states = [];
     const offState = hc.onState((state) => states.push(state));
     await waitFor(() => states.at(-1)?.environment?.id);
@@ -104,7 +110,7 @@ test("pause holds credit and resume delivers every byte", async () => {
     const script = `while [ ! -f '${go}' ]; do sleep 0.05; done; i=0; while [ $i -lt 100000 ]; do printf 0123456789; i=$((i+1)); done; printf ENDMARK; sleep 30`;
     const run = await raw.request("terminal.run", { argv: ["sh", "-c", script], size: { cols: 80, rows: 24 } });
     const address = run.address;
-    hc = createHc({ socketPath, sharedPath: path.join(dir, "c", "herdr-app", "shared.json"), log: () => {} });
+    hc = createHc({ socketPath, sharedPath: path.join(dir, "c", "herdr-app", "shared.json"), log: () => {}, lookups: EMPTY_LOOKUPS });
     const states = [];
     const offState = hc.onState((state) => states.push(state));
     await waitFor(() => states.at(-1)?.environment?.id);
@@ -154,7 +160,7 @@ test("terminal input reaches the program and exit closes the stream", async () =
     await raw.ready();
     const run = await raw.request("terminal.run", { argv: ["sh"] });
     const address = run.address;
-    hc = createHc({ socketPath, sharedPath: path.join(dir, "c", "herdr-app", "shared.json"), log: () => {} });
+    hc = createHc({ socketPath, sharedPath: path.join(dir, "c", "herdr-app", "shared.json"), log: () => {}, lookups: EMPTY_LOOKUPS });
     const states = [];
     const offState = hc.onState((state) => states.push(state));
     await waitFor(() => states.at(-1)?.environment?.id);

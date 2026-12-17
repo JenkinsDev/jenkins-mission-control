@@ -1,7 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { resolveSharedPath } from "./client.mjs";
+import { MODELS, CLAUDE_MODELS, parseCodexModels, parseAgyModels, parseOpencodeModels } from "../../../herdr-app/mods/hd-new/models.js";
+
+const execFileAsync = promisify(execFile);
 
 const CHAT_BY_PROGRAM = new Set(["claude", "codex", "opencode"]);
 
@@ -75,41 +80,29 @@ function onPath(run) {
   return dirs.some((dir) => isExecutable(path.join(dir, cmd)));
 }
 
-function parseArgv(command) {
-  const out = [];
-  let cur = "";
-  let quote = null;
-  let has = false;
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i];
-    if (quote) {
-      if (ch === quote) quote = null;
-      else if (quote === '"' && ch === "\\" && i + 1 < command.length) cur += command[++i];
-      else cur += ch;
-    } else if (ch === "'" || ch === '"') {
-      quote = ch;
-      has = true;
-    } else if (ch === "\\" && i + 1 < command.length) {
-      cur += command[++i];
-      has = true;
-    } else if (/\s/.test(ch)) {
-      if (cur || has) {
-        out.push(cur);
-        cur = "";
-        has = false;
-      }
-    } else {
-      cur += ch;
-      has = true;
-    }
-  }
-  if (cur || has) out.push(cur);
-  return out;
-}
-
 function baseName(value) {
   const p = (value ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
   return p.split("/").pop() || p;
+}
+
+// Each tool's newest model per family on this machine: family -> model id.
+const DEFAULT_LOOKUPS = {
+  claude: async () => CLAUDE_MODELS,
+  codex: async () => parseCodexModels(fs.readFileSync(path.join(os.homedir(), ".codex", "models_cache.json"), "utf8")),
+  agy: async () => parseAgyModels((await execFileAsync("agy", ["models"], { timeout: 30000 })).stdout),
+  opencode: async () => parseOpencodeModels((await execFileAsync("opencode", ["models"], { timeout: 15000 })).stdout),
+};
+
+// The models offered for `program` from the families found: { models, pick }.
+function starterModels(program, found) {
+  const table = MODELS[program];
+  if (!table || !found) return null;
+  const models = table.list
+    .filter(([family]) => found[family])
+    .map(([family, name]) => ({ family, name, model: found[family] }));
+  if (!models.length) return null;
+  const pick = models.some((m) => m.family === table.pick) ? table.pick : models[0].family;
+  return { models, pick };
 }
 
 function tabTerminals(tab) {
@@ -274,12 +267,14 @@ function applyEvent(records, params) {
   return false;
 }
 
-export function createState({ client, sharedPath, log } = {}) {
+export function createState({ client, sharedPath, log, lookups = {} } = {}) {
   const sharedFile = resolveSharedPath(sharedPath);
   const records = new Map();
   let docValue = null;
   let docEpoch = 0;
   let starters = [];
+  const modelCache = new Map(); // program -> families found, once the lookup succeeded
+  const modelPending = new Map(); // program -> lookup in flight
   let listeners = new Set();
   let current = null;
   let lastKey = null;
@@ -373,32 +368,59 @@ export function createState({ client, sharedPath, log } = {}) {
     }
   }
 
+  function startLookup(program) {
+    if (modelCache.has(program) || modelPending.has(program)) return;
+    const run = lookups[program] ?? DEFAULT_LOOKUPS[program];
+    if (!run) return;
+    const pending = Promise.resolve()
+      .then(() => run())
+      .then((value) => {
+        modelPending.delete(program);
+        const found = value && typeof value === "object" ? value : {};
+        modelCache.set(program, found);
+        const applied = starterModels(program, found);
+        if (!applied) return;
+        let changedAny = false;
+        starters = starters.map((s) => {
+          if (baseName(s.command?.[0]) !== program) return s;
+          changedAny = true;
+          return { ...s, models: applied.models, pick: applied.pick };
+        });
+        if (changedAny) emit(false);
+      })
+      .catch((err) => {
+        modelPending.delete(program);
+        log?.(`hc models lookup (${program}) failed: ${err.message}`);
+      });
+    modelPending.set(program, pending);
+  }
+
   async function fetchStarters() {
     if (!client.connected) return;
-    try {
-      const res = await client.request("templates.list", {});
-      if (closed) return;
-      const installed = agentDefs()
-        .filter((a) => onPath(a.run))
-        .map((a) => ({
-          id: `agent:${a.key}`,
-          name: a.name,
-          template: null,
-          command: [...a.run],
-        }));
-      const templates = (res?.templates ?? [])
-        .filter((t) => t && t.name && t.command && !t.error)
-        .map((t, index) => ({
-          id: `tpl:${t.name}:${index}`,
-          name: t.name,
-          template: t.name,
-          command: parseArgv(t.command),
-        }));
-      starters = [...installed, ...templates];
-      emit(false);
-    } catch (err) {
-      if (err.code !== "unavailable") log?.(`hc templates.list failed: ${err.message}`);
+    const installed = [];
+    const programs = new Set();
+    for (const a of agentDefs().filter((x) => onPath(x.run))) {
+      const program = baseName(a.run[0]);
+      const starter = {
+        id: `agent:${a.key}`,
+        name: a.name,
+        template: null,
+        command: [...a.run],
+      };
+      const found = modelCache.get(program);
+      if (found) {
+        const applied = starterModels(program, found);
+        if (applied) {
+          starter.models = applied.models;
+          starter.pick = applied.pick;
+        }
+      }
+      installed.push(starter);
+      if (MODELS[program]) programs.add(program);
     }
+    starters = installed;
+    emit(false);
+    for (const program of programs) startLookup(program);
   }
 
   function setSnapshot(terminals) {
@@ -515,6 +537,9 @@ export function createState({ client, sharedPath, log } = {}) {
 
   return {
     terminalInfo,
+    starters() {
+      return starters.map((s) => ({ ...s }));
+    },
     onState(fn) {
       listeners.add(fn);
       if (current) {

@@ -14,6 +14,21 @@ export const styles = StyleSheet.create({
     marginTop: spacing.x16,
     marginBottom: 7,
   },
+  modelLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: spacing.x8,
+    marginTop: spacing.x16,
+    marginBottom: 7,
+  },
+  modelLabel: {
+    ...typography.small,
+    color: colors.muted,
+  },
+  modelId: {
+    ...typography.small,
+    color: colors.muted,
+  },
   labelFirst: {
     ...typography.small,
     color: colors.muted,

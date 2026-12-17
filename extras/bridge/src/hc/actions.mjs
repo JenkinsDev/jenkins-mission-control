@@ -4,6 +4,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { HcError } from "./client.mjs";
+import { withModel } from "../../../herdr-app/mods/hd-new/models.js";
 
 const NAMING_LINE = 'Name this tab for the work with: herdr-app do tab.rename --id <your tab id> --name "<name>" (find your tab id with hc get $HC_TERMINAL_ID --json, labels herdr.tab).';
 const CHAT_KINDS = new Set(["claude", "codex", "opencode"]);
@@ -133,7 +134,7 @@ async function mutateDoc(client, mutate) {
   throw new HcError("document write conflict", "conflict");
 }
 
-export function createActions({ client, log } = {}) {
+export function createActions({ client, log, getStarters = () => [] } = {}) {
   const sent = new Map();
 
   async function agentSend({ terminal, text, files, clientId } = {}) {
@@ -218,7 +219,8 @@ export function createActions({ client, log } = {}) {
     return {};
   }
 
-  async function agentStart({ space, folder, command, message, name } = {}) {
+  async function agentStart({ space, folder, command, model, message, name } = {}) {
+    const hasModel = model !== undefined && model !== null;
     const isTemplate = typeof command === "string" && command.length > 0;
     let baseArgv = null;
     let kind = null;
@@ -232,6 +234,19 @@ export function createActions({ client, log } = {}) {
       if (!found) throw new HcError(`no template ${command}`, "not_found");
     } else {
       throw new HcError("command must be an argv array or a template name", "invalid");
+    }
+    if (hasModel) {
+      if (!baseArgv) throw new HcError("model applies only to an argv command", "invalid");
+      const starter = getStarters().find(
+        (s) => s && s.template == null && Array.isArray(s.command)
+          && s.command.length === baseArgv.length
+          && s.command.every((part, i) => part === baseArgv[i]),
+      );
+      const models = Array.isArray(starter?.models) ? starter.models : [];
+      if (typeof model !== "string" || !models.some((m) => m && m.model === model)) {
+        throw new HcError(`unknown model ${model}`, "invalid");
+      }
+      baseArgv = withModel(baseName(baseArgv[0]), baseArgv, model);
     }
     const trimmed = message == null ? "" : String(message).trim();
     const naming = isTemplate || Boolean(kind);

@@ -308,13 +308,14 @@ test("a reconnect with no overlapping items replaces the list and more", async (
 test("a chat with no transcript yet waits and opens again when the terminal changes", async () => {
   const clock = fakeClock();
   const sockets: FakeSocket[] = [];
-  const stateWith = (status: "working" | "idle", program: string) =>
+  const stateWith = (status: "working" | "idle", program: string, since = 0) =>
     emptyState(ENV, {
       terminals: [
         makeTerminal({
           address: "t1",
           status,
           program,
+          since,
           chat: program === "codex" ? "codex" : "claude",
         }),
       ],
@@ -327,7 +328,7 @@ test("a chat with no transcript yet waits and opens again when the terminal chan
       handlers: {
         "chat.open": () => {
           openCount += 1;
-          if (openCount < 3) throw new RpcError("not_found", "No transcript yet.");
+          if (openCount < 4) throw new RpcError("not_found", "No transcript yet.");
           return {
             chat: "c1",
             items: [item("m1", { text: "hello" })],
@@ -358,20 +359,31 @@ test("a chat with no transcript yet waits and opens again when the terminal chan
   assert.equal(openCount, 1);
 
   // An unchanged state does not retry.
-  sockets[0].receive({ event: "state", data: stateWith("working", "claude") });
+  sockets[0].receive({ event: "state", data: stateWith("working", "claude", 0) });
   await flush();
   assert.equal(openCount, 1);
 
-  // A status change retries; still no transcript.
-  sockets[0].receive({ event: "state", data: stateWith("idle", "claude") });
+  // A status time change retries even when status and program stay the same.
+  sockets[0].receive({ event: "state", data: stateWith("working", "claude", 1) });
   await flush();
   assert.equal(openCount, 2);
   assert.equal(chats.getSnapshot().chats[key].status, "waiting");
 
-  // A program change retries and the chat opens.
-  sockets[0].receive({ event: "state", data: stateWith("idle", "codex") });
+  // An unchanged state with the new status time does not retry.
+  sockets[0].receive({ event: "state", data: stateWith("working", "claude", 1) });
+  await flush();
+  assert.equal(openCount, 2);
+
+  // A status change retries; still no transcript.
+  sockets[0].receive({ event: "state", data: stateWith("idle", "claude", 1) });
   await flush();
   assert.equal(openCount, 3);
+  assert.equal(chats.getSnapshot().chats[key].status, "waiting");
+
+  // A program change retries and the chat opens.
+  sockets[0].receive({ event: "state", data: stateWith("idle", "codex", 1) });
+  await flush();
+  assert.equal(openCount, 4);
   const view = chats.getSnapshot().chats[key];
   assert.equal(view.status, "open");
   assert.deepEqual(view.source, { program: "codex", sessionId: "session-2" });

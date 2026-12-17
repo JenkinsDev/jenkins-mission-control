@@ -10,6 +10,12 @@ import { createClient } from "../src/hc/client.mjs";
 
 const execFileAsync = promisify(execFile);
 const tick = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
+const EMPTY_LOOKUPS = {
+  claude: async () => ({}),
+  codex: async () => ({}),
+  agy: async () => ({}),
+  opencode: async () => ({}),
+};
 
 async function waitFor(fn, timeout = 8000) {
   const end = Date.now() + timeout;
@@ -74,7 +80,7 @@ test("state applies every event type and refetches documents", async () => {
     let current = states.at(-1);
     assert.deepEqual(current.environment, { id: "c1", name: "host", platform: process.platform, version: "0.1.23" });
     assert.equal(current.spaces[0].color, "ansi4");
-    assert.deepEqual(current.starters, [{ id: "tpl:probe:0", name: "probe", template: "probe", command: ["sh", "-c", "sleep 30"] }]);
+    assert.deepEqual(current.starters, []);
 
     let seq = 10;
     const send = (msg) => {
@@ -176,6 +182,7 @@ test("program, chat and terminalInfo follow foreground argv, name, then argv0", 
   let channelHandler = null;
   const state = createState({
     sharedPath,
+    lookups: EMPTY_LOOKUPS,
     client: {
       get connected() { return Boolean(connectCb); },
       request: async (method) => {
@@ -271,6 +278,84 @@ test("program, chat and terminalInfo follow foreground argv, name, then argv0", 
   }
 });
 
+test("starters fill models after a lookup, cache it, and retry a failed one", async () => {
+  const dir = fs.mkdtempSync("/tmp/mchc-mod-");
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(bin);
+  for (const name of ["claude", "codex", "agy", "opencode", "gemini"]) {
+    fs.writeFileSync(path.join(bin, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  }
+  const savedPath = process.env.PATH;
+  process.env.PATH = bin;
+  let connectCb = null;
+  let claudeCalls = 0;
+  let codexCalls = 0;
+  const lookups = {
+    claude: async () => { claudeCalls++; return { opus: "opus" }; },
+    codex: async () => {
+      codexCalls++;
+      if (codexCalls === 1) throw new Error("no cache");
+      return { luna: "gpt-6-luna" };
+    },
+    agy: async () => ({ neon: "gemini-4-neon-high" }),
+    opencode: async () => ({ "deepseek-flash": "opencode-go/deepseek-v6-flash" }),
+  };
+  const state = createState({
+    sharedPath: path.join(dir, "shared.json"),
+    lookups,
+    client: {
+      get connected() { return Boolean(connectCb); },
+      request: async (method) => {
+        if (method === "events.subscribe") return { seq: 1, terminals: [] };
+        if (method === "doc.get") return { value: null, version: 0 };
+        throw new Error(`unexpected ${method}`);
+      },
+      onConnect: (fn) => { connectCb = fn; return () => {}; },
+      onDisconnect: () => () => {},
+      onEvent: () => () => {},
+      registerChannel: () => {},
+    },
+    log: () => {},
+  });
+  const states = [];
+  const off = state.onState((s) => states.push(s));
+  try {
+    connectCb({ core: { id: "c1", name: "host" }, version: "0.1.23", features: [] });
+    await waitFor(() => states.at(-1)?.starters.find((s) => s.id === "agent:claude")?.models);
+    const firstWithStarters = states.find((s) => s.starters.length === 5);
+    assert.ok(firstWithStarters.starters.every((s) => !("models" in s)));
+    let current = states.at(-1);
+    assert.deepEqual(current.starters.find((s) => s.id === "agent:claude"), {
+      id: "agent:claude", name: "Claude Code", template: null, command: ["claude"],
+      models: [{ family: "opus", name: "Opus", model: "opus" }],
+      pick: "opus",
+    });
+    assert.deepEqual(current.starters.find((s) => s.id === "agent:antigravity"), {
+      id: "agent:antigravity", name: "Antigravity", template: null, command: ["agy"],
+      models: [{ family: "neon", name: "Neon", model: "gemini-4-neon-high" }],
+      pick: "neon",
+    });
+    assert.equal("models" in current.starters.find((s) => s.id === "agent:codex"), false);
+    assert.equal("models" in current.starters.find((s) => s.id === "agent:gemini"), false);
+    assert.deepEqual([claudeCalls, codexCalls], [1, 1]);
+
+    connectCb({ core: { id: "c1", name: "host" }, version: "0.1.23", features: [] });
+    await waitFor(() => states.at(-1)?.starters.find((s) => s.id === "agent:codex")?.models);
+    current = states.at(-1);
+    assert.deepEqual(current.starters.find((s) => s.id === "agent:codex"), {
+      id: "agent:codex", name: "Codex", template: null, command: ["codex", "--no-daemon"],
+      models: [{ family: "luna", name: "Luna", model: "gpt-6-luna" }],
+      pick: "luna",
+    });
+    assert.deepEqual([claudeCalls, codexCalls], [1, 2]);
+  } finally {
+    process.env.PATH = savedPath;
+    off();
+    state.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("state comes from a real isolated core document and shared colours", async () => {
   const dir = fs.mkdtempSync("/tmp/mchc-stc-");
   const session = `st${process.pid}`;
@@ -314,12 +399,18 @@ test("state comes from a real isolated core document and shared colours", async 
     await raw.request("doc.set", { name: "herdr-app", value: doc, version: 0 });
     savedPath = process.env.PATH;
     process.env.PATH = agentBin;
-    hc = createHc({ socketPath, sharedPath, log: () => {} });
+    const lookups = {
+      claude: async () => ({ opus: "opus", sonnet: "sonnet", fable: "fable" }),
+      codex: async () => ({ astra: "gpt-6.3-astra", luna: "gpt-6.2-luna" }),
+      opencode: async () => ({ "deepseek-flash": "opencode-go/deepseek-v6-flash" }),
+    };
+    hc = createHc({ socketPath, sharedPath, log: () => {}, lookups });
     const states = [];
     hc.onState((state) => states.push(state));
     const state = await waitFor(() => {
       const latest = states.at(-1);
-      return latest && latest.starters.length === 5 && latest.spaces.length && latest.terminals.length ? latest : null;
+      return latest && latest.starters.length === 4 && latest.spaces.length && latest.terminals.length
+        && latest.starters.every((s) => s.id !== "agent:opencode" || s.models) ? latest : null;
     });
     assert.equal(state.environment.version, "0.1.23");
     assert.ok(state.environment.id);
@@ -333,11 +424,29 @@ test("state comes from a real isolated core document and shared colours", async 
     ]);
     assert.deepEqual(space.tabs[0].terminals, [address]);
     assert.deepEqual(state.starters, [
-      { id: "agent:claude", name: "Claude Code", template: null, command: ["claude"] },
-      { id: "agent:codex", name: "Codex", template: null, command: ["codex", "--no-daemon"] },
-      { id: "agent:opencode", name: "OpenCode", template: null, command: ["opencode"] },
+      {
+        id: "agent:claude", name: "Claude Code", template: null, command: ["claude"],
+        models: [
+          { family: "opus", name: "Opus", model: "opus" },
+          { family: "sonnet", name: "Sonnet", model: "sonnet" },
+          { family: "fable", name: "Fable", model: "fable" },
+        ],
+        pick: "opus",
+      },
+      {
+        id: "agent:codex", name: "Codex", template: null, command: ["codex", "--no-daemon"],
+        models: [
+          { family: "luna", name: "Luna", model: "gpt-6.2-luna" },
+          { family: "astra", name: "Astra", model: "gpt-6.3-astra" },
+        ],
+        pick: "astra",
+      },
+      {
+        id: "agent:opencode", name: "OpenCode", template: null, command: ["opencode"],
+        models: [{ family: "deepseek-flash", name: "DeepSeek Flash", model: "opencode-go/deepseek-v6-flash" }],
+        pick: "deepseek-flash",
+      },
       { id: "agent:gemini", name: "Gemini", template: null, command: ["gemini"] },
-      { id: "tpl:probe:0", name: "probe", template: "probe", command: ["sh", "-c", "sleep 30"] },
     ]);
     const term = state.terminals.find((t) => t.address === address);
     assert.ok(term);

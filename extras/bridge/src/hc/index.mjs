@@ -17,7 +17,7 @@
 //   hc.agent.interrupt({terminal}) -> {outcome}
 //   hc.agent.upload({terminal, name, data}) -> {path}
 //   hc.agent.close({terminal}) -> {}          // ends it and every helper under it
-//   hc.agent.start({space?, folder?, command, message?, name?})
+//   hc.agent.start({space?, folder?, command, model?, message?, name?})
 //     -> {terminal, message}
 //     `message` is null when no message was given (and none was added), else
 //     {sent, reason}. Agents with a chat kind (claude, codex, opencode) and
@@ -59,12 +59,12 @@ import { createTerminals } from "./terminals.mjs";
 import { createActions } from "./actions.mjs";
 import { createMenus } from "./menu.mjs";
 
-export function createHc({ socketPath, sharedPath, log } = {}) {
+export function createHc({ socketPath, sharedPath, log, lookups } = {}) {
   const client = createClient({ socketPath, log });
   const terminals = createTerminals({ client, log });
-  const actions = createActions({ client, terminals, log });
+  const state = createState({ client, sharedPath, log, lookups });
+  const actions = createActions({ client, terminals, log, getStarters: () => state.starters() });
   const menus = createMenus({ client });
-  const state = createState({ client, sharedPath, log });
   return {
     agent: {
       send: actions.agentSend,

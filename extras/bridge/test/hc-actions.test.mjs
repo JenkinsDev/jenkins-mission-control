@@ -10,6 +10,12 @@ import { createActions } from "../src/hc/actions.mjs";
 
 const execFileAsync = promisify(execFile);
 const NAMING_LINE = 'Name this tab for the work with: herdr-app do tab.rename --id <your tab id> --name "<name>" (find your tab id with hc get $HC_TERMINAL_ID --json, labels herdr.tab).';
+const EMPTY_LOOKUPS = {
+  claude: async () => ({}),
+  codex: async () => ({}),
+  agy: async () => ({}),
+  opencode: async () => ({}),
+};
 
 async function waitFor(fn, timeout = 12000) {
   const end = Date.now() + timeout;
@@ -54,7 +60,7 @@ test("actions, document renames and folder search against an isolated core", asy
     await execFileAsync("hc", ["server", "start", "--json"], { env });
     raw = createClient({ socketPath, log: () => {} });
     await raw.ready();
-    hc = createHc({ socketPath, sharedPath: path.join(dir, "c", "herdr-app", "shared.json"), log: () => {} });
+    hc = createHc({ socketPath, sharedPath: path.join(dir, "c", "herdr-app", "shared.json"), log: () => {}, lookups: EMPTY_LOOKUPS });
     await readyHc(hc);
 
     const hits = path.join(dir, "hits.txt");
@@ -202,6 +208,56 @@ test("agent.start reports first messages, appends the naming line, and maps temp
   assert.deepEqual(result, { terminal: "t9", message: { sent: false, reason: "blocked by test" } });
 });
 
+test("agent.start applies a model only when it is one of the starter's models", async () => {
+  const calls = [];
+  const client = {
+    request: async (method, params) => {
+      calls.push({ method, params });
+      if (method === "terminal.run") return { address: "t9" };
+      if (method === "doc.get") return { value: null, version: 0 };
+      throw new Error(`unexpected ${method}`);
+    },
+  };
+  const starters = [
+    {
+      id: "agent:claude", name: "Claude Code", template: null, command: ["claude"], pick: "opus",
+      models: [{ family: "opus", name: "Opus", model: "opus" }],
+    },
+    {
+      id: "agent:codex", name: "Codex", template: null, command: ["codex", "--no-daemon"], pick: "astra",
+      models: [{ family: "astra", name: "Astra", model: "gpt-6.3-astra" }],
+    },
+    {
+      id: "agent:opencode", name: "OpenCode", template: null, command: ["opencode"], pick: "deepseek-flash",
+      models: [{ family: "deepseek-flash", name: "DeepSeek Flash", model: "opencode-go/deepseek-v6-flash" }],
+    },
+  ];
+  const actions = createActions({ client, log: () => {}, getStarters: () => starters });
+  const runs = () => calls.filter((c) => c.method === "terminal.run");
+
+  await actions.agentStart({ folder: "/tmp", command: ["claude"], model: "opus" });
+  assert.deepEqual(runs().at(-1).params.argv, ["claude", "--model", "opus", NAMING_LINE]);
+
+  await actions.agentStart({ folder: "/tmp", command: ["codex", "--no-daemon"], model: "gpt-6.3-astra" });
+  assert.deepEqual(runs().at(-1).params.argv, ["codex", "--no-daemon", "-m", "gpt-6.3-astra", NAMING_LINE]);
+
+  await actions.agentStart({ folder: "/tmp", command: ["opencode"], model: "opencode-go/deepseek-v6-flash" });
+  assert.deepEqual(runs().at(-1).params.argv, [
+    "env",
+    `OPENCODE_CONFIG_CONTENT=${JSON.stringify({ model: "opencode-go/deepseek-v6-flash" })}`,
+    "opencode", "--standalone", "--prompt", NAMING_LINE,
+  ]);
+
+  await assert.rejects(
+    () => actions.agentStart({ folder: "/tmp", command: ["claude"], model: "sonnet" }),
+    (err) => err.code === "invalid",
+  );
+  await assert.rejects(
+    () => actions.agentStart({ folder: "/tmp", command: ["sh"], model: "opus" }),
+    (err) => err.code === "invalid",
+  );
+});
+
 test("clientId map keeps only the 500 newest", async () => {
   let sends = 0;
   const client = {
@@ -249,7 +305,7 @@ test("agent.start puts chat prompts on the command line without starting a real 
     await execFileAsync("hc", ["server", "start", "--json"], { env });
     raw = createClient({ socketPath, log: () => {} });
     await raw.ready();
-    hc = createHc({ socketPath, sharedPath: path.join(dir, "c", "herdr-app", "shared.json"), log: () => {} });
+    hc = createHc({ socketPath, sharedPath: path.join(dir, "c", "herdr-app", "shared.json"), log: () => {}, lookups: EMPTY_LOOKUPS });
     await readyHc(hc);
 
     const run = async (command, message) => {

@@ -106,7 +106,7 @@ desktop its size back. Revoking a device ends its open connections.
 | `agent.interrupt` | `{terminal}` | `{outcome}` |
 | `agent.upload` | `{terminal, name, data}` (base64, 8 MB) | `{path}` |
 | `agent.close` | `{terminal}` | `{}`; ends it and every helper under it |
-| `agent.start` | `{space?, folder?, command: [..] or template, message?, name?}` | `{terminal, message}`; `message` is null when none was given, else `{sent, reason}` |
+| `agent.start` | `{space?, folder?, command: [..] or template, model?, message?, name?}` | `{terminal, message}`; `message` is null when none was given, else `{sent, reason}` |
 | `terminal.open` | `{terminal, cols, rows, mode: "watch" or "control", history?}` | `{stream, cols, rows}` |
 | `terminal.input` | `{stream, data}` (base64) | `{}` |
 | `terminal.resize` | `{stream, cols, rows}` | `{}` |
@@ -142,7 +142,7 @@ State = {
     statusKind, message, progress, since,
     cols, rows, chat            // "claude" | "codex" | "opencode" | null
   }],
-  starters: [{id, name, template, command}],
+  starters: [{id, name, template, command, models?, pick?}],
   kanban: {available}
 }
 ```
@@ -158,9 +158,25 @@ front of their title while they work, and the bridge drops it, because each new
 frame would otherwise send the whole state to every phone about ten times a
 second. Chat matching inside the bridge still reads the full title.
 
-`starters` offers the same choices as New on the desktop: the installed agents,
-then the templates. `template` is null for an installed agent. `agent.start` adds
-the same line the desktop adds, asking the agent to name its tab.
+`starters` offers the same choices as New on the desktop: the installed agents.
+Templates are no longer listed, because the desktop dropped them, but `template`
+stays on each entry as null, and `agent.start` still accepts a template name.
+`agent.start` adds the same line the desktop adds, asking the agent to name its
+tab.
+
+`models` lists the models New offers for that agent, in the order shown:
+`[{family, name, model}]`, such as `{family: "opus", name: "Opus", model:
+"opus"}`. `model` is the id the agent's tool takes, the newest of that family
+found on this machine. `pick` is the family chosen first. Both are left out for
+an agent with no model choice, and `models` can arrive in a later state than the
+agent while the bridge asks the tools. The table and the lookups live in
+`extras/herdr-app/mods/hd-new/models.js`, shared with the desktop.
+
+`agent.start` with `model` starts the agent on that model the way the desktop
+does: `--model <id>` for Claude Code and Antigravity, `-m <id>` for Codex, and
+for OpenCode `OPENCODE_CONFIG_CONTENT` with `--standalone`. It applies only to
+an argv `command`, and only when `model` is one of that agent's `models`;
+anything else is `invalid`.
 
 The process id stays on the machine. Inside the bridge, `hc.terminalInfo(address)`
 gives `{terminal, pid, cwd, chat, title, startedAt}` for the chat readers, or null.

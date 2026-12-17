@@ -8,6 +8,12 @@ import { createHc } from "../src/hc/index.mjs";
 import { resolveSocketPath } from "../src/hc/client.mjs";
 
 const execFileAsync = promisify(execFile);
+const EMPTY_LOOKUPS = {
+  claude: async () => ({}),
+  codex: async () => ({}),
+  agy: async () => ({}),
+  opencode: async () => ({}),
+};
 
 function coreEnv(dir, session) {
   const env = { ...process.env, HC_SESSION: session, XDG_STATE_HOME: path.join(dir, "s"), XDG_CONFIG_HOME: path.join(dir, "c") };
@@ -85,7 +91,7 @@ test("reconnects and resubscribes after the core restarts", async () => {
   const session = `rec${process.pid}`;
   const env = coreEnv(dir, session);
   const socketPath = path.join(dir, "s", "herdr-core", session, `${session}.sock`);
-  const hc = createHc({ socketPath, sharedPath: path.join(dir, "c", "herdr-app", "shared.json"), log: () => {} });
+  const hc = createHc({ socketPath, sharedPath: path.join(dir, "c", "herdr-app", "shared.json"), log: () => {}, lookups: EMPTY_LOOKUPS });
   const states = [];
   hc.onState((state) => states.push(state));
   try {

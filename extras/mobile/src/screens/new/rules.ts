@@ -6,6 +6,7 @@ import type {
   FolderInfo,
   Space,
   Starter,
+  StarterModel,
 } from '../../core/protocol.ts';
 
 export type WhereTarget =
@@ -114,6 +115,24 @@ export function findStarter(starters: readonly Starter[], id: string | null): St
   return starters.find((starter) => starter.id === id) ?? null;
 }
 
+export interface ModelChoices {
+  program: string;
+  list: readonly StarterModel[];
+  picked: StarterModel | null;
+}
+
+export function modelChoices(
+  starter: Starter | null,
+  picks: Readonly<Record<string, string>> = {},
+): ModelChoices {
+  if (!starter) return { program: '', list: [], picked: null };
+  const program = starterProgram(starter);
+  const list = starter.models ?? [];
+  const want = picks[program] ?? starter.pick;
+  const picked = list.find((model) => model.family === want) ?? list[0] ?? null;
+  return { program, list, picked };
+}
+
 export function targetIsValid(target: WhereTarget | null, spaces: readonly Space[]): boolean {
   if (!target) return false;
   if (target.kind === 'folder') return target.folder.path.length > 0;
@@ -145,12 +164,14 @@ export function buildStartParams(
   target: WhereTarget,
   starter: Starter,
   message: string,
+  pickedModel: StarterModel | null = null,
 ): AgentStartParams {
   const params: AgentStartParams = {
     command: starter.template !== null ? starter.template : starter.command,
   };
   if (target.kind === 'space') params.space = target.id;
   else params.folder = target.folder.path;
+  if (pickedModel && starter.template === null) params.model = pickedModel.model;
   const trimmed = message.trim();
   if (trimmed) params.message = trimmed;
   return params;

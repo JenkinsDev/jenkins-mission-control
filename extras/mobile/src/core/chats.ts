@@ -158,7 +158,7 @@ export function createChats(initialConnections: ConnectionHandle[] = []): ChatsS
     if (!terminals) return null;
     const found = terminals.find((entry) => entry.address === terminal);
     if (!found) return null;
-    return `${found.status ?? ""}\u0000${found.program ?? ""}`;
+    return `${found.status ?? ""}\u0000${found.program ?? ""}\u0000${found.since ?? ""}`;
   }
 
   function requestOpen(

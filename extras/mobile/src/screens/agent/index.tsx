@@ -124,10 +124,7 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
   const shouldOpenChat =
     !(terminal !== null && terminal.chat === null) &&
     !(state !== null && terminal === null);
-  const terminalOnly =
-    terminal !== null &&
-    (terminal.chat === null ||
-      (shouldOpenChat && chat?.status === "waiting"));
+  const terminalOnly = terminal !== null && terminal.chat === null;
   const blocked = terminal?.status === "blocked";
   const working = terminal?.status === "working";
   const canAct = isOnline && terminal !== null;
@@ -552,7 +549,9 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
           chatKey={key}
           online={isOnline}
           loading={chatLoading}
+          waiting={chat?.status === "waiting"}
           error={chatError}
+          onOpenTerminal={openFull}
           canRetryOpen={isOnline}
           onRetryOpen={retryOpen}
           canPage={Boolean(chat?.more) && isOnline}

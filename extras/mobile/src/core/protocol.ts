@@ -76,11 +76,19 @@ export interface Terminal {
   chat: ChatProgram | null;
 }
 
+export interface StarterModel {
+  family: string;
+  name: string;
+  model: string;
+}
+
 export interface Starter {
   id: string;
   name: string;
   template: string | null;
   command: string[];
+  models?: StarterModel[];
+  pick?: string;
 }
 
 export interface State {
@@ -253,6 +261,7 @@ export interface AgentStartParams {
   space?: string;
   folder?: string;
   command: string[] | string;
+  model?: string;
   message?: string;
   name?: string;
 }
