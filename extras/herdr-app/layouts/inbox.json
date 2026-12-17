@@ -21,24 +21,44 @@
       }
     },
     {
-      "id": "usage",
-      "type": "block",
-      "size": {
-        "px": 256
+      "id": "body",
+      "type": "row",
+      "divider": {
+        "width": 1,
+        "color": "border"
       },
-      "content": {
-        "mod": "hd-usage",
-        "props": {
-          "look": "row"
+      "children": [
+        {
+          "id": "sidebar",
+          "type": "column",
+          "background": "chrome",
+          "size": {
+            "px": 268
+          },
+          "min": 220,
+          "max": 480,
+          "resizable": false,
+          "children": [
+            {
+              "id": "usage",
+              "type": "block",
+              "content": {
+                "mod": "hd-usage",
+                "props": {
+                  "look": "bars"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "inbox",
+          "type": "block",
+          "content": {
+            "mod": "hd-inbox"
+          }
         }
-      }
-    },
-    {
-      "id": "inbox",
-      "type": "block",
-      "content": {
-        "mod": "hd-inbox"
-      }
+      ]
     }
   ]
 }

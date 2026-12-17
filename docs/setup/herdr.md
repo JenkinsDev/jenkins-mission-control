@@ -26,6 +26,9 @@ every start: don't track them.
   (`features/herdr-redesign/`). `workspace` is a clone of Herdr's `main`
   with the `hd-bar` title bar on top. Its sidebar is one list: a card per
   space with that space's agents inside (`hd-side`), then usage. `main` is untouched.
+- `inbox` has the title bar, then a left sidebar the same width as
+  Workspace's holding the usage meters as bars (`hd-usage`, scrolling on its
+  own), and the `hd-inbox` lanes to its right.
 - `workspace` shows a night sea picture behind its panes. The tab block's
   background is `mods/hd-tabs/sea.jpg`, which is dark at the left and shows
   the sea and sky at the right, the pane frames are transparent, and
@@ -63,7 +66,7 @@ every start: don't track them.
 | `hd-tabs` | Clone of Herdr's `sheet-tabs` that sits under `hd-bar`: no room left for the window buttons, a ring for working tabs, and our tab menu. It lists every tab and settles none |
 | `hd-menu` | Clone of Herdr's `menu`. It is the same as Herdr's now that Settle is gone from the tab menu |
 | `hd-side` | Clone of Herdr's `sheet-side`: spaces as cards with their agents nested inside, each agent under its own name, helpers under their lead; a still ring for working. It has no search field and no Spaces heading: the list of spaces starts at the top, and new spaces and agents come from the New dialog. A right click or Alt click on an agent or helper opens a menu with Open and Close, which asks first and then ends that terminal and every helper under it. It can't be folded or hidden: there is no fold button or shortcut, and the layout keeps it between 220 and 480 wide |
-| `hd-usage` | What's left on each plan, as cards (Inbox) or horizontal bar rows (Workspace sidebar); meters are aqua, yellow at 30% left, red at 10% |
+| `hd-usage` | What's left on each plan, as horizontal bar rows in the Inbox and Workspace sidebars (a `row` look of cards is still in the mod but no layout uses it); meters are aqua, yellow at 30% left, red at 10% |
 
 - Test a mod's logic with `node --test extras/herdr-app/mods/<mod>/test/`.
 - Mods can't import each other's files: `hd-inbox/open.js` is a copy of

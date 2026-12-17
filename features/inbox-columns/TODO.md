@@ -12,3 +12,4 @@
 - [x] Round 3: lanes fill the window (min 360); David picked A, slim rail
 - [x] Build the slim rail (DeepSeek delegate, reviewed)
 - [ ] David checks it in Herdr after scripts/herdr-reload.sh
+- [x] Usage moves into a left sidebar in the Inbox layout, like Workspace (desktop only; the phone has its own Usage page)
