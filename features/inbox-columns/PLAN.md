@@ -18,9 +18,11 @@ wide, so the controls move under the text.
   on top that fades into the header, and a large count in the status
   colour above the name. Lanes have no fill, thin dividers sit between
   them, and cards are outlined with no fill until hover.
-- **Tapping a lane header folds it** into a narrow strip, with a width
-  animation. Herdr can't draw rotated text, so a folded strip shows the
-  status mark and the count. Idle starts folded, as it does today, and
+- **Lanes share the window** (round 3), each at least 360 wide, and
+  scroll sideways only when they don't fit.
+- **Tapping a lane header folds it** into a 72 wide slim rail (round 3,
+  variant A), with a width animation. The rail's header lines up with the
+  others and shows only the count; the rail under it is tinted faintly. Idle starts folded, as it does today, and
   each lane remembers its state.
 - **The phone keeps its own home screen** from the phone redesign. Noted
   in `features/mobile/TODO.md`.

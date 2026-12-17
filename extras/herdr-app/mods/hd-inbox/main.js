@@ -245,25 +245,28 @@ export default class Inbox extends View {
               .child(this.expanded.has(a.address) ? "Show fewer" : `+${subs.length - SUBS_SHOWN} more`))))));
   }
 
-  lane(t, s, closed) {
+  lane(t, s, closed, width) {
     const colour = { blocked: t.blocked, done: t.done, working: t.working, idle: t.idle ?? t.dim }[s.key] ?? t.dim;
     const count = s.cards.length + (s.closed ? 1 : 0);
     const countColor = s.key === "idle" ? t.muted : colour;
     const folded = Boolean(this.folded[s.key]);
+    const rect = PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
 
     if (folded) {
-      return v_flex().id(`lane-${s.key}`).w(56).h_full().min_h(0).flex_none().overflow_hidden()
-        .border_r(1).border_color(t.border)
+      return v_flex().id(`lane-${s.key}`).w(72).h_full().min_h(0).flex_none().overflow_hidden()
+        .border_r(1).border_color(t.border).cursor_pointer()
         .transition("width", { duration: 180, easing: "ease-out" })
-        .child(v_flex().id(`lane-head-${s.key}`).w(56).h_full().flex_none().border_t(3).border_color(colour)
-          .items_center().justify_center().gap(6).cursor_pointer()
-          .on_click((_e, cx) => this.toggle(s.key, cx))
-          .child(this.mark(t, s.key))
-          .child(div().text_size(13).font_semibold().text_color(countColor).child(String(count))));
+        .on_click((_e, cx) => this.toggle(s.key, cx))
+        .child(v_flex().id(`lane-head-${s.key}`).w(72).h(64).flex_none().relative().overflow_hidden()
+          .border_t(3).border_color(colour)
+          .child(globalThis.window.paint_path(rect, Background.linear_gradient(180, colour + "24", colour + "00"))
+            .absolute().top(0).left(0).size_full())
+          .child(h_flex().size_full().items_center().justify_center()
+            .child(div().text_size(20).font_semibold().text_color(countColor).child(String(count)))))
+        .child(v_flex().w(72).flex_1().min_h(0).bg(colour + "0a"));
     }
 
-    const rect = PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
-    const header = v_flex().id(`lane-head-${s.key}`).w(330).h(64).flex_none().relative().overflow_hidden()
+    const header = v_flex().id(`lane-head-${s.key}`).w(width).h(64).flex_none().relative().overflow_hidden()
       .border_t(3).border_color(colour).cursor_pointer()
       .on_click((_e, cx) => this.toggle(s.key, cx))
       .child(globalThis.window.paint_path(rect, Background.linear_gradient(180, colour + "24", colour + "00"))
@@ -272,11 +275,11 @@ export default class Inbox extends View {
         .child(div().text_size(26).font_semibold().line_height("26px").text_color(countColor).child(String(count)))
         .child(div().text_size(12).font_semibold().text_color(t.muted).child(s.title)));
 
-    return v_flex().id(`lane-${s.key}`).w(330).h_full().min_h(0).flex_none().overflow_hidden()
+    return v_flex().id(`lane-${s.key}`).w(width).h_full().min_h(0).flex_none().overflow_hidden()
       .border_r(1).border_color(t.border)
       .transition("width", { duration: 180, easing: "ease-out" })
       .child(header)
-      .child(v_flex().id(`lane-body-${s.key}`).w(330).flex_1().min_h(0).gap(8).px(12).pb(16).overflow_y_scrollbar()
+      .child(v_flex().id(`lane-body-${s.key}`).w(width).flex_1().min_h(0).gap(8).px(12).pb(16).overflow_y_scrollbar()
         .when(s.closed, (el) => el.child(closedAgentsCard(t, this, closed)))
         .children(s.cards.map((c) => this.card(t, c)))
         .when(!s.closed && !s.cards.length, (el) => el.child(
@@ -292,6 +295,11 @@ export default class Inbox extends View {
     const sections = SECTIONS.map(([key, title]) => ({
       key, title, closed: key === closedIn, cards: cards.filter((c) => c.state === key),
     }));
+    const foldedCount = sections.filter((s) => this.folded[s.key]).length;
+    const openCount = sections.length - foldedCount;
+    const laneWidth = this.size && openCount > 0
+      ? Math.max(360, Math.floor((this.size.width - 72 * foldedCount) / openCount))
+      : 360;
 
     const empty = v_flex().pt(48).items_center().gap(8).text_size(13).text_color(t.dim)
       .child(div().text_color(t.muted).child("No agents running"))
@@ -301,6 +309,11 @@ export default class Inbox extends View {
       .when(!cards.length && !closed.length, (el) => el.child(empty))
       .when(Boolean(cards.length || closed.length), (el) => el.child(
         h_flex().id("lanes").w_full().flex_1().min_h(0).items_stretch().overflow_x_scrollbar()
-          .children(sections.map((s) => this.lane(t, s, closed)))));
+          .on_size_change((size, cx) => {
+            if (this.size?.width === size.width && this.size?.height === size.height) return;
+            this.size = size;
+            cx.notify();
+          })
+          .children(sections.map((s) => this.lane(t, s, closed, laneWidth)))));
   }
 }

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inbox lanes, round 3</title>
+<style>
+  :root {
+    --chrome:#12121f; --background:#171728; --surface:#1e1e33; --raised:#262640;
+    --border:#ffffff12; --hover:#ffffff0e; --foreground:#e4e4fb; --muted:#a3a3c9; --dim:#6b6b94;
+    --accent:#a78bfa; --blocked:#fb7185; --working:#5fd3c4; --done:#60a5fa; --idle:#5a5a80;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#0c0c16; color:var(--foreground); font:13px/1.4 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; padding:32px; }
+  h1 { font-size:18px; margin:0 0 6px; }
+  .intro { color:var(--muted); max-width:860px; margin:0 0 32px; }
+  .variant { margin-bottom:56px; }
+  .variant h2 { font-size:15px; margin:0 0 4px; }
+  .variant p { color:var(--muted); margin:0 0 12px; max-width:860px; }
+  .frame { width:100%; min-width:480px; height:580px; resize:horizontal; background:var(--background); border:1px solid var(--border); border-radius:10px; overflow:hidden; display:flex; flex-direction:column; }
+  .titlebar { height:40px; flex:none; display:flex; align-items:center; padding:0 16px; background:var(--chrome); border-bottom:1px solid var(--border); font-size:12px; font-weight:600; }
+  .row { flex:1; min-height:0; display:flex; overflow-x:auto; overflow-y:hidden; }
+
+  .lane { flex:1 1 0; min-width:360px; display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--border); --c:var(--idle);
+          transition:flex-grow .18s ease-out, min-width .18s ease-out, max-width .18s ease-out; overflow:hidden; }
+  .blocked { --c:var(--blocked); } .done { --c:var(--done); } .working { --c:var(--working); } .idle { --c:var(--idle); }
+  .head { flex:none; height:64px; display:flex; align-items:center; gap:8px; padding:0 16px; border-top:3px solid var(--c);
+          background:linear-gradient(to bottom, color-mix(in srgb, var(--c) 14%, transparent), transparent); cursor:pointer; white-space:nowrap; }
+  .head:hover .name { color:var(--foreground); }
+  .num { font-size:26px; font-weight:600; line-height:1; color:var(--c); font-variant-numeric:tabular-nums; }
+  .idle .num { color:var(--muted); }
+  .name { font-size:12px; font-weight:600; color:var(--muted); }
+  .chev { margin-left:auto; color:var(--dim); font-size:11px; opacity:0; transition:opacity .12s; }
+  .head:hover .chev { opacity:1; }
+  .body { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:0 12px 16px; }
+  .empty { color:var(--dim); font-size:12px; padding:8px 4px; }
+
+  .mark { width:16px; height:20px; flex:none; display:flex; align-items:center; justify-content:center; }
+  .mark i { display:block; border-radius:50%; }
+  .mark.working i { width:9px; height:9px; border:2px solid var(--working); }
+  .mark.blocked i { width:8px; height:8px; background:var(--blocked); }
+  .mark.done i { width:8px; height:8px; background:var(--done); }
+  .mark.idle i { width:7px; height:7px; border:1.5px solid var(--idle); }
+
+  .card { border:1px solid var(--border); border-radius:8px; padding:12px; cursor:pointer; }
+  .card:hover { background:var(--hover); border-color:var(--dim); }
+  .card .top { display:flex; gap:8px; align-items:flex-start; }
+  .card .nm { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .card .meta { font-size:12px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .card .doing { font-size:12px; color:var(--muted); margin:8px 0 0 24px; }
+  .card .acts { display:flex; gap:6px; margin:10px 0 0 24px; }
+  .btn { height:26px; padding:0 10px; border-radius:6px; font-size:12px; border:1px solid var(--border); background:var(--raised); display:inline-flex; align-items:center; }
+  .btn.primary { border-color:#a78bfa80; background:#a78bfa26; }
+
+  /* A: folded lane becomes a slim rail whose header lines up with the others */
+  .vA .lane.folded { flex:0 0 72px; min-width:72px; }
+  .vA .lane.folded .head { flex-direction:column; justify-content:center; gap:4px; padding:0; }
+  .vA .lane.folded .name, .vA .lane.folded .chev, .vA .lane.folded .body { display:none; }
+  .vA .lane.folded .num { font-size:20px; }
+  .vA .lane.folded::after { content:""; flex:1; background:color-mix(in srgb, var(--c) 4%, transparent); }
+
+  /* B: folded lanes leave the row and dock as chips in a tray at the right */
+  .vB .lane.folded { display:none; }
+  .tray { flex:none; width:132px; display:flex; flex-direction:column; gap:8px; padding:12px; border-left:1px solid var(--border); background:#ffffff04; }
+  .tray .label { font-size:11px; color:var(--dim); padding:4px 2px 0; }
+  .chip { display:flex; align-items:center; gap:8px; height:44px; padding:0 12px; border-radius:8px; border:1px solid var(--border); border-left:3px solid var(--c); cursor:pointer; background:color-mix(in srgb, var(--c) 8%, transparent); }
+  .chip:hover { border-color:var(--dim); border-left-color:var(--c); }
+  .chip .num { font-size:18px; }
+
+  /* C: folded lanes shrink to a header-height tab across the top; the column under it stays empty and narrow */
+  .vC .lane.folded { flex:0 0 150px; min-width:150px; }
+  .vC .lane.folded .body { visibility:hidden; }
+  .vC .lane.folded .head { background:color-mix(in srgb, var(--c) 10%, transparent); }
+  .vC .lane.folded .num { font-size:20px; }
+  .vC .lane.folded .chev { opacity:1; }
+</style>
+</head>
+<body>
+<h1>Inbox lanes, round 3</h1>
+<p class="intro">Lanes now share the window: each is at least 360 wide and stretches to fill the space, and the row scrolls sideways only when the window is too narrow for them. Drag the bottom-right corner of a frame to make it narrower. Click a lane header to fold it and click again to open it. In each frame Idle starts folded. The agents are the real ones from <code>hc ls</code>, with callout-test shown as blocked to fill Needs you.</p>
+<div id="out"></div>
+<script>
+const agents = [
+  { name:"callout-test", space:"Mission Control", tab:"5", age:"2m", status:"blocked", doing:"Waiting for your answer" },
+  { name:"Resume project ownership | vega-omega", space:"Vega Omega", tab:"3", age:"14m", status:"done", doing:"Finished the handover notes and closed VO-24." },
+  { name:"Vega Omega execution safety lead", space:"Vega Omega", tab:"1", age:"1m", status:"working", doing:"Running the safety checks on the execution queue." },
+  { name:"VO-27, VO-28, VO-29 research baseline", space:"Vega Omega", tab:"2", age:"now", status:"working", doing:"Reading the baseline results for VO-28." },
+  { name:"Vo-baseline research-baseline restart", space:"Vega Omega", tab:"4", age:"6m", status:"working", doing:"" },
+  { name:"Phone UI components redesign", space:"Mission Control", tab:"1", age:"now", status:"working", doing:"" },
+  { name:"Herdr Android integration over Tailscale", space:"Mission Control", tab:"2", age:"3m", status:"working", doing:"Building the Android app." },
+  { name:"Mission control kanban card rules", space:"Mission Control", tab:"3", age:"9m", status:"working", doing:"" },
+];
+const lanes = [["blocked","Needs you"],["done","Finished"],["working","Working"],["idle","Idle"]];
+const variants = [
+  ["vA", "A. Slim rail", "A folded lane shrinks to a 72 wide rail. Its dot and count sit in a header the same height as the others, so the tops line up, and the rail under it has a faint wash of its colour."],
+  ["vB", "B. Tray", "A folded lane leaves the row, and the open lanes take its room. It waits as a chip in a tray on the right, showing its colour, count and name. Click the chip to bring the lane back. The tray only shows when something is folded."],
+  ["vC", "C. Narrow tab", "A folded lane keeps its header at 150 wide, with its count and name still readable and a tinted header, and the lane under it is left empty."],
+];
+const state = { vA:{ idle:true }, vB:{ idle:true }, vC:{ idle:true } };
+
+function card(a) {
+  const acts = a.status === "blocked" ? `<span class="btn primary">Reply</span><span class="btn">Open</span>` : `<span class="btn">Peek</span><span class="btn">Open</span>`;
+  return `<div class="card"><div class="top"><span class="mark ${a.status}"><i></i></span>
+    <div style="min-width:0;flex:1"><div class="nm">${a.name}</div><div class="meta">${a.space} › ${a.tab} · Claude Code · ${a.age}</div></div></div>
+    ${a.doing ? `<div class="doing">${a.doing}</div>` : ""}<div class="acts">${acts}</div></div>`;
+}
+
+function render() {
+  document.getElementById("out").innerHTML = variants.map(([v, title, desc]) => {
+    const f = state[v];
+    const row = lanes.map(([k, t]) => {
+      const cs = agents.filter((a) => a.status === k);
+      return `<div class="lane ${k}${f[k] ? " folded" : ""}">
+        <div class="head" onclick="toggle('${v}','${k}')"><span class="num">${cs.length}</span><span class="name">${t}</span><span class="chev">${f[k] ? "Open" : "Fold"}</span></div>
+        <div class="body">${cs.length ? cs.map(card).join("") : `<div class="empty">${k === "idle" ? "No idle agents" : "Nothing here"}</div>`}</div></div>`;
+    }).join("");
+    const folded = lanes.filter(([k]) => f[k]);
+    const tray = v === "vB" && folded.length ? `<div class="tray"><div class="label">Folded</div>${folded.map(([k, t]) =>
+      `<div class="chip ${k}" onclick="toggle('${v}','${k}')"><span class="num">${agents.filter((a) => a.status === k).length}</span><span class="name">${t}</span></div>`).join("")}</div>` : "";
+    return `<section class="variant ${v}"><h2>${title}</h2><p>${desc}</p>
+      <div class="frame"><div class="titlebar">Inbox</div><div style="flex:1;min-height:0;display:flex"><div class="row" style="flex:1;min-width:0">${row}</div>${tray}</div></div></section>`;
+  }).join("");
+}
+function toggle(v, k) { state[v][k] = !state[v][k]; render(); }
+render();
+</script>
+</body>
+</html>

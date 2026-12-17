@@ -8,4 +8,7 @@
 - [x] Added to features/mobile/TODO.md
 - [x] Callouts edits went in first; lanes built on top
 - [x] Update docs/setup/herdr.md
+- [x] David checked it: folding looks ugly, lanes should fill the space and be wider
+- [x] Round 3: lanes fill the window (min 360); David picked A, slim rail
+- [x] Build the slim rail (DeepSeek delegate, reviewed)
 - [ ] David checks it in Herdr after scripts/herdr-reload.sh
