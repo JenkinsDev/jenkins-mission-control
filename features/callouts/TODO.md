@@ -27,9 +27,12 @@ See [PLAN.md](PLAN.md).
 - [x] Install on david-desktop (2026-12-17; its database went from version 1 to 3, with a copy kept)
 
 ## Desktop
-- [ ] Design round for the Inbox and the card dialog (design-exploration)
-- [ ] Inbox: open decisions raise an agent to "Needs you", unread notes show
-- [ ] Inbox: read, mark read, reply, close
+- [x] First version in the existing card style, agreed with David (notes/inbox.md)
+- [ ] Design round to refine the look, after the Inbox columns work lands
+- [x] Inbox: open decisions raise an agent to "Needs you", unread notes show
+- [x] Inbox: read, mark read, reply, answer, close (docs: docs/setup/herdr.md)
+- [ ] David tries it in Herdr: open a row, answer, reply, mark read, close
+- [ ] Commit the Inbox files once the Inbox columns agent has finished with `main.js`
 - [ ] Card dialog: callouts among the notes (docs: docs/setup/herdr.md)
 
 ## Phone
