@@ -12,7 +12,8 @@ over every one of them. `hc --skill` has the full manual.
 - Check `hc templates` first and use a template that fits:
   `hc run --bg --name <name> --cwd <repo> <template> "<brief>"`.
   `deepseek-flash` is the cheap implementer and `opus` is Claude Code on
-  Opus for work that needs judgement. `gemini-neon` is the Gemini default for
+  Opus for work that needs judgement. `sonnet` is Claude Code on Sonnet for
+  smaller fixes and for running tests. `gemini-neon` is the Gemini default for
   hard work, `gemini-hydrogen` is for fast, well-specified work, and
   `gemini-carbon` is a slow second opinion for hard problems, long context and
   security. All of them pin their model.

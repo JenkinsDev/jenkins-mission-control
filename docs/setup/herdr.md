@@ -84,7 +84,8 @@ on DeepSeek V4.1 Flash. Interactive OpenCode has no `--model` flag and the
 shared OpenCode service ignores `OPENCODE_CONFIG_CONTENT`, so the template
 pins the model with that variable plus `opencode --standalone` (a private
 server per delegate). `opus` runs Claude Code with `--model opus` for work
-that needs judgement. `gemini-neon`, `gemini-hydrogen` and `gemini-carbon`
+that needs judgement. `sonnet` runs it with `--model sonnet` for smaller
+fixes and test runs. `gemini-neon`, `gemini-hydrogen` and `gemini-carbon`
 run Antigravity (`agy --model gemini-4-<name>-high`). All of them carry the
 same standing rules for a delegate. [delegate-models.md](delegate-models.md)
 says when to pick which.

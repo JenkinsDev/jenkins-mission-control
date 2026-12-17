@@ -9,6 +9,7 @@ later.
 | `gemini-hydrogen` | Well-specified everyday work: unit tests, boilerplate, refactors, docs, lookups |
 | `gemini-carbon` | A second opinion on a hard problem, very long context, security review |
 | `opus` | Work that needs judgement, and web interfaces |
+| `sonnet` | Small diagnose-and-fix work, code judged as it is built, running tests for other agents |
 | `deepseek-flash` | The cheapest grunt work |
 
 ## Overall ranking
