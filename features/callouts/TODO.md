@@ -32,7 +32,7 @@ See [PLAN.md](PLAN.md).
 - [x] Inbox: open decisions raise an agent to "Needs you", unread notes show
 - [x] Inbox: read, mark read, reply, answer, close (docs: docs/setup/herdr.md)
 - [ ] David tries it in Herdr: open a row, answer, reply, mark read, close
-- [ ] Commit the Inbox files once the Inbox columns agent has finished with `main.js`
+- [x] Inbox files committed (afeb56f), and `main.js` with the Inbox columns work (24b7581)
 - [ ] Card dialog: callouts among the notes (docs: docs/setup/herdr.md)
 
 ## Phone
