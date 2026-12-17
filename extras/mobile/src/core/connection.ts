@@ -58,6 +58,13 @@ export function connectionStateKey(id: string): string {
   return `mc.state.${id}`;
 }
 
+export function connectionHasFeature(
+  connection: Pick<ConnectionHandle, "getSnapshot"> | null,
+  feature: string,
+): boolean {
+  return connection?.getSnapshot().features.includes(feature) ?? false;
+}
+
 export function clearConnectionState(storage: Storage, id: string): void {
   storage.removeItem(connectionStateKey(id));
 }

@@ -136,3 +136,42 @@ tokens come from `ansi` in `hd-indigo.json`. No colour means ansi6.
   a card, holding one lights up what it is linked to.
 - The header is mounted once for all three views. Switching project keeps the
   current board on screen until the new one has loaded.
+
+## Usage by machine
+Chosen from round 1 of the mocks (variant 1).
+
+- Under the title, one row of `Chips`: All, then each paired machine by name,
+  each with its number of accounts. Shown only when more than one machine is
+  paired. Picking a machine shows only its section. If the picked machine is
+  unpaired, the filter goes back to All.
+- One section per machine, in the same order as the machine list. The header
+  has a status dot (online colour, or idle when offline), the machine name in
+  small capitals and, on the right, "N accounts · <age of newest reading>".
+- An account signed in on several machines shows under each of them, with
+  "Same account on <other machines>" under its bars. This is the rule the
+  desktop's By machine view already uses.
+- An offline or unpaired machine keeps its section, holding its
+  `MachineNotice` in place of cards. Its cards from the last reading are not
+  shown.
+- Cards inside a section don't repeat the machine name.
+- Headers scroll with the list; they don't stick.
+- Desktop: the By machine view already sections by machine and shows every
+  machine side by side, so the machine filter is phone only.
+
+## Chat spacing
+Chosen from round 1 (version 3, "tight but separated"): body 15/23, 10 px
+between blocks, 18 px above a heading and 6 px below it, headings as small
+muted capitals (12.5 px, letter spacing 0.06 em), 5 px between list items,
+tables drawn as a grid, 18 px under a user message and 14 px under a tool row.
+
+## Messages from other agents
+Chosen from round 2 (2d). Folded, the message is a pill on a blue dashed line
+across the chat: the sender's program icon and name, an arrow, then this
+agent's icon and name, and a chevron. The pill is tinted blue
+(rgba(96,165,250,0.13), text #bcd6fb), the line is a 1 px dashed
+rgba(96,165,250,0.4). A tap opens a dashed blue card under it (border
+rgba(96,165,250,0.35), fill rgba(96,165,250,0.07), text 13.5/20) holding the
+message; another tap folds it. Blue marks talk between agents; the user's own
+messages stay purple. The sender's name comes from the machine state (name,
+then title, then program, then the address), and the address alone when the
+sender has closed.

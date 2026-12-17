@@ -115,9 +115,17 @@ desktop its size back. Revoking a device ends its open connections.
 | `folders.search` | `{query}` | `{folders: [{path, name, git}]}` |
 | `kanban.request` | `{method, path, body?}` | `{status, body}` |
 | `usage.get` | | the file `~/.local/state/herdr/usage.json`, or null |
+| `file.read` | `{terminal, path}` | `{path, name, text, size, truncated}` |
+| `web.open` | `{port, path?}` | `{url}` |
 
 More events: `terminal.size {stream, cols, rows}`, `terminal.closed {stream,
 reason}`, `kanban {rev}`, `usage {}`.
+
+`usage.get` answers at once with the saved file. When that reading is more than
+a minute old, the bridge also runs `extras/herdr-usage/collect.mjs` in the
+background, one run at a time. The collector rewrites the file, and the bridge
+then sends `usage {}`, so the phone asks again and gets the new reading. A
+failed run waits the same minute before the next try.
 
 `watch` attaches with `observe: true` and never resizes the desktop. `control`
 attaches at the phone's size. Closing a control stream gives the size back.
@@ -206,6 +214,45 @@ Antigravity, with or without a chat.
 - `detail` is the command or the reason in a permission prompt.
 - The phone falls back to the key buttons when `menu` is null or the bridge is too
   old to know the method. The desktop answers in the terminal itself.
+
+### Files
+`file.read` lets the phone open a file an agent links to. `path` is absolute or
+relative to the terminal's folder; the phone strips a line suffix (`:12`,
+`:12:3`, `#L12`) first and keeps it to scroll to. The bridge resolves symlinks
+and answers only for files inside the terminal's folder or the git repository
+that holds it: anything else is `not_found`, so the phone can't probe the disk.
+Text only, read as UTF-8: a file with NUL bytes in its first 8 KB is
+`unsupported`. `text` holds at most the first 512 KB, with `truncated` set when
+there was more. `size` is the whole file in bytes. Hello lists `file` in
+`features`.
+
+### Web pages
+`web.open` opens a page served on the machine's own loopback (`localhost`,
+`127.0.0.1`, `[::1]`, `0.0.0.0`), such as a dev server. `port` is 1–65535 and
+not the bridge's own ports; `path` starts with `/` (default `/`, query kept).
+
+The bridge listens a second time on `127.0.0.1:4319`, and `tailscale serve`
+puts HTTPS on port 4319 of the machine's tailnet name, the same way as 4318.
+A page needs a whole origin to itself, because dev servers load from the root
+(`/assets/...`); under a path on 4318 those requests would reach the bridge.
+
+`url` is `https://<machine>:4319/__mc/open?ticket=<ticket>`. The ticket is
+random, works once and lapses after 60 s. Opening it sets the cookie `mc_web`
+(random, HttpOnly, Secure, SameSite=Lax, 12 hours) tied to that port, then
+redirects to `path`. Every other request on 4319 needs a live `mc_web`
+cookie, else 401. Requests and WebSocket upgrades go to `127.0.0.1:<port>`
+with `Host: localhost:<port>`; nothing is rewritten. A new ticket moves the
+cookie to its port. Revoking a device ends its cookies. Hello lists `web` in
+`features` once 4319 is listening.
+
+Port 4319 is put on the tailnet the same way as 4318: once by hand with
+`tailscale serve --bg --https=4319 http://127.0.0.1:4319`, or by
+`node bridge.mjs serve --tailscale`, which now sets up both ports. When
+`tailscale serve status` shows nothing on 4319, `web.open` answers
+`unavailable` with that command in its message, so the phone can show it.
+
+The desktop renders no chats (agents are terminals there, and a terminal
+opens links itself), so files and web pages are phone only.
 
 ### Reader interface
 ```

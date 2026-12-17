@@ -82,9 +82,11 @@ async function serve({ tailscale }) {
     process.exit(1);
   }
   let port;
+  let webPort;
   let kanbanPort;
   try {
     port = resolvePort('MC_BRIDGE_PORT', 4318, { allowZero: true });
+    webPort = resolvePort('MC_BRIDGE_WEB_PORT', 4319, { allowZero: true });
     kanbanPort = resolvePort('MC_KANBAN_PORT', 4317);
   } catch (err) {
     console.error(err.message);
@@ -122,6 +124,18 @@ async function serve({ tailscale }) {
       console.error(err.message);
       process.exit(1);
     }
+    try {
+      await ensureTailscaleServe({
+        port: 4319,
+        servePort: 4319,
+        localPort: webPort,
+        status,
+        magicDns,
+        log: logLine,
+      });
+    } catch (err) {
+      console.error(err.message);
+    }
   }
 
   const { createHc } = await import('./src/hc/index.mjs');
@@ -146,6 +160,8 @@ async function serve({ tailscale }) {
     dev,
     ownerLogin,
     magicDns,
+    webPort,
+    bridgePort: port,
     log: logLine,
   });
 

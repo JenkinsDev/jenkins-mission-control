@@ -354,6 +354,18 @@ export interface UsageDoc {
   accounts?: UsageAccountDoc[];
 }
 
+export interface FileReadResult {
+  path: string;
+  name: string;
+  text: string;
+  size: number;
+  truncated: boolean;
+}
+
+export interface WebOpenResult {
+  url: string;
+}
+
 export interface BinaryFrame {
   stream: number;
   bytes: Uint8Array;
@@ -378,4 +390,10 @@ export function decodeBinaryFrame(data: ArrayBuffer | ArrayBufferView): BinaryFr
 // Stable string key for a terminal on one machine.
 export function terminalKey(environment: string, address: string): string {
   return `${environment}:${address}`;
+}
+
+export function splitTerminalKey(key: string): { environment: string; terminal: string } | null {
+  const colon = key.indexOf(":");
+  if (colon <= 0 || colon === key.length - 1) return null;
+  return { environment: key.slice(0, colon), terminal: key.slice(colon + 1) };
 }

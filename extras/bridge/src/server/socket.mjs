@@ -54,7 +54,7 @@ const HC_METHODS = {
   'folders.search': ['folders', 'search'],
 };
 
-const FEATURES = ['state', 'chat', 'agent', 'terminal', 'space', 'tab', 'folders', 'kanban', 'usage'];
+const FEATURES = ['state', 'chat', 'agent', 'terminal', 'space', 'tab', 'folders', 'kanban', 'usage', 'file'];
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const QUIET_OK_METHODS = new Set(['terminal.input', 'terminal.resize']);
 
@@ -63,6 +63,9 @@ export function createSockets({
   chat,
   kanban,
   usage,
+  files,
+  web,
+  webAvailable,
   environment,
   buildState,
   log = () => {},
@@ -143,8 +146,11 @@ export function createSockets({
 
   async function dispatch(method, params, conn) {
     switch (method) {
-      case 'hello':
-        return { environment: { ...environment }, features: [...FEATURES] };
+      case 'hello': {
+        const features = [...FEATURES];
+        if (webAvailable?.()) features.push('web');
+        return { environment: { ...environment }, features };
+      }
       case 'state.subscribe':
         conn.activateStateSubscription();
         return buildState();
@@ -196,6 +202,17 @@ export function createSockets({
       }
       case 'usage.get':
         return usage?.get ? usage.get() : null;
+      case 'file.read': {
+        if (typeof files?.read !== 'function') fail('unsupported', 'File reading is not available.');
+        return files.read(params);
+      }
+      case 'web.open': {
+        if (typeof web?.open !== 'function') fail('unsupported', 'Web pages are not available.');
+        if (typeof webAvailable === 'function' && !webAvailable()) {
+          fail('unavailable', 'Web pages are not available.');
+        }
+        return web.open(params, conn.deviceId);
+      }
       default:
         break;
     }

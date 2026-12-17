@@ -6,6 +6,7 @@ import {
   buildMeterView,
   lastSeenText,
   limitLabel,
+  machineChips,
   machinesLabel,
   meterNote,
   meterTitle,
@@ -13,6 +14,7 @@ import {
   sameMeterView,
   toolIcon,
   toolLabel,
+  usageSections,
 } from '../format.ts';
 
 function meter(overrides: Partial<UsageMeter> = {}): UsageMeter {
@@ -139,4 +141,155 @@ test('meter view keeps order, rounds percentages, dims stale bars, and compares 
   assert.equal(sameMeterView(stale, buildMeterView(meter({ state: 'error', error: 'timed out' }), now)), true);
   assert.equal(sameMeterView(views[0], stale), false);
   assert.equal(sameMeterView(views[0], buildMeterView(meter(), now + 60_000)), false);
+});
+
+test('usage sections group meters by machine and name the other machines a shared account is on', () => {
+  const machines = [
+    { id: 'studio', name: 'Studio Mac', status: 'online' },
+    { id: 'linux', name: 'Linux box', status: 'online' },
+  ];
+  const claude = meter({
+    key: 'claude',
+    account: 'me@example.com',
+    machines: [
+      { id: 'studio', name: 'Studio Mac' },
+      { id: 'linux', name: 'Linux box' },
+    ],
+    at: 800_000,
+  });
+  const codex = meter({
+    key: 'codex',
+    tool: 'codex',
+    plan: 'Pro',
+    account: 'work@example.com',
+    machines: [{ id: 'studio', name: 'Studio Mac' }],
+    at: 900_000,
+  });
+
+  const sections = usageSections([claude, codex], machines, 'all');
+  assert.deepEqual(
+    sections.map((section) => [
+      section.id,
+      section.name,
+      section.online,
+      section.notice,
+      section.count,
+      section.newest,
+    ]),
+    [
+      ['studio', 'Studio Mac', true, false, 2, 900_000],
+      ['linux', 'Linux box', true, false, 1, 800_000],
+    ],
+  );
+  assert.deepEqual(
+    sections[0].meters.map((entry) => [entry.meter.key, entry.shared]),
+    [
+      ['claude', 'Linux box'],
+      ['codex', ''],
+    ],
+  );
+  assert.deepEqual(
+    sections[1].meters.map((entry) => [entry.meter.key, entry.shared]),
+    [['claude', 'Studio Mac']],
+  );
+});
+
+test('usage section filter picks one machine and an unknown filter shows all', () => {
+  const machines = [
+    { id: 'studio', name: 'Studio Mac', status: 'online' },
+    { id: 'linux', name: 'Linux box', status: 'online' },
+  ];
+  const shared = meter({
+    key: 'shared',
+    machines: [
+      { id: 'studio', name: 'Studio Mac' },
+      { id: 'linux', name: 'Linux box' },
+    ],
+    at: 800_000,
+  });
+
+  const linux = usageSections([shared], machines, 'linux');
+  assert.deepEqual(linux.map((section) => section.id), ['linux']);
+  assert.equal(linux[0].meters[0].shared, 'Studio Mac');
+
+  assert.deepEqual(
+    usageSections([shared], machines, 'gone').map((section) => section.id),
+    ['studio', 'linux'],
+  );
+});
+
+test('offline machines keep a notice section with no meters and online machines without meters drop out', () => {
+  const machines = [
+    { id: 'studio', name: 'Studio Mac', status: 'online' },
+    { id: 'linux', name: 'Linux box', status: 'offline' },
+    { id: 'spare', name: 'Spare desktop', status: 'online' },
+  ];
+  const shared = meter({
+    key: 'shared',
+    machines: [
+      { id: 'studio', name: 'Studio Mac' },
+      { id: 'linux', name: 'Linux box' },
+    ],
+  });
+
+  const sections = usageSections([shared], machines, 'all');
+  assert.deepEqual(
+    sections.map((section) => [
+      section.id,
+      section.online,
+      section.notice,
+      section.count,
+      section.newest,
+    ]),
+    [
+      ['studio', true, false, 1, 900_000],
+      ['linux', false, true, 0, null],
+    ],
+  );
+  assert.deepEqual(sections[1].meters, []);
+
+  const filtered = usageSections([shared], machines, 'linux');
+  assert.deepEqual(
+    filtered.map((section) => section.id),
+    ['linux'],
+  );
+  assert.deepEqual(filtered[0].meters, []);
+
+  const unauthorised = usageSections(
+    [shared],
+    [{ id: 'old', name: 'Old laptop', status: 'unauthorised' }],
+    'all',
+  );
+  assert.equal(unauthorised.length, 1);
+  assert.equal(unauthorised[0].notice, true);
+  assert.deepEqual(unauthorised[0].meters, []);
+});
+
+test('machine chips count all meters and the meters on each machine', () => {
+  const machines = [
+    { id: 'studio', name: 'Studio Mac', status: 'online' },
+    { id: 'linux', name: 'Linux box', status: 'online' },
+    { id: 'spare', name: 'Spare desktop', status: 'online' },
+    { id: 'old', name: 'Old laptop', status: 'offline' },
+  ];
+  const claude = meter({
+    key: 'claude',
+    machines: [
+      { id: 'studio', name: 'Studio Mac' },
+      { id: 'linux', name: 'Linux box' },
+    ],
+  });
+  const codex = meter({
+    key: 'codex',
+    tool: 'codex',
+    machines: [{ id: 'studio', name: 'Studio Mac' }],
+  });
+
+  assert.deepEqual(machineChips([claude, codex], machines), [
+    { value: 'all', label: 'All', count: 2 },
+    { value: 'studio', label: 'Studio Mac', count: 2 },
+    { value: 'linux', label: 'Linux box', count: 1 },
+    { value: 'spare', label: 'Spare desktop', count: 0 },
+    { value: 'old', label: 'Old laptop', count: undefined },
+  ]);
 });

@@ -32,7 +32,12 @@ test('usage reader reads the file and reports missing or malformed files as null
   const dir = tempDir();
   const file = path.join(dir, 'usage.json');
   const events = [];
-  const usage = createUsage({ path: file, intervalMs: 30, onChange: () => events.push('change') });
+  const usage = createUsage({
+    path: file,
+    intervalMs: 30,
+    onChange: () => events.push('change'),
+    run: async () => {},
+  });
   try {
     assert.equal(usage.get(), null);
     usage.start();
@@ -54,6 +59,7 @@ test('usage reader reads the file and reports missing or malformed files as null
 test('usage.get and the usage event work through the socket', async () => {
   const dir = tempDir();
   const usagePath = path.join(dir, 'usage.json');
+  fs.writeFileSync(usagePath, '{bad');
   const store = openStore({ dir: path.join(dir, 'state') });
   const bridge = createBridgeServer({
     store,
@@ -145,6 +151,144 @@ test('usage.get and the usage event work through the socket', async () => {
     await new Promise((resolve) => ws.once('close', resolve));
     await bridge.shutdown();
     await new Promise((resolve) => bridge.server.close(resolve));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const T0_SEC = 1_000_000_000;
+const T0 = T0_SEC * 1000;
+
+function writeUsageFile(dir, value) {
+  const file = path.join(dir, 'usage.json');
+  fs.writeFileSync(file, JSON.stringify(value));
+  fs.utimesSync(file, T0_SEC, T0_SEC);
+  return file;
+}
+
+function writeCollector(dir) {
+  const collector = path.join(dir, 'collect.mjs');
+  fs.writeFileSync(collector, '');
+  return collector;
+}
+
+test('a stale usage file starts exactly one run, even across overlapping get calls', () => {
+  const dir = tempDir();
+  const file = writeUsageFile(dir, { used: 1 });
+  const collector = writeCollector(dir);
+  const calls = [];
+  let resolveRun;
+  const run = (collectorPath) => {
+    calls.push(collectorPath);
+    return new Promise((resolve) => {
+      resolveRun = resolve;
+    });
+  };
+  const usage = createUsage({
+    path: file,
+    collector,
+    now: () => T0 + 120000,
+    run,
+  });
+  try {
+    for (let i = 0; i < 3; i += 1) {
+      const result = usage.get();
+      assert.deepEqual(result, { used: 1 });
+    }
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0], collector);
+  } finally {
+    resolveRun?.();
+    usage.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a fresh usage file starts no run', () => {
+  const dir = tempDir();
+  const file = writeUsageFile(dir, { used: 2 });
+  const collector = writeCollector(dir);
+  let calls = 0;
+  const usage = createUsage({
+    path: file,
+    collector,
+    now: () => T0 + 30000,
+    run: () => {
+      calls += 1;
+      return Promise.resolve();
+    },
+  });
+  try {
+    const result = usage.get();
+    assert.deepEqual(result, { used: 2 });
+    assert.equal(calls, 0);
+  } finally {
+    usage.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a failed run waits maxAgeMs before the next try', async () => {
+  const dir = tempDir();
+  const file = writeUsageFile(dir, { used: 3 });
+  const collector = writeCollector(dir);
+  let clock = T0 + 120000;
+  let calls = 0;
+  const logs = [];
+  const run = async () => {
+    calls += 1;
+    if (calls === 1) throw new Error('boom');
+  };
+  const usage = createUsage({
+    path: file,
+    collector,
+    now: () => clock,
+    run,
+    log: (message) => logs.push(message),
+  });
+  try {
+    assert.deepEqual(usage.get(), { used: 3 });
+    assert.equal(calls, 1);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(logs.length, 1);
+
+    clock += 60000;
+    assert.deepEqual(usage.get(), { used: 3 });
+    assert.equal(calls, 1);
+
+    clock += 1;
+    assert.deepEqual(usage.get(), { used: 3 });
+    assert.equal(calls, 2);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(logs.length, 1);
+  } finally {
+    usage.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a missing collector starts no run and get still returns the file', () => {
+  const dir = tempDir();
+  const file = writeUsageFile(dir, { used: 4 });
+  const collector = path.join(dir, 'missing-collect.mjs');
+  let calls = 0;
+  const logs = [];
+  const usage = createUsage({
+    path: file,
+    collector,
+    now: () => T0 + 120000,
+    run: () => {
+      calls += 1;
+      return Promise.resolve();
+    },
+    log: (message) => logs.push(message),
+  });
+  try {
+    assert.deepEqual(usage.get(), { used: 4 });
+    assert.deepEqual(usage.get(), { used: 4 });
+    assert.equal(calls, 0);
+    assert.equal(logs.length, 1);
+  } finally {
+    usage.stop();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

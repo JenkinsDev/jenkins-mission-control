@@ -60,7 +60,7 @@ export function MessageBox({ value, onChangeText, onSubmit, onLog, onFocusChange
         autoFocus={false}
         autoCorrect
         spellCheck
-        enterBehavior="send"
+        enterBehavior="newline"
         submitEnabled
         textPasteThresholdBytes={0}
         maxInputChars={100000}

@@ -9,6 +9,7 @@ import {
   errorMessage,
   formatAge,
   formatLastSeen,
+  terminalLabel,
 } from "../text.ts";
 import {
   clearAgentDraft,
@@ -52,6 +53,10 @@ test("agent names follow the desktop order and strip harness titles", () => {
   assert.equal(agentName({ ...terminal, title: "" }, "tab"), "claude");
   assert.equal(agentName({ ...terminal, title: "", program: null }, "tab"), "tab");
   assert.equal(agentName(undefined, "tab"), "tab");
+  assert.equal(terminalLabel(terminal, "t1"), "Power analysis");
+  assert.equal(terminalLabel({ ...terminal, title: "", program: "codex" }, "t1"), "codex");
+  assert.equal(terminalLabel({ ...terminal, title: "", program: null }, "t1"), "t1");
+  assert.equal(terminalLabel(undefined, "t9"), "t9");
 });
 
 test("close copy names helpers", () => {

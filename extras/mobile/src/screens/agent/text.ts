@@ -25,6 +25,20 @@ export function agentName(
   );
 }
 
+/** Name, then cleaned title, then program, then the address. */
+export function terminalLabel(
+  terminal: Terminal | undefined,
+  address: string,
+): string {
+  if (!terminal) return address;
+  return (
+    terminal.name ||
+    cleanTitle(terminal.title) ||
+    terminal.program ||
+    address
+  );
+}
+
 export function formatAge(at: number | null | undefined, now: number): string {
   if (!at) return "";
   const seconds = Math.max(0, (now - at) / 1000);

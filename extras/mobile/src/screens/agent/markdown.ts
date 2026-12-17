@@ -1,3 +1,5 @@
+import { classifyLink } from "./links.ts";
+
 export type Inline =
   | { type: "text"; text: string }
   | { type: "code"; text: string }
@@ -29,7 +31,28 @@ function isWordChar(ch: string | undefined): boolean {
 }
 
 function safeUrl(url: string): boolean {
-  return /^(https?:\/\/|mailto:)/i.test(url);
+  return classifyLink(url).kind !== "none";
+}
+
+const BARE_URL = /^https?:\/\/[^\s<>"'`*]+/i;
+
+function trimBareUrl(raw: string): string {
+  let url = raw;
+  while (url.length > 0) {
+    const trimmed = url.replace(/[.,;:!?]+$/, "");
+    if (trimmed !== url) {
+      url = trimmed;
+      continue;
+    }
+    const last = url[url.length - 1];
+    const open = last === ")" ? "(" : last === "]" ? "[" : last === "}" ? "{" : null;
+    if (!open) break;
+    const opens = url.split(open).length - 1;
+    const closes = url.split(last).length - 1;
+    if (closes <= opens) break;
+    url = url.slice(0, -1);
+  }
+  return url;
 }
 
 function findClosing(input: string, from: number, marker: string, wordBoundary: boolean): number {
@@ -83,6 +106,35 @@ export function parseInline(input: string): Inline[] {
       }
     }
 
+    if (ch === "<") {
+      const end = input.indexOf(">", i + 1);
+      if (end > i + 1) {
+        const target = input.slice(i + 1, end).trim();
+        if (target && !/\s/.test(target) && safeUrl(target)) {
+          flush();
+          out.push({ type: "link", text: target, url: target });
+          i = end + 1;
+          continue;
+        }
+      }
+    }
+
+    if (ch === "h" || ch === "H") {
+      const before = input[i - 1];
+      if (i === 0 || !/[A-Za-z0-9_/:.-]/.test(before)) {
+        const match = BARE_URL.exec(input.slice(i));
+        if (match) {
+          const url = trimBareUrl(match[0]);
+          if (url && safeUrl(url)) {
+            flush();
+            out.push({ type: "link", text: url, url });
+            i += url.length;
+            continue;
+          }
+        }
+      }
+    }
+
     if (ch === "[") {
       const close = input.indexOf("]", i + 1);
       if (close > i + 1 && input[close + 1] === "(") {
@@ -132,6 +184,19 @@ export function parseInline(input: string): Inline[] {
   return out;
 }
 
+export function parseTable(text: string): string[][] {
+  const rows: string[][] = [];
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  for (const line of lines) {
+    if (line.trim() === "" || TABLE_SEPARATOR.test(line)) continue;
+    const cells = line.split("|").map((cell) => cell.trim());
+    if (cells.length > 0 && cells[0] === "") cells.shift();
+    if (cells.length > 0 && cells[cells.length - 1] === "") cells.pop();
+    if (cells.length > 0) rows.push(cells);
+  }
+  return rows;
+}
+
 function isBlockStart(lines: string[], index: number): boolean {
   const line = lines[index];
   if (line.trim() === "") return true;
@@ -146,6 +211,23 @@ function isBlockStart(lines: string[], index: number): boolean {
     return true;
   }
   return false;
+}
+
+function isListContinuation(lines: string[], index: number): boolean {
+  const line = lines[index];
+  if (!/^\s/.test(line)) return false;
+  if (line.trim() === "") return false;
+  if (LIST_ITEM.test(line)) return false;
+  if (FENCE.test(line)) return false;
+  if (HEADING.test(line)) return false;
+  if (
+    line.includes("|") &&
+    index + 1 < lines.length &&
+    TABLE_SEPARATOR.test(lines[index + 1])
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function parseMarkdown(source: string): Block[] {
@@ -207,13 +289,18 @@ export function parseMarkdown(source: string): Block[] {
         if (!item) break;
         const indent = item[1].replace(/\t/g, "  ").length;
         const ordered = /\d/.test(item[2]);
+        const textLines = [item[3]];
+        i += 1;
+        while (i < lines.length && isListContinuation(lines, i)) {
+          textLines.push(lines[i].trim());
+          i += 1;
+        }
         items.push({
           marker: ordered ? item[2].replace(/[.)]/, "") : "•",
           ordered,
           depth: Math.min(4, Math.floor(indent / 2)),
-          parts: parseInline(item[3]),
+          parts: parseInline(textLines.join("\n")),
         });
-        i += 1;
       }
       blocks.push({ type: "list", items });
       continue;

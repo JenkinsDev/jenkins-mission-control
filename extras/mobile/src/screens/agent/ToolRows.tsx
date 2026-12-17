@@ -238,7 +238,7 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.slotBackground,
     borderRadius: radii.chip,
-    marginBottom: spacing.x16,
+    marginBottom: 14,
     overflow: "hidden",
   },
   groupHead: {

@@ -10,6 +10,7 @@ import { useCore, useUsage } from '../../app/hooks';
 import { useNav } from '../../app/routes';
 import {
   Button,
+  Chips,
   Empty,
   Icon,
   Panel,
@@ -19,12 +20,40 @@ import {
   colors,
   usePageInsets,
 } from '../../ui';
+import { MachineHeader } from './MachineHeader';
 import { MachineNotice } from './MachineNotice';
 import { MeterCard } from './MeterCard';
 import { UsageSkeleton } from './UsageSkeleton';
-import { buildMeterView, type MeterView } from './format';
-import { useMachineSummaries } from './useMachines';
+import {
+  buildMeterView,
+  machineChips,
+  usageSections,
+  type MeterView,
+  type UsageSection,
+} from './format';
+import { useMachineSummaries, type MachineSummary } from './useMachines';
 import { useNow } from './useNow';
+
+interface HeaderRow {
+  kind: 'header';
+  key: string;
+  section: UsageSection;
+}
+
+interface MeterRow {
+  kind: 'meter';
+  key: string;
+  view: MeterView;
+  shared?: string;
+}
+
+interface NoticeRow {
+  kind: 'notice';
+  key: string;
+  summary: MachineSummary;
+}
+
+type UsageRow = HeaderRow | MeterRow | NoticeRow;
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message.trim()) return error.message.trim();
@@ -39,6 +68,7 @@ export function UsageScreen() {
   const summaries = useMachineSummaries();
   const now = useNow(30_000);
   const insets = usePageInsets();
+  const [filter, setFilter] = useState('all');
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,11 +93,6 @@ export function UsageScreen() {
     void refresh(false);
   }, [refresh]);
 
-  const views = useMemo(
-    () => meters.map((meter) => buildMeterView(meter, now)),
-    [meters, now],
-  );
-
   const pair = useCallback(() => nav.pair(), [nav]);
   const retryMachine = useCallback(
     (id: string) => {
@@ -77,17 +102,60 @@ export function UsageScreen() {
   );
 
   const severalMachines = summaries.length > 1;
-  const renderItem = useCallback<ListRenderItem<MeterView>>(
-    ({ item }) => <MeterCard view={item} showMachine={severalMachines} />,
-    [severalMachines],
+  const activeFilter =
+    filter !== 'all' && summaries.some((summary) => summary.id === filter) ? filter : 'all';
+
+  const sections = useMemo(
+    () => usageSections(meters, summaries, activeFilter),
+    [meters, summaries, activeFilter],
+  );
+  const chips = useMemo(() => machineChips(meters, summaries), [meters, summaries]);
+
+  const rows = useMemo<UsageRow[]>(() => {
+    const byId = new Map(summaries.map((summary) => [summary.id, summary]));
+    const out: UsageRow[] = [];
+    for (const section of sections) {
+      out.push({ kind: 'header', key: `header:${section.id}`, section });
+      if (section.notice) {
+        const summary = byId.get(section.id);
+        if (summary) out.push({ kind: 'notice', key: `notice:${section.id}`, summary });
+        continue;
+      }
+      for (const entry of section.meters) {
+        out.push({
+          kind: 'meter',
+          key: `meter:${section.id}:${entry.meter.key}`,
+          view: buildMeterView(entry.meter, now),
+          shared: entry.shared || undefined,
+        });
+      }
+    }
+    return out;
+  }, [sections, summaries, now]);
+
+  const renderItem = useCallback<ListRenderItem<UsageRow>>(
+    ({ item }) => {
+      if (item.kind === 'header') {
+        return <MachineHeader section={item.section} now={now} />;
+      }
+      if (item.kind === 'notice') {
+        return (
+          <MachineNotice
+            summary={item.summary}
+            now={now}
+            onRetry={retryMachine}
+            onPair={pair}
+          />
+        );
+      }
+      return <MeterCard view={item.view} showMachine={false} shared={item.shared} />;
+    },
+    [now, pair, retryMachine],
   );
 
   const anyOnline = summaries.some((summary) => summary.status === 'online');
   const anyConnecting = summaries.some((summary) => summary.status === 'connecting');
-  const notices = summaries.filter(
-    (summary) => summary.status === 'offline' || summary.status === 'unauthorised',
-  );
-  const showLoading = initialLoading || (views.length === 0 && anyConnecting);
+  const showLoading = initialLoading || (meters.length === 0 && anyConnecting);
 
   let emptyElement: ReactElement | null = null;
   if (showLoading) {
@@ -130,7 +198,10 @@ export function UsageScreen() {
   const headerElement = (
     <>
       <TitleBar title="Usage" />
-      {error && views.length > 0 ? (
+      {severalMachines ? (
+        <Chips items={chips} value={activeFilter} onChange={setFilter} />
+      ) : null}
+      {error && meters.length > 0 ? (
         <Panel>
           <Row
             divider={false}
@@ -143,22 +214,13 @@ export function UsageScreen() {
           />
         </Panel>
       ) : null}
-      {notices.map((summary) => (
-        <MachineNotice
-          key={summary.id}
-          summary={summary}
-          now={now}
-          onRetry={retryMachine}
-          onPair={pair}
-        />
-      ))}
     </>
   );
 
   return (
     <Screen>
       <FlatList
-        data={views}
+        data={showLoading ? [] : rows}
         keyExtractor={(item) => item.key}
         renderItem={renderItem}
         ListHeaderComponent={headerElement}

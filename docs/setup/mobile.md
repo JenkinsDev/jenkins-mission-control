@@ -9,7 +9,9 @@ itself over Tailscale, and merges what the machines report.
 Each machine runs a small Node server, the **bridge** (`extras/bridge/`). It
 listens on `127.0.0.1:4318`, talks to that machine's Herdr core, reads agent
 transcripts, passes on kanban requests to the local kanban server and serves
-the usage file. `tailscale serve` puts HTTPS on port 4318 for the tailnet.
+the usage file. When the phone asks for usage and the file is more than a
+minute old, the bridge runs `extras/herdr-usage/collect.mjs` to refresh it.
+`tailscale serve` puts HTTPS on port 4318 for the tailnet.
 The phone connects to each bridge with that machine's URL and token. A
 bridge only lists its own machine's terminals. The phone gets the kanban board
 from the bridge on the machine that runs the kanban server.
@@ -78,16 +80,21 @@ it.
 
 ```sh
 tailscale serve --bg --https=4318 http://127.0.0.1:4318
+tailscale serve --bg --https=4319 http://127.0.0.1:4319
 ```
 
 Check it with `tailscale serve status`. The bridge is then at
-`https://<machine>.<tailnet>.ts.net:4318`. HTTPS certificates must be enabled
+`https://<machine>.<tailnet>.ts.net:4318`. Port 4319 carries local web pages
+(a dev server on `localhost`) that the phone opens from a chat link. It only
+answers a paired phone: the phone asks the bridge for a one-time link, which
+sets a cookie for that page. Without the 4319 line, those links tell you to
+run it. HTTPS certificates must be enabled
 in the Tailscale admin console first. Use Serve, not Funnel: Funnel would
 publish the bridge to the public internet.
 
 When you run the bridge by hand, `node bridge.mjs serve --tailscale` runs the
-same `tailscale serve` command after checking the HTTPS capability and that
-port 4318 isn't already serving something else. The login service runs plain
+same `tailscale serve` commands after checking the HTTPS capability and that
+the ports aren't already serving something else. The login service runs plain
 `serve` and leaves this step to you.
 
 ## Build and install the app

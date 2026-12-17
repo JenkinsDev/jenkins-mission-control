@@ -8,9 +8,10 @@ import { sameMeterView, type MeterView } from './format';
 export interface MeterCardProps {
   view: MeterView;
   showMachine: boolean;
+  shared?: string;
 }
 
-function MeterCardImpl({ view, showMachine }: MeterCardProps) {
+function MeterCardImpl({ view, showMachine, shared }: MeterCardProps) {
   const meta = [view.account, view.age].filter(Boolean).join(' · ');
   return (
     <Panel>
@@ -37,6 +38,7 @@ function MeterCardImpl({ view, showMachine }: MeterCardProps) {
             ))}
           </View>
         ) : null}
+        {shared ? <Text style={styles.shared}>Same account on {shared}</Text> : null}
         {view.note ? (
           <View style={styles.note}>
             <Text style={styles.noteTitle}>{view.note.title}</Text>
@@ -51,7 +53,9 @@ function MeterCardImpl({ view, showMachine }: MeterCardProps) {
 export const MeterCard = memo(
   MeterCardImpl,
   (previous, next) =>
-    previous.showMachine === next.showMachine && sameMeterView(previous.view, next.view),
+    previous.showMachine === next.showMachine &&
+    previous.shared === next.shared &&
+    sameMeterView(previous.view, next.view),
 );
 
 const styles = StyleSheet.create({
@@ -80,6 +84,11 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: colors.dim,
     marginTop: spacing.x4,
+  },
+  shared: {
+    ...typography.small,
+    color: colors.dim,
+    marginTop: spacing.x8,
   },
   stale: {
     opacity: 0.5,

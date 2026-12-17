@@ -11,15 +11,25 @@ import { BackHandler, Linking, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useEnvironments, useInbox } from './hooks';
-import { NavContext, type AgentParams, type CardParams, type Nav, type TabName } from './routes.ts';
+import {
+  NavContext,
+  type AgentParams,
+  type CardParams,
+  type FileParams,
+  type Nav,
+  type TabName,
+  type WebParams,
+} from './routes.ts';
 import {
   AgentScreen,
   CardScreen,
+  FileScreen,
   InboxScreen,
   KanbanScreen,
   NewScreen,
   SpacesScreen,
   UsageScreen,
+  WebScreen,
 } from './screens';
 import { openNewAgent, setTab, useTabsState } from './tabs-store';
 import { FirstRunScreen, PairScreen } from '../screens/pairing';
@@ -40,6 +50,8 @@ type RootStackParamList = {
   Tabs: undefined;
   Agent: AgentParams;
   Card: CardRouteParams;
+  File: FileParams;
+  Web: WebParams;
   Machines: undefined;
   Pair: { link?: string } | undefined;
 };
@@ -152,6 +164,14 @@ function CardRoute({ route }: NativeStackScreenProps<RootStackParamList, 'Card'>
   return <CardScreen {...route.params} />;
 }
 
+function FileRoute({ route }: NativeStackScreenProps<RootStackParamList, 'File'>) {
+  return <FileScreen {...route.params} />;
+}
+
+function WebRoute({ route }: NativeStackScreenProps<RootStackParamList, 'Web'>) {
+  return <WebScreen {...route.params} />;
+}
+
 function PairRoute({ route }: NativeStackScreenProps<RootStackParamList, 'Pair'>) {
   const focused = useIsFocused();
   return <PairScreen link={route.params?.link} focused={focused} />;
@@ -200,6 +220,12 @@ export function AppNavigation() {
       card(params) {
         if (navRef.isReady()) navRef.navigate('Card', params);
       },
+      file(params) {
+        if (navRef.isReady()) navRef.navigate('File', params);
+      },
+      web(params) {
+        if (navRef.isReady()) navRef.navigate('Web', params);
+      },
       newAgent(params) {
         openNewAgent(params);
         if (navRef.isReady() && navRef.canGoBack()) navRef.navigate('Tabs');
@@ -230,6 +256,8 @@ export function AppNavigation() {
               <Stack.Screen name="Tabs" component={TabsScreen} />
               <Stack.Screen name="Agent" component={AgentRoute} />
               <Stack.Screen name="Card" component={CardRoute} />
+              <Stack.Screen name="File" component={FileRoute} />
+              <Stack.Screen name="Web" component={WebRoute} />
               <Stack.Screen name="Machines" component={MachinesScreen} />
             </>
           ) : (

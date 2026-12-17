@@ -30,6 +30,14 @@
 - [x] New (code and tests; not seen on a phone yet)
 - [x] Spaces (code and tests; not seen on a phone yet)
 - [x] Usage (code and tests; not seen on a phone yet)
+- [x] Bridge refreshes usage when a phone asks and the reading is over a minute old
+- [x] Usage sectioned by machine with machine chips (notes/ui.md, Usage by machine)
+- [x] Enter makes a new line in the message box; wrapped list items stay in their list
+- [x] Links to files open a file page (`file.read`) (docs: docs/setup/mobile.md)
+- [x] Links to localhost open in a web view through port 4319 (`web.open`) (docs: docs/setup/mobile.md)
+- [ ] Chat spacing, version 3 (notes/ui.md)
+- [ ] Messages from other agents folded, design 2d (notes/ui.md)
+- [ ] Claude chats on a Linux machine: waiting on the procStart check output
 
 ## 4. Notifications
 - [x] Plan without Firebase (notes/notifications.md)

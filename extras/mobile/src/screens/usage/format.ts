@@ -1,4 +1,5 @@
 import type { UsageLimit, UsageMachine, UsageMeter } from '../../core/usage.ts';
+import type { ChipItem } from '../../ui/Chips.tsx';
 
 const TOOL_LABELS: Record<string, string> = {
   claude: 'Claude',
@@ -148,6 +149,102 @@ export interface MeterView {
 function clampPercent(left: number): number {
   if (typeof left !== 'number' || !Number.isFinite(left)) return 0;
   return Math.max(0, Math.min(100, Math.round(left)));
+}
+
+export interface UsageSectionMachine {
+  id: string;
+  name: string;
+  status: string;
+}
+
+export interface UsageSectionMeter {
+  meter: UsageMeter;
+  shared: string;
+}
+
+export interface UsageSection {
+  id: string;
+  name: string;
+  status: string;
+  online: boolean;
+  notice: boolean;
+  meters: UsageSectionMeter[];
+  count: number;
+  newest: number | null;
+}
+
+function isNoticeStatus(status: string): boolean {
+  return status === 'offline' || status === 'unauthorised';
+}
+
+export function usageSections(
+  meters: UsageMeter[],
+  machines: UsageSectionMachine[],
+  filter: string,
+): UsageSection[] {
+  const chosen =
+    filter !== 'all' && machines.some((machine) => machine.id === filter) ? filter : 'all';
+  const sections: UsageSection[] = [];
+  for (const machine of machines) {
+    if (chosen !== 'all' && machine.id !== chosen) continue;
+    if (isNoticeStatus(machine.status)) {
+      sections.push({
+        id: machine.id,
+        name: machine.name,
+        status: machine.status,
+        online: false,
+        notice: true,
+        meters: [],
+        count: 0,
+        newest: null,
+      });
+      continue;
+    }
+    const entries: UsageSectionMeter[] = meters
+      .filter((meter) => meter.machines.some((on) => on.id === machine.id))
+      .map((meter) => ({
+        meter,
+        shared: meter.machines
+          .filter((on) => on.id !== machine.id)
+          .map((on) => on.name)
+          .join(', '),
+      }));
+    if (entries.length === 0) continue;
+    let newest: number | null = null;
+    for (const entry of entries) {
+      const at = entry.meter.at;
+      if (typeof at !== 'number' || !Number.isFinite(at)) continue;
+      if (newest === null || at > newest) newest = at;
+    }
+    sections.push({
+      id: machine.id,
+      name: machine.name,
+      status: machine.status,
+      online: machine.status === 'online',
+      notice: false,
+      meters: entries,
+      count: entries.length,
+      newest,
+    });
+  }
+  return sections;
+}
+
+export function machineChips(
+  meters: UsageMeter[],
+  machines: UsageSectionMachine[],
+): ChipItem[] {
+  return [
+    { value: 'all', label: 'All', count: meters.length },
+    // A machine that is offline or needs pairing shows a notice, not cards.
+    ...machines.map((machine) => ({
+      value: machine.id,
+      label: machine.name,
+      count: isNoticeStatus(machine.status)
+        ? undefined
+        : meters.filter((meter) => meter.machines.some((on) => on.id === machine.id)).length,
+    })),
+  ];
 }
 
 export function buildMeterView(meter: UsageMeter, now: number): MeterView {

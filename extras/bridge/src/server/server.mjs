@@ -14,6 +14,9 @@ import {
   readJsonObject,
   writeJson,
 } from './http.mjs';
+import { createFiles } from './files.mjs';
+import { createWeb } from './web.mjs';
+import { defaultTailscaleRunner, inspectServePort } from './tailscale.mjs';
 import { MAX_SOCKET_BUFFERED } from './output-gate.mjs';
 import { createSockets } from './socket.mjs';
 import { createUsage } from './usage.mjs';
@@ -47,6 +50,8 @@ export function createBridgeServer({
   kanban,
   usage,
   usagePath,
+  webPort = null,
+  bridgePort = 4318,
   version = pkg.version,
   dev = false,
   ownerLogin = null,
@@ -74,13 +79,54 @@ export function createBridgeServer({
   let baseState = null;
   let sockets;
   let closed = false;
+  let webServer = null;
 
   const usageReader =
     usage ??
     createUsage({
       path: usagePath,
       onChange: () => sockets?.broadcast('usage', {}),
+      log,
     });
+
+  const files = createFiles({ terminalInfo: (address) => hc?.terminalInfo?.(address) });
+
+  let serveCheckedAt = -Infinity;
+  let serveOk = false;
+  async function isWebServed() {
+    if (!magicDns) return false;
+    if (now() - serveCheckedAt < 30000) return serveOk;
+    let next = false;
+    try {
+      const result = await defaultTailscaleRunner(['serve', 'status', '--json'], {
+        timeoutMs: 3500,
+      });
+      const code = result?.code ?? result?.status ?? 0;
+      if (code === 0) {
+        next =
+          inspectServePort(String(result?.stdout ?? ''), { servePort: 4319, localPort: webPort }) ===
+          'ours';
+      }
+    } catch {
+      next = false;
+    }
+    serveOk = next;
+    serveCheckedAt = now();
+    return serveOk;
+  }
+
+  const web =
+    webPort === null || webPort === undefined
+      ? null
+      : createWeb({
+          store,
+          now,
+          log,
+          publicHost: magicDns,
+          isServed: isWebServed,
+          reservedPorts: [4318, 4319, webPort, bridgePort],
+        });
+  const webAvailable = () => Boolean(webServer?.listening);
 
   function buildState() {
     const base = baseState && typeof baseState === 'object' ? baseState : {};
@@ -100,6 +146,9 @@ export function createBridgeServer({
     chat,
     kanban,
     usage: usageReader,
+    files,
+    web,
+    webAvailable,
     environment,
     buildState,
     log,
@@ -121,8 +170,36 @@ export function createBridgeServer({
   });
   usageReader.start?.();
   const stopDeviceWatch = store.watchDevices?.((ids) => {
-    sockets.enforceDevices(new Set(ids));
+    const valid = new Set(ids);
+    sockets.enforceDevices(valid);
+    web?.revoke(valid);
   });
+
+  if (web) {
+    webServer = http.createServer((req, res) => {
+      try {
+        web.handler(req, res);
+      } catch {
+        if (!res.headersSent) {
+          res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Something went wrong.');
+        } else if (!res.writableEnded) {
+          res.destroy();
+        }
+      }
+    });
+    webServer.on('upgrade', (req, socket, head) => {
+      web.upgrade(req, socket, head);
+    });
+    webServer.on('error', (err) => {
+      log(
+        `${new Date().toISOString()} web server error: ${
+          err?.code === 'EADDRINUSE' ? `port ${webPort} is already in use` : err?.message ?? err
+        }`,
+      );
+    });
+    webServer.listen(webPort, '127.0.0.1');
+  }
 
   function requireBearer(req) {
     const token = parseBearer(req.headers.authorization);
@@ -284,8 +361,29 @@ export function createBridgeServer({
   });
 
   server.on('close', () => {
-    // Cleanup is done by shutdown().
+    if (webServer) {
+      try {
+        webServer.close();
+        webServer.closeAllConnections?.();
+      } catch {
+        // Already closed.
+      }
+    }
   });
+
+  async function closeWebServer() {
+    if (!webServer) return;
+    const target = webServer;
+    webServer = null;
+    await new Promise((resolve) => {
+      try {
+        target.close(() => resolve());
+        target.closeAllConnections?.();
+      } catch {
+        resolve();
+      }
+    });
+  }
 
   async function shutdown() {
     if (closed) return;
@@ -295,6 +393,7 @@ export function createBridgeServer({
     usageReader.stop?.();
     await kanban?.stop?.();
     await sockets.closeAll();
+    await closeWebServer();
     for (const client of wss.clients) {
       try {
         client.terminate();
