@@ -1043,7 +1043,7 @@ test('callout options: rules, limits and round trips', () => {
       six,
     );
 
-    const option80 = 'O'.repeat(80);
+    const option80 = 'O'.repeat(160);
     assert.deepEqual(
       store.addCallout({ kind: 'decision', agent: 't9', title: 'Limits', options: ['a', option80] }).options,
       ['a', option80],
@@ -1081,7 +1081,7 @@ test('callout options: rules, limits and round trips', () => {
           kind: 'decision',
           agent: 't9',
           title: 'Long',
-          options: ['A', 'O'.repeat(81)],
+          options: ['A', 'O'.repeat(161)],
         }),
       'invalid',
     );

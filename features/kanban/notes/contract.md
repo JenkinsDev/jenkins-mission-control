@@ -195,7 +195,7 @@ callout body and callout answer, which only lose trailing whitespace.
 | callout title | 1 to 200 characters, no line breaks |
 | callout body | up to 20000 characters |
 | callout answer | 1 to 20000 characters |
-| callout options | 2 to 6 choices, decisions only; each 1 to 80 characters, no line breaks, unique without case |
+| callout options | 2 to 6 choices, decisions only; each 1 to 160 characters, no line breaks, unique without case |
 | columns per project | 20 |
 | request body | 256 KiB |
 

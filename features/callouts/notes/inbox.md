@@ -64,13 +64,15 @@ Actions for a decision: **Answer** and **Close**. For a note: **Reply** and
 A decision can carry `options`, a list of 2 to 6 short strings (see the
 contract). A decision without them works as described above.
 
-- When an open decision has options, its panel shows one button per
-  option, in the order given, in place of **Answer**. The buttons wrap, and
-  a long option wraps inside its button. **Other answer** and **Close**
-  follow them.
-- Clicking an option selects it. The selected one takes the primary look,
-  and **Send** and **Cancel** appear under the buttons. Nothing is sent
-  until Send. Clicking another option moves the selection.
+- When an open decision has options, its panel lists them under the body,
+  one per row at the panel's full width, in the order given, with the label
+  on the left and free to wrap. This matches the phone mock. The first
+  version put them in one wrapping row with the other buttons, which David
+  asked to have laid out better.
+- Under the list is the action row: **Other answer** and **Close**.
+- Clicking an option selects it. The selected one takes the accent border
+  and tint, and the action row becomes **Send** and **Cancel**. Nothing is
+  sent until Send. Clicking another option moves the selection.
 - **Send** sends the option's text as the answer, by the same path as a
   typed answer.
 - **Other answer** opens the text field as Answer does today, and clears

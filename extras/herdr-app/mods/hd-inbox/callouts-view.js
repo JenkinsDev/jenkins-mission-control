@@ -175,17 +175,17 @@ function errorLine(t, text) {
   return div().min_w(0).whitespace_normal().text_size(12).text_color(t.blocked).child(text);
 }
 
-// host.button keeps a single fixed-height line. Option labels can be long, so
-// this follows its look but lets the label wrap inside a button that fits the panel.
+// One choice of a decision: a row as wide as the panel, its label on the left
+// and free to wrap. The chosen one takes the accent border and tint.
 function optionButton(t, id, label, primary, onClick) {
-  return h_flex().id(id).min_h(28).px(12).py(5).max_w_full().min_w(0).items_center().rounded(6)
-    .text_size(12).cursor_pointer().border(1)
-    .border_color(primary ? t.accent + "80" : t.border)
-    .bg(primary ? t.accent + "26" : t.raised)
+  return h_flex().id(id).w_full().min_w(0).min_h(32).px(12).py(7).items_center().rounded(8)
+    .text_size(13).cursor_pointer().border(1)
+    .border_color(primary ? t.accent : t.border)
+    .bg(primary ? t.accent + "26" : t.surface)
     .text_color(t.foreground)
-    .hover((s) => s.border_color(t.dim).text_color(t.foreground))
+    .hover((s) => s.border_color(primary ? t.accent : t.dim))
     .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
-    .child(div().min_w(0).whitespace_normal().line_height("16px").child(label));
+    .child(div().flex_1().min_w(0).whitespace_normal().line_height("18px").child(label));
 }
 
 // The body rendered as Markdown, as the kanban card dialog shows notes.
@@ -236,10 +236,6 @@ function calloutRow(t, host, c, address, now) {
   const actions = [];
   if (decision) {
     if (options) {
-      options.forEach((option, index) => {
-        actions.push(optionButton(t, `callout-option-${c.id}-${index}`, option, index === picked,
-          (cx) => selectOption(host, c, index, cx)));
-      });
       actions.push(host.button(t, `callout-other-${c.id}`, "Other answer", (cx) => startCompose(host, c, "answer", cx)));
     } else {
       actions.push(closedAgent
@@ -263,6 +259,14 @@ function calloutRow(t, host, c, address, now) {
         .child(host.button(t, `callout-cancel-${c.id}`, "Cancel", (cx) => cancelCompose(host, cx))))
     : null;
 
+  // The choices as a list, one per row at the panel's full width, as on the
+  // phone. The buttons for acting on the decision sit in a row under them.
+  const optionList = options
+    ? v_flex().w_full().min_w(0).gap(6).children(options.map((option, index) =>
+      optionButton(t, `callout-option-${c.id}-${index}`, option, index === picked,
+        (cx) => selectOption(host, c, index, cx))))
+    : null;
+
   const optionComposer = !composer && pickedOption != null
     ? v_flex().min_w(0).gap(8)
       .when(Boolean(error), (el) => el.child(errorLine(t, error)))
@@ -273,7 +277,8 @@ function calloutRow(t, host, c, address, now) {
 
   const details = v_flex().w_full().min_w(0).px(12).pt(10).pb(12).gap(12).border_t(1).border_color(t.border)
     .when(Boolean(c.body?.trim()), (el) => el.child(bodyText(t, c)))
-    .when(!composer, (el) => el.child(h_flex().gap(8).flex_wrap().children(actions)))
+    .when(Boolean(optionList), (el) => el.child(optionList))
+    .when(!composer && !optionComposer, (el) => el.child(h_flex().gap(8).flex_wrap().children(actions)))
     .when(Boolean(error) && !composer && !optionComposer, (el) => el.child(errorLine(t, error)))
     .when(Boolean(optionComposer), (el) => el.child(optionComposer))
     .when(Boolean(composer), (el) => el.child(composer));

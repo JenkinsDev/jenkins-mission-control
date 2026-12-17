@@ -125,8 +125,8 @@ export function calloutOptions(value) {
   const seen = new Set();
   return value.map((item) => {
     const text = singleLine(string(item, 'Callout option').trim(), 'Callout option');
-    if (text.length < 1 || text.length > 80) {
-      invalid('Callout options must each be 1 to 80 characters.');
+    if (text.length < 1 || text.length > 160) {
+      invalid('Callout options must each be 1 to 160 characters.');
     }
     const key = text.toLowerCase();
     if (seen.has(key)) invalid('Callout options must be unique.');
