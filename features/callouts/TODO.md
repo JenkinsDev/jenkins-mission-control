@@ -31,8 +31,8 @@ Agreed 2026-12-17 (callouts #16 and #19). The contract is already changed.
 - [x] Contract: `options` on decisions, schema version 4, limits (docs: features/kanban/notes/contract.md)
 - [x] Store: `options` column, version 3 to 4 upgrade with a copy kept, limits checked, with tests
 - [x] REST and `post_callout` accept and return `options`, with tests
-- [ ] Restart the live kanban server on the new code, on this Mac and on david-desktop (both databases copied, then upgraded)
-- [ ] Only after the restart: `extras/rules/callouts.md` tells agents to pass `options` on a decision. Before it, the tool refuses the unknown argument.
+- [x] Restart the live kanban server on the new code, on this Mac and on david-desktop (both databases copied, then upgraded)
+- [x] After the restart: `extras/rules/callouts.md` tells agents to pass `options` on a decision
 - [x] Desktop Inbox: options as buttons on an open decision, the text field kept (docs: docs/setup/herdr.md, notes/inbox.md)
 - [ ] David tries the option buttons in Herdr, after the restart
 - [x] Describe options in docs/setup/kanban.md

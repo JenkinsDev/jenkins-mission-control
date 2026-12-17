@@ -6,8 +6,9 @@ and I'm carrying on, I post it with the kanban tool `post_callout`, giving my
 
 ## A decision
 Anything only the user can settle and I'm not stopping to ask as a question.
-Post one callout per decision, with the options and what each one blocks.
-Post them before the turn ends. Never end a turn with decisions that are
+Post one callout per decision. Give the choices as `options`, 2 to 6 short
+ones, so the user answers with one click, and say in the body what each one
+means and what it blocks. Post them before the turn ends. Never end a turn with decisions that are
 written only in the chat.
 
 When the user answers one in the chat, close it with `close_callout`.
