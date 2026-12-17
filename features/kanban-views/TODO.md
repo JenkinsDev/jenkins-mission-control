@@ -9,6 +9,6 @@
 - [x] Mod: switch, Priority view, Dependencies view, board labels, menus, card dialog (docs: docs/setup/herdr.md)
 - [x] `herdr-app check` on hd-kanban, full kanban test suite
 - [x] Live server restarted on the new code by another agent; old database kept as kanban.db.v1-*, row counts match
-- [ ] User tries the three views in the app
+- [x] User tries the three views in the app
 - [x] Draw the last shown board on the first frame, then refresh it
-- [ ] Read `kanban.timing` after the user opens Kanban, then remove the lines marked TEMPORARY in `board.js`
+- [x] Read `kanban.timing` after the user opens Kanban, then remove the lines marked TEMPORARY in `board.js`

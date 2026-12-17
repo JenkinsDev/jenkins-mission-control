@@ -3,7 +3,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle } from "gpui-base";
-import { run, props, closeOverlay, theme, spaces, knownAgents, hc, exec, shared, setShared, checking, window, home } from "herdr";
+import { run, props, closeOverlay, theme, spaces, knownAgents, exec, shared, setShared, checking, window, home } from "herdr";
 
 const SWATCHES = ["ansi4", "ansi6", "ansi2", "ansi3", "ansi1", "ansi5", "ansi7", "ansi8"];
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
@@ -21,49 +21,79 @@ const displayPath = (path, userHome) => {
 };
 const activeMachine = () => spaces().find((s) => s.active)?.machine ?? null;
 
-// The shell words of an hc template command, with single and double quotes.
-function parseArgv(command) {
-  const out = [];
-  let cur = "", quote = null, has = false;
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i];
-    if (quote) {
-      if (ch === quote) quote = null;
-      else if (quote === '"' && ch === "\\" && i + 1 < command.length) cur += command[++i];
-      else cur += ch;
-    } else if (ch === "'" || ch === '"') {
-      quote = ch;
-      has = true;
-    } else if (ch === "\\" && i + 1 < command.length) {
-      cur += command[++i];
-      has = true;
-    } else if (/\s/.test(ch)) {
-      if (cur || has) {
-        out.push(cur);
-        cur = "";
-        has = false;
-      }
-    } else {
-      cur += ch;
-      has = true;
-    }
+// The models offered for each agent, in the order shown, and the one picked
+// first (the tool's own default). An agent is known by its program's name.
+const MODELS = {
+  claude: { pick: "opus", list: [["opus", "Opus"], ["sonnet", "Sonnet"], ["fable", "Fable"]] },
+  codex: { pick: "astra", list: [["luna", "Luna"], ["sol", "Sol"], ["astra", "Astra"]] },
+  agy: { pick: "neon", list: [["hydrogen", "Hydrogen"], ["neon", "Neon"], ["carbon", "Carbon"]] },
+  opencode: { pick: "deepseek-flash", list: [["deepseek-flash", "DeepSeek Flash"]] },
+};
+const programOf = (argv) => base(argv?.[0] ?? "");
+
+// Higher when `a` is a newer version than `b`: "6.3" > "6.2" > "6".
+function newer(a, b) {
+  const x = a.split(".").map(Number), y = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
   }
-  if (cur || has) out.push(cur);
-  return out;
+  return 0;
 }
 
-async function loadTemplates() {
-  let r = null;
-  try { r = await hc(["templates"]); } catch {}
-  if (!r || r.code !== 0) {
-    try { r = await exec("hc", ["templates"]); } catch {}
+// The newest model of each family among `ids`. `match` gives [family, version]
+// for an id it knows, or null.
+function newest(ids, match) {
+  const best = {};
+  for (const id of ids) {
+    const m = match(id);
+    if (!m) continue;
+    const [family, version, model = id] = m;
+    if (!best[family] || newer(version, best[family].version) > 0) best[family] = { version, model };
   }
-  if (!r || r.code !== 0) throw new Error(r?.stderr || "hc templates failed");
-  const data = JSON.parse(r.stdout || "{}");
-  return (data.templates ?? [])
-    .filter((t) => t && t.name && t.command && !t.error)
-    .map((t) => ({ name: t.name, description: t.description ?? "", argv: parseArgv(t.command) }))
-    .filter((t) => t.argv.length > 0);
+  return Object.fromEntries(Object.entries(best).map(([family, b]) => [family, b.model]));
+}
+
+// Each tool's newest model per family, read on that machine: family -> model id.
+// Claude Code's aliases always mean its newest model, so it needs no lookup.
+const FINDERS = {
+  claude: async () => ({ opus: "opus", sonnet: "sonnet", fable: "fable" }),
+  codex: async (machine) => {
+    const r = await exec("sh", ["-lc", "cat ~/.codex/models_cache.json"], { on: machine, timeout: 15000 });
+    const models = (JSON.parse(r.stdout).models ?? []).filter((m) => m.visibility !== "hide").map((m) => m.slug);
+    return newest(models, (id) => {
+      const m = /^gpt-(\d+(?:\.\d+)*)-(luna|sol|astra)$/.exec(id);
+      return m && [m[2], m[1]];
+    });
+  },
+  agy: async (machine) => {
+    const r = await exec("sh", ["-lc", "agy models"], { on: machine, timeout: 30000 });
+    const ids = r.stdout.split("\n").map((line) => line.split("\t")[0].trim());
+    // Each id is a model at one effort, such as gemini-4-neon-high. High is
+    // used where the newest version has it; the bare name takes the tool's default.
+    const found = newest(ids, (id) => {
+      const m = /^(gemini-(\d+(?:\.\d+)*)-(hydrogen|neon|carbon))-[a-z]+$/.exec(id);
+      return m && [m[3], m[2], m[1]];
+    });
+    for (const family of Object.keys(found)) {
+      if (ids.includes(`${found[family]}-high`)) found[family] += "-high";
+    }
+    return found;
+  },
+  opencode: async (machine) => {
+    const r = await exec("sh", ["-lc", "opencode models"], { on: machine, timeout: 15000 });
+    return newest(r.stdout.split("\n").map((line) => line.trim()), (id) => {
+      const m = /^opencode-go\/deepseek-v(\d+(?:\.\d+)*)-flash$/.exec(id);
+      return m && ["deepseek-flash", m[1]];
+    });
+  },
+};
+
+// The command that starts `run` (the agent's own start command) on `model`.
+function withModel(program, run, model) {
+  if (program === "codex") return [...run, "-m", model];
+  // Interactive OpenCode has no model flag; a private server reads this variable.
+  if (program === "opencode") return ["env", `OPENCODE_CONFIG_CONTENT=${JSON.stringify({ model })}`, ...run, "--standalone"];
+  return [...run, "--model", model];
 }
 
 // Folders at most three levels under home and home/Code, on that machine.
@@ -114,8 +144,8 @@ export default class NewDialog extends View {
     this.started = false;
     this.machine = activeMachine();
     this.agentsCache = {}; // machine key -> { loading, agents, failed }
-    this.templates = [];
-    this.templatesLoading = true;
+    this.models = {}; // "machine|program" -> { loading, found: {family: model id} }
+    this.modelPick = {}; // program -> family
     this.homes = {};
     this.folders = [];
     this.foldersHome = "";
@@ -168,12 +198,6 @@ export default class NewDialog extends View {
       cx.timer.after(100, () => this.where.focus());
       this.loadAgents(this.machine, cx);
     }
-    cx.spawn(async (cx) => {
-      try { this.templates = await loadTemplates(); }
-      catch { this.templates = []; }
-      this.templatesLoading = false;
-      cx.notify();
-    });
   }
 
   close() {
@@ -198,11 +222,47 @@ export default class NewDialog extends View {
       try {
         const agents = await knownAgents({ on: machine });
         this.agentsCache[key] = { loading: false, agents: agents.filter((a) => a.installed), failed: false };
+        for (const a of this.agentsCache[key].agents) this.loadModels(machine, programOf(a.run), cx);
       } catch {
         this.agentsCache[key] = { loading: false, agents: [], failed: true };
       }
       cx.notify();
     });
+  }
+
+  // Shows the models found last time at once, then asks the tool again.
+  loadModels(machine, program, cx) {
+    const find = FINDERS[program];
+    const key = `${machine ?? ""}|${program}`;
+    if (!find || this.models[key]) return;
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(`models.${key}`)) ?? {}; } catch {}
+    this.models[key] = { loading: true, found: saved };
+    cx.spawn(async (cx) => {
+      try {
+        const found = await find(machine);
+        if (Object.keys(found).length) {
+          this.models[key].found = found;
+          localStorage.setItem(`models.${key}`, JSON.stringify(found));
+        }
+      } catch {}
+      this.models[key].loading = false;
+      cx.notify();
+    });
+  }
+
+  // The models offered for the chosen agent: [{ family, name, model }], and the picked one.
+  modelChoices(choice) {
+    const program = programOf(choice?.run);
+    const table = MODELS[program];
+    if (!table) return { program, list: [], picked: null, loading: false };
+    const state = this.models[`${this.machine ?? ""}|${program}`] ?? { loading: true, found: {} };
+    const list = table.list
+      .filter(([family]) => state.found[family])
+      .map(([family, name]) => ({ family, name, model: state.found[family] }));
+    const want = this.modelPick[program] ?? table.pick;
+    const picked = list.find((m) => m.family === want) ?? list[0] ?? null;
+    return { program, list, picked, loading: state.loading };
   }
 
   setMachine(machine, cx) {
@@ -239,19 +299,8 @@ export default class NewDialog extends View {
   choices() {
     const key = this.machine ?? "";
     const state = this.agentsCache[key] ?? { loading: false, agents: [], failed: false };
-    const programs = state.agents.map((a) => ({
-      key: `agent:${a.key}`,
-      name: a.name,
-      argv: a.run,
-      tooltip: a.name,
-    }));
-    const templates = this.templates.map((t, i) => ({
-      key: `tpl:${t.name}:${i}`,
-      name: t.name,
-      argv: t.argv,
-      tooltip: t.description || t.name,
-    }));
-    return { state, list: [...programs, ...templates] };
+    const list = state.agents.map((a) => ({ key: `agent:${a.key}`, name: a.name, run: a.run }));
+    return { state, list };
   }
 
   selectedChoice() {
@@ -389,7 +438,8 @@ export default class NewDialog extends View {
     const message = (this.brief.value() ?? "").trim();
     const task = message ? `${message}\n\n${NAMING_LINE}` : NAMING_LINE;
     const tabName = (this.tabName.value() ?? "").trim();
-    const argv = agent.argv;
+    const { program, picked } = this.modelChoices(agent);
+    const argv = picked ? withModel(program, agent.run, picked.model) : agent.run;
     const overlay = props()?.overlay;
     if (target.kind === "space") {
       this.started = true;
@@ -574,9 +624,20 @@ export default class NewDialog extends View {
       .bg(selected ? t.selected : t.raised)
       .text_size(12).text_color(selected ? t.foreground : t.muted)
       .when(!selected, (el) => el.hover((s) => s.border_color(t.dim).text_color(t.foreground)))
-      .tooltip(choice.tooltip)
+      .tooltip(choice.name)
       .on_click((_e, cx) => { this.agentKey = choice.key; this.error = ""; cx.notify(); })
       .child(choice.name);
+  }
+
+  renderModelChip(t, program, m, selected) {
+    return h_flex().id(`model-${m.family}`).h(28).px(10).flex_none().items_center().rounded(6).cursor_pointer().border(1)
+      .border_color(selected ? t.accent : t.border)
+      .bg(selected ? t.selected : t.raised)
+      .text_size(12).text_color(selected ? t.foreground : t.muted)
+      .when(!selected, (el) => el.hover((s) => s.border_color(t.dim).text_color(t.foreground)))
+      .tooltip(m.model)
+      .on_click((_e, cx) => { this.modelPick[program] = m.family; cx.notify(); })
+      .child(m.name);
   }
 
   render(cx) {
@@ -596,12 +657,22 @@ export default class NewDialog extends View {
     if (agentChoices.length) {
       body.push(h_flex().flex_wrap().gap(6).flex_none()
         .children(agentChoices.map((choice) => this.renderAgentChip(t, choice, choice.key === chosen?.key, cx))));
-    } else if (agentState.loading || this.templatesLoading) {
+    } else if (agentState.loading) {
       body.push(div().flex_none().py(4).text_size(12).text_color(t.dim).child("Checking installed agents…"));
     } else if (agentState.failed) {
       body.push(div().flex_none().py(4).text_size(12).text_color(t.dim).child("Could not check installed agents."));
     } else {
       body.push(div().flex_none().py(4).text_size(12).text_color(t.dim).child("No installed agents found."));
+    }
+    const models = this.modelChoices(chosen);
+    if (models.list.length) {
+      body.push(h_flex().flex_none().pt(12).pb(4).gap(6).items_center().text_size(11).text_color(t.dim)
+        .child("Model")
+        .child(div().text_color(t.muted).child(models.picked.model)));
+      body.push(h_flex().flex_wrap().gap(6).flex_none().children(models.list.map((m) => this.renderModelChip(t, models.program, m, m === models.picked))));
+    } else if (models.loading && MODELS[models.program]) {
+      body.push(label("Model"));
+      body.push(div().flex_none().py(4).text_size(12).text_color(t.dim).child("Finding the newest models…"));
     }
     body.push(label("First message"));
     body.push(Textarea.new(this.brief).flex_none().h(84).px(10).py(8).rounded(6).border(1)

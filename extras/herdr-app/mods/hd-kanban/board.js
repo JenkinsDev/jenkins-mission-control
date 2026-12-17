@@ -102,8 +102,6 @@ export class Board {
       this.board = last.board;
       this.loaded = true;
     }
-    this.timing = { start: Date.now(), saved: this.loaded }; // TEMPORARY: load timing
-
     this.nameState = InputState.new({ placeholder: "Name" });
     this.nameState.on("focus", (_e, cx) => { this.nameFocused = true; cx.notify(); });
     this.nameState.on("blur", (_e, cx) => { this.nameFocused = false; cx.notify(); });
@@ -127,11 +125,6 @@ export class Board {
           await this.reload();
           sync = false;
           cx.notify();
-          if (this.timing) { // TEMPORARY: load timing
-            this.timing.fresh = Date.now() - this.timing.start;
-            localStorage.setItem("kanban.timing", JSON.stringify(this.timing));
-            this.timing = null;
-          }
         }
         const { rev } = await getChanges(this.rev);
         if (rev !== this.rev) {
@@ -168,7 +161,6 @@ export class Board {
       listProjects(),
       guess ? getBoard(guess).catch((e) => { if (e?.code === "offline") throw e; return null; }) : null,
     ]);
-    if (this.timing) this.timing.answers = Date.now() - this.timing.start; // TEMPORARY: load timing
     const allProjects = list.projects ?? [];
     const projects = allProjects.filter((p) => !p.archived);
     let rev = list.rev ?? this.rev;
