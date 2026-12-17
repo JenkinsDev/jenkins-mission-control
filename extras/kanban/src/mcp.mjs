@@ -1,8 +1,20 @@
 import { KanbanError } from './errors.mjs';
-import { invalid, isPlainObject, PRIORITIES, validateArgs } from './validate.mjs';
+import { formatBoard, formatCard, formatProjects } from './format.mjs';
+import {
+  agentValue,
+  cardTitle,
+  description as descriptionValue,
+  invalid,
+  isPlainObject,
+  noteAuthor,
+  noteBody,
+  PRIORITIES,
+  priorityValue,
+  validateArgs,
+} from './validate.mjs';
 
 export const INSTRUCTIONS =
-  "Kanban boards for this machine's projects. Cards are named like MC-12. Read a card before you change it. Add a note to a card when you start, when you finish and when you are blocked. A card can have a priority and links to other cards: before you start one, check waiting_on in get_card for cards that should be finished first.";
+  "Kanban boards for this machine's projects. Cards are named like MC-12. When you work from a card, call start_card before you begin and finish_card when the work is done, giving your $HC_TERMINAL_ID as the agent. Add a note with add_note when you are blocked. Check \"Waiting on\" in the card for cards that should be finished first.";
 
 const SUPPORTED_PROTOCOL_VERSIONS = [
   '2025-11-25',
@@ -12,6 +24,9 @@ const SUPPORTED_PROTOCOL_VERSIONS = [
 ];
 const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
 
+const MAX_GET_CARDS = 20;
+const MAX_CREATE_CARDS = 30;
+
 function columnRefSchema(description = 'Column name, matched without case, or numeric id.') {
   return {
     type: ['string', 'integer'],
@@ -19,8 +34,11 @@ function columnRefSchema(description = 'Column name, matched without case, or nu
   };
 }
 
+const CARD_ID = { type: 'string', description: 'Card id, for example MC-12.' };
+const AGENT = { type: 'string', description: 'Your hc terminal address ($HC_TERMINAL_ID).' };
+
 const LINK_PROPERTIES = {
-  card: { type: 'string', description: 'Card id, for example MC-12.' },
+  card: CARD_ID,
   kind: {
     type: 'string',
     enum: ['needs', 'goes_with'],
@@ -33,16 +51,6 @@ function linkKindOf(kind) {
   if (kind === 'needs') return 'needs';
   if (kind === 'goes_with') return 'with';
   return invalid('kind must be needs or goes_with.');
-}
-
-// The cards this one needs that aren't finished: not archived and not in a done column.
-function waitingOn(card, board) {
-  const open = new Set(
-    board.columns.filter((item) => !item.done).flatMap((item) => item.cards.map((one) => one.id)),
-  );
-  return card.links
-    .filter((link) => link.kind === 'needs' && link.from === card.id && open.has(link.to))
-    .map((link) => link.to);
 }
 
 function resolveColumn(board, ref) {
@@ -73,6 +81,76 @@ function resolveColumn(board, ref) {
   return byName;
 }
 
+function showCard(store, id) {
+  const card = store.getCard(id);
+  return formatCard(card, store.getBoard(card.project_id));
+}
+
+// The checks start_card and finish_card share. They run before any change, so a
+// refusal leaves the card as it was.
+function checkWork(store, args) {
+  const card = store.getCard(args.card);
+  const board = store.getBoard(card.project_id);
+  if (board.project.archived) {
+    throw new KanbanError('conflict', `Project ${board.project.id} is archived. Unarchive it before changing it.`);
+  }
+  if (card.archived) {
+    throw new KanbanError('conflict', `Card ${card.id} is archived. Unarchive it before working on it.`);
+  }
+  const agent = agentValue(args.agent);
+  if (agent.length === 0) invalid('Agent cannot be empty.');
+  noteAuthor(agent);
+  noteBody(args.note);
+  if (card.agent && card.agent !== agent) {
+    throw new KanbanError('conflict', `${card.id} is claimed by ${card.agent}. Use claim_card to take it over.`);
+  }
+  const column = args.column === undefined ? undefined : resolveColumn(board, args.column);
+  return { card, board, agent, column };
+}
+
+function moveIfNeeded(store, card, column) {
+  if (!column || column.id === card.column_id) return null;
+  store.moveCard(card.id, { column_id: column.id });
+  return `moved to ${column.name}`;
+}
+
+// Checks one create_cards item and returns what to create. Nothing is created here.
+function checkNewCard(item, index, board) {
+  const where = `cards[${index + 1}]`;
+  if (!isPlainObject(item)) invalid(`${where} must be an object.`);
+  const allowed = new Set(['title', 'description', 'priority', 'column', 'needs']);
+  for (const key of Object.keys(item)) {
+    if (!allowed.has(key)) invalid(`Unknown field "${key}" in ${where}.`);
+  }
+  if (!('title' in item)) invalid(`${where} needs a title.`);
+  const input = { title: cardTitle(item.title) };
+  if (item.description !== undefined) input.description = descriptionValue(item.description);
+  if (item.priority !== undefined) input.priority = priorityValue(item.priority);
+  let column = board.columns[0];
+  if (item.column !== undefined) {
+    if (typeof item.column !== 'string' && !Number.isInteger(item.column)) {
+      invalid(`${where}.column must be a column name or id.`);
+    }
+    column = resolveColumn(board, item.column);
+  }
+  if (!column) throw new KanbanError('not_found', `Project ${board.project.id} has no columns.`);
+  const needs = [];
+  if (item.needs !== undefined) {
+    if (!Array.isArray(item.needs)) invalid(`${where}.needs must be a list.`);
+    for (const ref of item.needs) {
+      if (Number.isInteger(ref)) {
+        if (ref < 1 || ref > index) {
+          invalid(`${where}.needs can only point at an earlier card of this call, 1 to ${index}.`);
+        }
+      } else if (typeof ref !== 'string') {
+        invalid(`${where}.needs takes card ids and positions in this call.`);
+      }
+      if (!needs.some((one) => String(one).toLowerCase() === String(ref).toLowerCase())) needs.push(ref);
+    }
+  }
+  return { input, column, needs };
+}
+
 export const TOOLS = [
   {
     name: 'list_projects',
@@ -84,59 +162,51 @@ export const TOOLS = [
       additionalProperties: false,
     },
     handler(store) {
-      const { projects } = store.listProjects();
-      return {
-        projects: projects.map((project) => ({
-          id: project.id,
-          name: project.name,
-          folder: project.folder,
-          cards: project.cards,
-        })),
-      };
+      return formatProjects(store.listProjects().projects);
     },
   },
   {
     name: 'get_board',
-    description: "Return a project's board with its columns, cards, priorities and links. A needs link means from waits for to; a with link means the two are finished together.",
+    description: "Return a project's board with its columns, cards, priorities and links, leaving out the cards in done columns unless done is true.",
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object',
       properties: {
         project: { type: 'string', description: 'Project id, for example MC.' },
+        done: { type: 'boolean', description: 'Also list the cards in done columns.' },
       },
       required: ['project'],
       additionalProperties: false,
     },
     handler(store, args) {
-      return store.getBoard(args.project);
+      return formatBoard(store.getBoard(args.project), { done: args.done === true });
     },
   },
   {
     name: 'get_card',
-    description: 'Return a card with its notes, links, project, column and the unfinished cards it waits on.',
+    description: 'Return one card, or several, with notes, links, column, rev and the unfinished cards each waits on.',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object',
       properties: {
-        card: { type: 'string', description: 'Card id, for example MC-12.' },
+        card: CARD_ID,
+        cards: {
+          type: 'array',
+          items: { type: 'string' },
+          description: `Several card ids, up to ${MAX_GET_CARDS}. Give this or card.`,
+        },
       },
-      required: ['card'],
       additionalProperties: false,
     },
     handler(store, args) {
-      const card = store.getCard(args.card);
-      const board = store.getBoard(card.project_id);
-      const column = board.columns.find((item) => item.id === card.column_id);
-      return {
-        ...card,
-        project: {
-          id: board.project.id,
-          name: board.project.name,
-          folder: board.project.folder,
-        },
-        column: column ? column.name : null,
-        waiting_on: waitingOn(card, board),
-      };
+      if (('card' in args) === ('cards' in args)) invalid('get_card needs exactly one of card and cards.');
+      if ('card' in args) return showCard(store, args.card);
+      const ids = args.cards;
+      if (ids.length < 1 || ids.length > MAX_GET_CARDS) {
+        invalid(`cards must list 1 to ${MAX_GET_CARDS} card ids.`);
+      }
+      if (ids.some((id) => typeof id !== 'string')) invalid('cards must list card ids as strings.');
+      return ids.map((id) => showCard(store, id)).join('\n\n---\n\n');
     },
   },
   {
@@ -166,7 +236,80 @@ export const TOOLS = [
       const input = { title: args.title };
       if (args.description !== undefined) input.description = args.description;
       if (args.priority !== undefined) input.priority = args.priority;
-      return store.createCard(column.id, input);
+      const card = store.createCard(column.id, input);
+      return `Created ${card.id} in ${column.name}.`;
+    },
+  },
+  {
+    name: 'create_cards',
+    description: 'Create several cards in a project at once, with the needs links between them.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'Project id, for example MC.' },
+        cards: {
+          type: 'array',
+          description: `The cards to create, in order, up to ${MAX_CREATE_CARDS}.`,
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string', description: 'Card title.' },
+              description: { type: 'string', description: 'Card description.' },
+              priority: { type: 'string', enum: PRIORITIES, description: 'Card priority.' },
+              column: columnRefSchema('Column name or id. Defaults to the first column.'),
+              needs: {
+                type: 'array',
+                items: { type: ['string', 'integer'] },
+                description: 'Cards this one waits on: an existing card id, or the 1-based position of an earlier card in this list.',
+              },
+            },
+            required: ['title'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['project', 'cards'],
+      additionalProperties: false,
+    },
+    handler(store, args) {
+      const board = store.getBoard(args.project);
+      if (board.project.archived) {
+        throw new KanbanError('conflict', `Project ${board.project.id} is archived. Unarchive it before changing it.`);
+      }
+      if (args.cards.length < 1 || args.cards.length > MAX_CREATE_CARDS) {
+        invalid(`cards must list 1 to ${MAX_CREATE_CARDS} cards.`);
+      }
+      const plans = args.cards.map((item, index) => checkNewCard(item, index, board));
+      for (const plan of plans) {
+        plan.needs = plan.needs.map((ref) => {
+          if (typeof ref === 'number') return ref;
+          const other = store.getCard(ref);
+          if (other.project_id !== board.project.id) invalid(`${other.id} is in another project.`);
+          if (other.archived) invalid(`${other.id} is archived.`);
+          return other.id;
+        });
+      }
+
+      const created = [];
+      const lines = [];
+      try {
+        for (const plan of plans) {
+          const card = store.createCard(plan.column.id, plan.input);
+          created.push(card.id);
+          lines.push(`- ${card.id} ${card.title} (${plan.column.name})`);
+        }
+        plans.forEach((plan, index) => {
+          for (const ref of plan.needs) {
+            const to = typeof ref === 'number' ? created[ref - 1] : ref;
+            store.addLink({ kind: 'needs', from: created[index], to });
+            lines.push(`- ${created[index]} needs ${to}`);
+          }
+        });
+      } catch (err) {
+        if (created.length === 0 || !(err instanceof KanbanError)) throw err;
+        throw new KanbanError(err.code, `Created ${created.join(', ')}. Then: ${err.message}`);
+      }
+      return lines.join('\n');
     },
   },
   {
@@ -175,7 +318,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        card: { type: 'string', description: 'Card id, for example MC-12.' },
+        card: CARD_ID,
         rev: { type: 'integer', description: 'The card rev you read.' },
         title: { type: 'string', description: 'New title.' },
         description: { type: 'string', description: 'New description.' },
@@ -190,7 +333,8 @@ export const TOOLS = [
       const patch = { rev: args.rev };
       if ('title' in args) patch.title = args.title;
       if ('description' in args) patch.description = args.description;
-      return store.updateCard(args.card, patch);
+      const card = store.updateCard(args.card, patch);
+      return `Updated ${card.id} (rev ${card.rev}).`;
     },
   },
   {
@@ -199,7 +343,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        card: { type: 'string', description: 'Card id, for example MC-12.' },
+        card: CARD_ID,
         column: columnRefSchema(),
         position: { type: 'integer', description: 'Zero-based position in the column.' },
       },
@@ -212,7 +356,8 @@ export const TOOLS = [
       const column = resolveColumn(board, args.column);
       const input = { column_id: column.id };
       if (args.position !== undefined) input.position = args.position;
-      return store.moveCard(card.id, input);
+      const moved = store.moveCard(card.id, input);
+      return `Moved ${moved.id} to ${column.name}.`;
     },
   },
   {
@@ -221,7 +366,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        card: { type: 'string', description: 'Card id, for example MC-12.' },
+        card: CARD_ID,
         body: { type: 'string', description: 'Note text.' },
         author: { type: 'string', description: 'Note author.' },
       },
@@ -229,7 +374,9 @@ export const TOOLS = [
       additionalProperties: false,
     },
     handler(store, args) {
-      return store.addNote(args.card, { author: args.author, body: args.body });
+      const card = store.getCard(args.card);
+      store.addNote(card.id, { author: args.author, body: args.body });
+      return `Added a note to ${card.id}.`;
     },
   },
   {
@@ -238,14 +385,15 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        card: { type: 'string', description: 'Card id, for example MC-12.' },
-        agent: { type: 'string', description: 'Your hc terminal address.' },
+        card: CARD_ID,
+        agent: AGENT,
       },
       required: ['card', 'agent'],
       additionalProperties: false,
     },
     handler(store, args) {
-      return store.updateCard(args.card, { agent: args.agent });
+      const card = store.updateCard(args.card, { agent: args.agent });
+      return card.agent ? `${card.id} is claimed by ${card.agent}.` : `${card.id} has no agent.`;
     },
   },
   {
@@ -254,13 +402,72 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        card: { type: 'string', description: 'Card id, for example MC-12.' },
+        card: CARD_ID,
       },
       required: ['card'],
       additionalProperties: false,
     },
     handler(store, args) {
-      return store.updateCard(args.card, { agent: null });
+      const card = store.updateCard(args.card, { agent: null });
+      return `Released ${card.id}.`;
+    },
+  },
+  {
+    name: 'start_card',
+    description: 'Start work on a card in one call: claim it, move it to In progress or the column given, add a starting note, and return the card.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        card: CARD_ID,
+        agent: AGENT,
+        note: { type: 'string', description: 'What you are about to do.' },
+        column: columnRefSchema('Column to move to. Defaults to a column named In progress.'),
+      },
+      required: ['card', 'agent', 'note'],
+      additionalProperties: false,
+    },
+    handler(store, args) {
+      const { card, board, agent, column } = checkWork(store, args);
+      const target =
+        column || board.columns.find((item) => item.name.toLowerCase() === 'in progress');
+      store.updateCard(card.id, { agent });
+      const steps = [`claimed by ${agent}`];
+      const moved = moveIfNeeded(store, card, target);
+      if (moved) steps.push(moved);
+      store.addNote(card.id, { author: agent, body: args.note });
+      steps.push('note added');
+      return `Started ${card.id}: ${steps.join(', ')}.\n\n${showCard(store, card.id)}`;
+    },
+  },
+  {
+    name: 'finish_card',
+    description: "Finish a card in one call: add a closing note, move it to the project's done column or the column given, and release it.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        card: CARD_ID,
+        agent: AGENT,
+        note: { type: 'string', description: 'What was done, and anything left over.' },
+        column: columnRefSchema('Column to move to. Defaults to the first done column.'),
+      },
+      required: ['card', 'agent', 'note'],
+      additionalProperties: false,
+    },
+    handler(store, args) {
+      const { card, board, agent, column } = checkWork(store, args);
+      const target = column || board.columns.find((item) => item.done);
+      if (!target) {
+        invalid(`Project ${board.project.id} has no done column. Name one with column.`);
+      }
+      store.addNote(card.id, { author: agent, body: args.note });
+      const steps = ['note added'];
+      const moved = moveIfNeeded(store, card, target);
+      if (moved) steps.push(moved);
+      if (card.agent) {
+        store.updateCard(card.id, { agent: null });
+        steps.push('released');
+      }
+      return `Finished ${card.id}: ${steps.join(', ')}.`;
     },
   },
   {
@@ -269,7 +476,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        card: { type: 'string', description: 'Card id, for example MC-12.' },
+        card: CARD_ID,
         priority: {
           type: 'string',
           enum: [...PRIORITIES, 'none'],
@@ -280,9 +487,10 @@ export const TOOLS = [
       additionalProperties: false,
     },
     handler(store, args) {
-      return store.updateCard(args.card, {
+      const card = store.updateCard(args.card, {
         priority: args.priority === 'none' ? null : args.priority,
       });
+      return card.priority ? `${card.id} priority is ${card.priority}.` : `${card.id} has no priority.`;
     },
   },
   {
@@ -295,7 +503,11 @@ export const TOOLS = [
       additionalProperties: false,
     },
     handler(store, args) {
-      return store.addLink({ kind: linkKindOf(args.kind), from: args.card, to: args.other });
+      const kind = linkKindOf(args.kind);
+      const card = store.getCard(args.card);
+      const other = store.getCard(args.other);
+      store.addLink({ kind, from: card.id, to: other.id });
+      return kind === 'needs' ? `${card.id} now needs ${other.id}.` : `${card.id} now goes with ${other.id}.`;
     },
   },
   {
@@ -321,7 +533,9 @@ export const TOOLS = [
         throw new KanbanError('not_found', `${card.id} and ${other.id} are not linked that way.`);
       }
       store.removeLink(link.id);
-      return store.getCard(card.id);
+      return kind === 'needs'
+        ? `${card.id} no longer needs ${other.id}.`
+        : `${card.id} no longer goes with ${other.id}.`;
     },
   },
   {
@@ -330,13 +544,14 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        card: { type: 'string', description: 'Card id, for example MC-12.' },
+        card: CARD_ID,
       },
       required: ['card'],
       additionalProperties: false,
     },
     handler(store, args) {
-      return store.updateCard(args.card, { archived: true });
+      const card = store.updateCard(args.card, { archived: true });
+      return `Archived ${card.id}.`;
     },
   },
 ];
@@ -356,11 +571,8 @@ function callTool(store, params) {
     const tool = TOOLS_BY_NAME.get(params.name);
     if (!tool) invalid(`Unknown tool "${params.name}".`);
     const args = validateArgs(tool.inputSchema, params.arguments);
-    const value = tool.handler(store, args);
-    return {
-      content: [{ type: 'text', text: JSON.stringify(value) }],
-      structuredContent: value,
-    };
+    const text = tool.handler(store, args);
+    return { content: [{ type: 'text', text }] };
   } catch (err) {
     if (err instanceof KanbanError) {
       return {

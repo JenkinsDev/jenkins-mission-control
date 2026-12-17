@@ -38,6 +38,11 @@ exact scope, files they may and may not touch, how to run their tests, and
 to stop and report on decisions. When work splits across several delegates,
 pin the shared contract first and give each one its own files.
 
+When the job comes from a kanban card, you own the card. Start it with
+`start_card` before you launch the delegate, name the card in the brief for
+context, and tell the delegate to leave the card alone. Close it with
+`finish_card` once you have accepted the work.
+
 ## Wait and steer
 - `hc wait --children all --timeout 590` until all are done, or
   `--children any` for the next report. Never sleep or poll. One wait per

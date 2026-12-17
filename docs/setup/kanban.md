@@ -56,10 +56,23 @@ the upgraded file.
 it into Claude Code, Codex, OpenCode and Antigravity.
 
 Tools: `list_projects`, `get_board`, `get_card`, `create_card`,
-`update_card`, `move_card`, `add_note`, `claim_card`, `release_card`,
-`set_priority`, `link_cards`, `unlink_cards`, `archive_card`. `get_card`
-also lists the unfinished cards a card waits on. Agents can't delete anything and can't create or change
-projects and columns. Those are done in the view.
+`create_cards`, `update_card`, `move_card`, `add_note`, `claim_card`,
+`release_card`, `start_card`, `finish_card`, `set_priority`, `link_cards`,
+`unlink_cards`, `archive_card`. Agents can't delete anything and can't
+create or change projects and columns. Those are done in the view.
+
+- `start_card` claims a card, moves it to In progress and adds a note in one
+  call, then shows the card. `finish_card` adds a note, moves the card to
+  the done column and releases it. Both refuse a card another agent holds.
+  The "Start agent" brief on desktop and phone tells agents to use them, and
+  the `done` rule says a card is closed before the work is reported done.
+- `get_card` takes one card or a list of up to 20. `create_cards` makes up
+  to 30 cards with the `needs` links between them.
+- Replies are short markdown, not JSON. `get_board` leaves out the cards in
+  done columns unless it is called with `done: true`. Writes answer with one
+  line. The REST API that Herdr and the phone use still answers with JSON.
+- The exact layouts are in the
+  [contract](../../features/kanban/notes/contract.md#reply-layout).
 
 An agent on another machine can't reach this server, because it only
 listens on this computer.

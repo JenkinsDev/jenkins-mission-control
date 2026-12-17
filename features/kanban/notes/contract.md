@@ -25,6 +25,7 @@ extras/kanban/
   src/validate.mjs   input checks shared by REST and MCP
   src/http.mjs       REST routes, request guards, long poll
   src/mcp.mjs        JSON-RPC handler and the tool table
+  src/format.mjs     the markdown the MCP tools answer with
   test/store.test.mjs
   test/http.test.mjs
   test/mcp.test.mjs
@@ -251,16 +252,18 @@ answer is `application/json`. `GET /mcp` and `DELETE /mcp` answer 405.
   `2025-06-18`; `capabilities: { tools: {} }`; `serverInfo: { name:
   "mc-kanban", version }`; and `instructions` (below).
 - A tool failure is a normal result with `isError: true` and the
-  `KanbanError` message as text. A success is the JSON of the result as
-  one text block, plus the same object as `structuredContent`.
+  `KanbanError` message as text. A success is one markdown text block, laid
+  out as below. There is no `structuredContent`, because the tools declare
+  no `outputSchema` and agents are the only readers. The REST API keeps
+  JSON.
 - Tool input is checked against the tool's schema by `validate.mjs`:
   missing, unknown or wrong-typed arguments are `invalid`.
 
 `instructions`: `Kanban boards for this machine's projects. Cards are
-named like MC-12. Read a card before you change it. Add a note to a card
-when you start, when you finish and when you are blocked. A card can
-have a priority and links to other cards: before you start one, check
-waiting_on in get_card for cards that should be finished first.`
+named like MC-12. When you work from a card, call start_card before you
+begin and finish_card when the work is done, giving your $HC_TERMINAL_ID
+as the agent. Add a note with add_note when you are blocked. Check
+"Waiting on" in the card for cards that should be finished first.`
 
 ### Tools
 Projects are named by id (`MC`). Columns are named by their name, matched
@@ -268,24 +271,107 @@ without case, or by numeric id. Cards by id (`MC-12`).
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `list_projects` | | `{ projects: [{ id, name, folder, cards }] }` (unarchived) |
-| `get_board` | `project` | `Board` |
-| `get_card` | `card` | `Card`, plus `project: { id, name, folder }` `column: <name>` and `waiting_on: [<unfinished card ids>]` |
-| `create_card` | `project`, `title`, `column?`, `description?`, `priority?` | `Card`. Without `column`, the first column. |
-| `update_card` | `card`, `rev`, `title?`, `description?` | `Card`. At least one of title and description. |
-| `move_card` | `card`, `column`, `position?` | `Card` |
-| `add_note` | `card`, `body`, `author` | `Note` |
-| `claim_card` | `card`, `agent` | `Card`. Sets the card's agent. `agent` is the caller's `$HC_TERMINAL_ID`. |
-| `release_card` | `card` | `Card`. Clears the card's agent. |
-| `set_priority` | `card`, `priority` (or `none`) | `Card` |
-| `link_cards` | `card`, `kind` (`needs` or `goes_with`), `other` | `Link` |
-| `unlink_cards` | `card`, `kind`, `other` | `Card` |
-| `archive_card` | `card` | `Card` |
+| `list_projects` | | Project list (unarchived) |
+| `get_board` | `project`, `done?` | Board. Cards in done columns are left out unless `done` is true. |
+| `get_card` | `card` or `cards` (1 to 20 ids) | Card, or each card in turn. Exactly one of the two arguments. |
+| `create_card` | `project`, `title`, `column?`, `description?`, `priority?` | `Created MC-3 in To do.` Without `column`, the first column. |
+| `create_cards` | `project`, `cards` (1 to 30 of `{ title, description?, priority?, column?, needs? }`) | One line per card, then one per link. |
+| `update_card` | `card`, `rev`, `title?`, `description?` | `Updated MC-3 (rev 4).` At least one of title and description. |
+| `move_card` | `card`, `column`, `position?` | `Moved MC-3 to In progress.` |
+| `add_note` | `card`, `body`, `author` | `Added a note to MC-3.` |
+| `claim_card` | `card`, `agent` | `MC-3 is claimed by t9.` `agent` is the caller's `$HC_TERMINAL_ID`. |
+| `release_card` | `card` | `Released MC-3.` |
+| `start_card` | `card`, `agent`, `note`, `column?` | `Started MC-3: claimed by t9, moved to In progress, note added.` then the card. |
+| `finish_card` | `card`, `agent`, `note`, `column?` | `Finished MC-3: note added, moved to Done, released.` |
+| `set_priority` | `card`, `priority` (or `none`) | `MC-3 priority is high.` or `MC-3 has no priority.` |
+| `link_cards` | `card`, `kind` (`needs` or `goes_with`), `other` | `MC-3 now needs MC-1.` or `MC-3 now goes with MC-1.` |
+| `unlink_cards` | `card`, `kind`, `other` | `MC-3 no longer needs MC-1.` or `MC-3 no longer goes with MC-1.` |
+| `archive_card` | `card` | `Archived MC-3.` |
 
 There are no tools that delete anything, and none that create, rename or
 archive projects or columns. Each tool has a one-sentence description and
 a JSON Schema with `additionalProperties: false`. The three read tools
 carry `annotations: { readOnlyHint: true }`.
+
+#### start_card
+Checks first, changes nothing when a check fails: the card exists and isn't
+archived, its project isn't archived, `column` (if given) exists, and the
+card has no agent or has this `agent`. A card claimed by another agent is
+`conflict`: `MC-3 is claimed by t4. Use claim_card to take it over.` Then it
+sets the agent, moves the card to `column`, or else to a column named "In
+progress" (without case), or leaves it in place when there is none, and adds
+`note` with `agent` as the author. It answers with the summary line, a blank
+line, and the card as `get_card` shows it. The summary leaves out the move
+when the card didn't move.
+
+#### finish_card
+Same checks, except that a card claimed by another agent is also `conflict`.
+The target is `column`, or else the project's first done column; a project
+with neither is `invalid`: `Project MC has no done column. Name one with
+column.` Then it adds `note` with `agent` as the author, moves the card and
+clears its agent.
+
+#### create_cards
+Each item is checked like `create_card`. `needs` lists the cards the new card
+waits on: an existing card id of the same project as a string, or an earlier
+item of this call as its 1-based position (an integer). Every title, column,
+priority, description and `needs` entry is checked before anything is
+created. Then the cards are created in order and the links added. If a link
+is refused after that (a loop), the answer is `isError` and names what was
+already done: `Created MC-4, MC-5. Then: <message>`.
+
+### Reply layout
+Times are the server's local time as `YYYY-MM-DD HH:MM`.
+
+Project list, one line per project:
+```
+- MC Mission Control, 27 cards, /Users/me/code/mc
+```
+(the folder is left out when there is none; `No projects.` when empty)
+
+Board:
+```
+# MC Mission Control
+Folder: /Users/me/code/mc
+
+## To do (2)
+- MC-15 Decide on Firebase [normal]
+- MC-16 Phone notifications [high] @t9 needs MC-15, goes with MC-17
+
+## Done (21, done column, not shown)
+```
+A card line is `- <id> <title>`, then ` [<priority>]` when set,
+` @<agent>` when claimed, ` needs <ids>` for its unfinished needs, and
+` goes with <ids>`, separated by commas after the first. An empty column
+shows `## Name (0)` and nothing under it. With `done: true` the done column
+lists its cards like the others, with `(21, done column)`.
+
+Card:
+```
+# MC-16 Phone notifications
+Project: MC Mission Control
+Folder: /Users/me/code/mc
+Column: In progress
+Priority: high
+Agent: t9
+Waiting on: MC-15
+Needs: MC-15
+Goes with: MC-17
+Needed by: MC-18
+Archived
+rev: 3
+
+<description>
+
+## Notes (2)
+- t9, 2026-12-17 10:04: Started on the bridge side.
+- t9, 2026-12-17 11:30: First line of a longer note
+  and the rest indented by two spaces.
+```
+Lines with nothing to say (no folder, priority, agent, links, not archived)
+are left out. `rev` and `Column` are always there. The description and the
+notes section are left out when empty. With `cards`, the cards are joined by
+a line holding `---`.
 
 ## Tests
 `node --test` in `extras/kanban`. They cover at least:
@@ -303,4 +389,7 @@ carry `annotations: { readOnlyHint: true }`.
 - reopening the database keeps the data; a higher `schema_version` and a
   garbage file are refused without changing the file;
 - MCP: initialize version negotiation, tools/list, every tool once, a tool
-  error as `isError`, a notification answered 202, a batch, unknown method.
+  error as `isError`, a notification answered 202, a batch, unknown method;
+  the reply layouts; hidden done cards; `get_card` with a list;
+  `start_card` and `finish_card` including their refusals; `create_cards`
+  with links between new and existing cards, and a refused link.

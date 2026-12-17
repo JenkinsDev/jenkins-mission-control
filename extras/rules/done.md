@@ -13,6 +13,9 @@ Work is done when all of this is true, not before:
 4. The user tests the UI, browser and devices themselves. I don't drive a
    browser or their phone to do it. I tell them what changed and exactly what
    to look at.
+5. If the work came from a kanban card, I closed it with `finish_card`
+   before reporting: a note on what was done, the card in Done, and nobody
+   left on it. When a delegate did the work, the card is still mine to close.
 
 Don't start an independent or adversarial review on my own. The user asks
 for one when they want it.

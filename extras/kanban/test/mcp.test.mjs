@@ -59,11 +59,11 @@ async function callTool(base, name, args) {
 }
 
 function assertToolSuccess(result, label) {
-  assert.notEqual(result.isError, true, `${label} should not be an error`);
+  assert.notEqual(result.isError, true, `${label} should not be an error: ${result.content?.[0]?.text}`);
   assert.equal(result.content.length, 1);
   assert.equal(result.content[0].type, 'text');
-  assert.equal(result.content[0].text, JSON.stringify(result.structuredContent));
-  assert.ok(result.structuredContent && typeof result.structuredContent === 'object');
+  assert.equal(result.structuredContent, undefined);
+  return result.content[0].text;
 }
 
 function assertToolError(result, pattern) {
@@ -130,7 +130,7 @@ test('initialize version negotiation, notifications and ping', async (t) => {
   assert.deepEqual(res.data, { jsonrpc: '2.0', id: 'p', result: {} });
 });
 
-test('tools/list has the thirteen tools, schemas and annotations', async (t) => {
+test('tools/list has the sixteen tools, schemas and annotations', async (t) => {
   const { base } = await startHttp(t);
   const res = await postMcp(base, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
   assert.equal(res.status, 200);
@@ -142,11 +142,14 @@ test('tools/list has the thirteen tools, schemas and annotations', async (t) => 
       'get_board',
       'get_card',
       'create_card',
+      'create_cards',
       'update_card',
       'move_card',
       'add_note',
       'claim_card',
       'release_card',
+      'start_card',
+      'finish_card',
       'set_priority',
       'link_cards',
       'unlink_cards',
@@ -175,111 +178,312 @@ test('tools/list has the thirteen tools, schemas and annotations', async (t) => 
 test('every tool works once', async (t) => {
   const { base, store } = await startHttp(t);
   const board = store.createProject({ name: 'Mission Control', folder: '/tmp/work' });
-  const todoId = board.columns[0].id;
   const doingId = board.columns[1].id;
 
-  let result = await callTool(base, 'list_projects');
-  assertToolSuccess(result, 'list_projects');
-  assert.deepEqual(result.structuredContent, {
-    projects: [{ id: 'MC', name: 'Mission Control', folder: '/tmp/work', cards: 0 }],
-  });
+  let text = assertToolSuccess(await callTool(base, 'list_projects'), 'list_projects');
+  assert.equal(text, '- MC Mission Control, 0 cards, /tmp/work');
 
-  result = await callTool(base, 'get_board', { project: 'mc' });
-  assertToolSuccess(result, 'get_board');
-  assert.equal(result.structuredContent.project.id, 'MC');
-  assert.equal(result.structuredContent.columns.length, 3);
+  text = assertToolSuccess(await callTool(base, 'get_board', { project: 'mc' }), 'get_board');
+  assert.equal(
+    text,
+    '# MC Mission Control\nFolder: /tmp/work\n\n## To do (0)\n\n## In progress (0)\n\n## Done (0, done column, not shown)',
+  );
 
-  result = await callTool(base, 'create_card', { project: 'MC', title: 'MCP card' });
-  assertToolSuccess(result, 'create_card');
-  assert.equal(result.structuredContent.id, 'MC-1');
-  assert.equal(result.structuredContent.column_id, todoId);
-  assert.equal(result.structuredContent.rev, 1);
+  text = assertToolSuccess(await callTool(base, 'create_card', { project: 'MC', title: 'MCP card' }), 'create_card');
+  assert.equal(text, 'Created MC-1 in To do.');
+  text = assertToolSuccess(
+    await callTool(base, 'create_card', { project: 'MC', title: 'In done', column: 'DONE' }),
+    'create_card by name',
+  );
+  assert.equal(text, 'Created MC-2 in Done.');
+  text = assertToolSuccess(
+    await callTool(base, 'create_card', { project: 'MC', title: 'By id', column: doingId }),
+    'create_card by id',
+  );
+  assert.equal(text, 'Created MC-3 in In progress.');
 
-  result = await callTool(base, 'create_card', {
-    project: 'MC',
-    title: 'In done',
-    column: 'DONE',
-  });
-  assertToolSuccess(result, 'create_card by name');
-  assert.equal(result.structuredContent.id, 'MC-2');
-  assert.equal(result.structuredContent.column_id, board.columns[2].id);
+  text = assertToolSuccess(await callTool(base, 'get_card', { card: 'mc-1' }), 'get_card');
+  assert.equal(
+    text,
+    '# MC-1 MCP card\nProject: MC Mission Control\nFolder: /tmp/work\nColumn: To do\nrev: 1',
+  );
 
-  result = await callTool(base, 'create_card', {
-    project: 'MC',
-    title: 'By id',
-    column: doingId,
-  });
-  assertToolSuccess(result, 'create_card by id');
-  assert.equal(result.structuredContent.id, 'MC-3');
-  assert.equal(result.structuredContent.column_id, doingId);
+  text = assertToolSuccess(
+    await callTool(base, 'update_card', { card: 'MC-1', rev: 1, title: 'Updated title', description: 'Details' }),
+    'update_card',
+  );
+  assert.equal(text, 'Updated MC-1 (rev 2).');
 
-  result = await callTool(base, 'get_card', { card: 'mc-1' });
-  assertToolSuccess(result, 'get_card');
-  assert.equal(result.structuredContent.id, 'MC-1');
-  assert.deepEqual(result.structuredContent.project, {
-    id: 'MC',
-    name: 'Mission Control',
-    folder: '/tmp/work',
-  });
-  assert.equal(result.structuredContent.column, 'To do');
-  assert.deepEqual(result.structuredContent.notes, []);
+  text = assertToolSuccess(
+    await callTool(base, 'move_card', { card: 'MC-1', column: 'in progress', position: 0 }),
+    'move_card',
+  );
+  assert.equal(text, 'Moved MC-1 to In progress.');
+  assert.equal(store.getCard('MC-1').position, 0);
 
-  result = await callTool(base, 'update_card', {
-    card: 'MC-1',
-    rev: 1,
-    title: 'Updated title',
-    description: 'Details',
-  });
-  assertToolSuccess(result, 'update_card');
-  assert.equal(result.structuredContent.rev, 2);
-  assert.equal(result.structuredContent.title, 'Updated title');
-  assert.equal(result.structuredContent.description, 'Details');
+  text = assertToolSuccess(
+    await callTool(base, 'add_note', { card: 'mc-1', body: 'Started\nsecond line', author: 'agent-1' }),
+    'add_note',
+  );
+  assert.equal(text, 'Added a note to MC-1.');
 
-  result = await callTool(base, 'move_card', {
-    card: 'MC-1',
-    column: 'in progress',
-    position: 0,
-  });
-  assertToolSuccess(result, 'move_card');
-  assert.equal(result.structuredContent.column_id, doingId);
-  assert.equal(result.structuredContent.position, 0);
-  assert.equal(result.structuredContent.rev, 2);
+  text = assertToolSuccess(await callTool(base, 'claim_card', { card: 'MC-1', agent: 'term-42' }), 'claim_card');
+  assert.equal(text, 'MC-1 is claimed by term-42.');
 
-  result = await callTool(base, 'add_note', {
-    card: 'MC-1',
-    body: 'Started',
-    author: 'agent-1',
-  });
-  assertToolSuccess(result, 'add_note');
-  assert.equal(result.structuredContent.author, 'agent-1');
-  assert.equal(result.structuredContent.body, 'Started');
+  text = assertToolSuccess(await callTool(base, 'get_card', { card: 'MC-1' }), 'get_card full');
+  const lines = text.split('\n');
+  assert.deepEqual(lines.slice(0, 6), [
+    '# MC-1 Updated title',
+    'Project: MC Mission Control',
+    'Folder: /tmp/work',
+    'Column: In progress',
+    'Agent: term-42',
+    'rev: 2',
+  ]);
+  assert.deepEqual(lines.slice(6, 10), ['', 'Details', '', '## Notes (1)']);
+  assert.match(lines[10], /^- agent-1, \d{4}-\d\d-\d\d \d\d:\d\d: Started$/);
+  assert.equal(lines[11], '  second line');
 
-  result = await callTool(base, 'get_card', { card: 'MC-1' });
-  assertToolSuccess(result, 'get_card with note');
-  assert.equal(result.structuredContent.notes.length, 1);
-  assert.equal(result.structuredContent.column, 'In progress');
+  text = assertToolSuccess(await callTool(base, 'release_card', { card: 'MC-1' }), 'release_card');
+  assert.equal(text, 'Released MC-1.');
+  assert.equal(store.getCard('MC-1').agent, null);
 
-  result = await callTool(base, 'claim_card', { card: 'MC-1', agent: 'term-42' });
-  assertToolSuccess(result, 'claim_card');
-  assert.equal(result.structuredContent.agent, 'term-42');
-  assert.equal(result.structuredContent.rev, 2);
+  text = assertToolSuccess(await callTool(base, 'archive_card', { card: 'MC-1' }), 'archive_card');
+  assert.equal(text, 'Archived MC-1.');
 
-  result = await callTool(base, 'release_card', { card: 'MC-1' });
-  assertToolSuccess(result, 'release_card');
-  assert.equal(result.structuredContent.agent, null);
+  text = assertToolSuccess(await callTool(base, 'get_board', { project: 'MC' }), 'get_board after');
+  assert.equal(text.includes('MC-1 '), false);
+  assert.match(text, /## In progress \(1\)\n- MC-3 By id/);
 
-  result = await callTool(base, 'archive_card', { card: 'MC-1' });
-  assertToolSuccess(result, 'archive_card');
-  assert.equal(result.structuredContent.archived, true);
-  assert.equal(result.structuredContent.rev, 2);
+  text = assertToolSuccess(await callTool(base, 'get_card', { card: 'MC-1' }), 'get_card archived');
+  assert.match(text, /\nArchived\nrev: 2\n/);
+});
 
-  result = await callTool(base, 'get_board', { project: 'MC' });
-  const doingColumn = result.structuredContent.columns.find((column) => column.id === doingId);
-  assert.equal(doingColumn.cards.some((card) => card.id === 'MC-1'), false);
+test('get_board hides done cards unless asked, and shows priority, agent and links', async (t) => {
+  const { base, store } = await startHttp(t);
+  const board = store.createProject({ name: 'Board Text', key: 'BT' });
+  const [todo, , done] = board.columns;
+  store.createCard(done.id, { title: 'Finished one' });
+  store.createCard(todo.id, { title: 'Open one', priority: 'high' });
+  store.createCard(todo.id, { title: 'Waiting one' });
+  store.createCard(todo.id, { title: 'Partner' });
+  store.updateCard('BT-2', { agent: 't9' });
+  store.addLink({ kind: 'needs', from: 'BT-3', to: 'BT-2' });
+  store.addLink({ kind: 'needs', from: 'BT-3', to: 'BT-1' });
+  store.addLink({ kind: 'with', from: 'BT-3', to: 'BT-4' });
 
-  result = await callTool(base, 'get_card', { card: 'MC-1' });
-  assert.equal(result.structuredContent.archived, true);
-  assert.equal(result.structuredContent.notes.length, 1);
+  let text = assertToolSuccess(await callTool(base, 'get_board', { project: 'BT' }), 'get_board');
+  assert.equal(
+    text,
+    [
+      '# BT Board Text',
+      '',
+      '## To do (3)',
+      '- BT-2 Open one [high] @t9',
+      '- BT-3 Waiting one needs BT-2, goes with BT-4',
+      '- BT-4 Partner goes with BT-3',
+      '',
+      '## In progress (0)',
+      '',
+      '## Done (1, done column, not shown)',
+    ].join('\n'),
+  );
+  text = assertToolSuccess(await callTool(base, 'get_board', { project: 'BT', done: true }), 'get_board done');
+  assert.match(text, /## Done \(1, done column\)\n- BT-1 Finished one$/);
+
+  text = assertToolSuccess(await callTool(base, 'get_card', { card: 'BT-3' }), 'get_card links');
+  assert.match(text, /\nWaiting on: BT-2\nNeeds: BT-2, BT-1\nGoes with: BT-4\nrev: 1$/);
+  text = assertToolSuccess(await callTool(base, 'get_card', { card: 'BT-2' }), 'get_card needed by');
+  assert.match(text, /\nNeeded by: BT-3\n/);
+});
+
+test('get_card with a list of cards', async (t) => {
+  const { base, store } = await startHttp(t);
+  const board = store.createProject({ name: 'List Cards', key: 'LC' });
+  store.createCard(board.columns[0].id, { title: 'One' });
+  store.createCard(board.columns[0].id, { title: 'Two' });
+
+  const text = assertToolSuccess(await callTool(base, 'get_card', { cards: ['LC-1', 'lc-2'] }), 'get_card list');
+  const parts = text.split('\n\n---\n\n');
+  assert.equal(parts.length, 2);
+  assert.match(parts[0], /^# LC-1 One\n/);
+  assert.match(parts[1], /^# LC-2 Two\n/);
+
+  assertToolError(await callTool(base, 'get_card', {}), /exactly one of card and cards/);
+  assertToolError(await callTool(base, 'get_card', { card: 'LC-1', cards: ['LC-2'] }), /exactly one/);
+  assertToolError(await callTool(base, 'get_card', { cards: [] }), /1 to 20/);
+  assertToolError(
+    await callTool(base, 'get_card', { cards: Array.from({ length: 21 }, () => 'LC-1') }),
+    /1 to 20/,
+  );
+  assertToolError(await callTool(base, 'get_card', { cards: [1] }), /as strings/);
+  assertToolError(await callTool(base, 'get_card', { cards: ['LC-1', 'LC-9'] }), /LC-9 was not found/);
+});
+
+test('start_card and finish_card', async (t) => {
+  const { base, store } = await startHttp(t);
+  const board = store.createProject({ name: 'Work Flow', key: 'WF' });
+  const [todo, doing, done] = board.columns;
+  store.createCard(todo.id, { title: 'Job' });
+  store.createCard(todo.id, { title: 'Other' });
+  store.addLink({ kind: 'needs', from: 'WF-1', to: 'WF-2' });
+
+  let text = assertToolSuccess(
+    await callTool(base, 'start_card', { card: 'wf-1', agent: 't9', note: 'Starting the job.' }),
+    'start_card',
+  );
+  const [summary, rest] = text.split('\n\n');
+  assert.equal(summary, 'Started WF-1: claimed by t9, moved to In progress, note added.');
+  assert.match(rest, /^# WF-1 Job\n/);
+  assert.match(text, /\nAgent: t9\n/);
+  assert.match(text, /\nWaiting on: WF-2\n/);
+  assert.match(text, /- t9, [^:]+:\d\d: Starting the job\.$/);
+  let card = store.getCard('WF-1');
+  assert.equal(card.column_id, doing.id);
+  assert.equal(card.agent, 't9');
+  assert.equal(card.notes.length, 1);
+
+  // Starting again by the same agent doesn't move it and still adds the note.
+  text = assertToolSuccess(
+    await callTool(base, 'start_card', { card: 'WF-1', agent: 't9', note: 'Again.' }),
+    'start_card again',
+  );
+  assert.match(text, /^Started WF-1: claimed by t9, note added\.\n/);
+
+  // Another agent is refused and nothing changes.
+  assertToolError(
+    await callTool(base, 'start_card', { card: 'WF-1', agent: 't4', note: 'Mine now.' }),
+    /WF-1 is claimed by t9\. Use claim_card to take it over\./,
+  );
+  assertToolError(
+    await callTool(base, 'finish_card', { card: 'WF-1', agent: 't4', note: 'Done.' }),
+    /claimed by t9/,
+  );
+  assert.equal(store.getCard('WF-1').notes.length, 2);
+
+  // Bad input is refused before anything changes.
+  assertToolError(
+    await callTool(base, 'start_card', { card: 'WF-2', agent: 't9', note: 'x', column: 'Nope' }),
+    /was not found/,
+  );
+  assertToolError(await callTool(base, 'start_card', { card: 'WF-2', agent: 't9', note: '' }), /Note body/);
+  assertToolError(await callTool(base, 'start_card', { card: 'WF-2', agent: '', note: 'x' }), /Agent cannot be empty/);
+  assert.equal(store.getCard('WF-2').agent, null);
+  assert.equal(store.getCard('WF-2').notes.length, 0);
+
+  // A column given by name.
+  text = assertToolSuccess(
+    await callTool(base, 'start_card', { card: 'WF-2', agent: 't5', note: 'Go.', column: 'to do' }),
+    'start_card column',
+  );
+  assert.match(text, /^Started WF-2: claimed by t5, note added\.\n/);
+
+  text = assertToolSuccess(
+    await callTool(base, 'finish_card', { card: 'WF-1', agent: 't9', note: 'Built and tested.' }),
+    'finish_card',
+  );
+  assert.equal(text, 'Finished WF-1: note added, moved to Done, released.');
+  card = store.getCard('WF-1');
+  assert.equal(card.column_id, done.id);
+  assert.equal(card.agent, null);
+  assert.equal(card.notes.at(-1).body, 'Built and tested.');
+  assert.equal(card.notes.at(-1).author, 't9');
+
+  // Finishing a card nobody claimed works and says nothing about releasing.
+  store.createCard(todo.id, { title: 'Unclaimed' });
+  text = assertToolSuccess(
+    await callTool(base, 'finish_card', { card: 'WF-3', agent: 't9', note: 'Done.', column: doing.id }),
+    'finish_card unclaimed',
+  );
+  assert.equal(text, 'Finished WF-3: note added, moved to In progress.');
+
+  // Archived cards are refused.
+  store.updateCard('WF-3', { archived: true });
+  assertToolError(await callTool(base, 'start_card', { card: 'WF-3', agent: 't9', note: 'x' }), /archived/);
+});
+
+test('start_card without an In progress column and finish_card without a done column', async (t) => {
+  const { base, store } = await startHttp(t);
+  const board = store.createProject({ name: 'Odd Board', key: 'OB' });
+  const [todo, doing, done] = board.columns;
+  store.updateColumn(doing.id, { name: 'Doing' });
+  store.updateColumn(done.id, { done: false });
+  store.createCard(todo.id, { title: 'Card' });
+
+  let text = assertToolSuccess(
+    await callTool(base, 'start_card', { card: 'OB-1', agent: 't9', note: 'Go.' }),
+    'start_card stays',
+  );
+  assert.match(text, /^Started OB-1: claimed by t9, note added\.\n/);
+  assert.equal(store.getCard('OB-1').column_id, todo.id);
+
+  assertToolError(
+    await callTool(base, 'finish_card', { card: 'OB-1', agent: 't9', note: 'Done.' }),
+    /Project OB has no done column\. Name one with column\./,
+  );
+  assert.equal(store.getCard('OB-1').notes.length, 1);
+  assert.equal(store.getCard('OB-1').agent, 't9');
+});
+
+test('create_cards creates cards and needs links in one call', async (t) => {
+  const { base, store } = await startHttp(t);
+  const board = store.createProject({ name: 'Bulk Cards', key: 'BC' });
+  store.createCard(board.columns[0].id, { title: 'Existing' });
+
+  const text = assertToolSuccess(
+    await callTool(base, 'create_cards', {
+      project: 'bc',
+      cards: [
+        { title: 'First', priority: 'high', needs: ['bc-1'] },
+        { title: 'Second', description: 'More', column: 'In progress', needs: [1, 1] },
+        { title: 'Third', needs: [1, 2, 'BC-1'] },
+      ],
+    }),
+    'create_cards',
+  );
+  assert.equal(
+    text,
+    [
+      '- BC-2 First (To do)',
+      '- BC-3 Second (In progress)',
+      '- BC-4 Third (To do)',
+      '- BC-2 needs BC-1',
+      '- BC-3 needs BC-2',
+      '- BC-4 needs BC-2',
+      '- BC-4 needs BC-3',
+      '- BC-4 needs BC-1',
+    ].join('\n'),
+  );
+  assert.equal(store.getCard('BC-2').priority, 'high');
+  assert.equal(store.getCard('BC-3').description, 'More');
+  assert.equal(store.getBoard('BC').links.length, 5);
+
+  const before = store.getBoard('BC');
+  const count = () => store.getBoard('BC').columns.flatMap((column) => column.cards).length;
+  const cardsBefore = count();
+  for (const [cards, pattern] of [
+    [[], /1 to 30/],
+    [Array.from({ length: 31 }, () => ({ title: 'x' })), /1 to 30/],
+    [[{ title: 'ok' }, { title: '' }], /Card title/],
+    [[{ title: 'ok' }, { title: 'x', column: 'Nope' }], /was not found/],
+    [[{ title: 'x', needs: [1] }], /earlier card of this call, 1 to 0/],
+    [[{ title: 'a' }, { title: 'x', needs: [2] }], /1 to 1/],
+    [[{ title: 'x', needs: ['BC-99'] }], /BC-99 was not found/],
+    [[{ title: 'x', priority: 'P0' }], /Priority must be/],
+    [[{ title: 'x', extra: true }], /Unknown field "extra" in cards\[1\]/],
+    [['nope'], /cards\[1\] must be an object/],
+  ]) {
+    assertToolError(await callTool(base, 'create_cards', { project: 'BC', cards }), pattern);
+  }
+  assert.equal(count(), cardsBefore);
+  assert.equal(store.getBoard('BC').links.length, before.links.length);
+
+  store.updateCard('BC-1', { archived: true });
+  assertToolError(
+    await callTool(base, 'create_cards', { project: 'BC', cards: [{ title: 'x', needs: ['BC-1'] }] }),
+    /BC-1 is archived/,
+  );
+  assert.equal(count(), cardsBefore - 1);
 });
 
 test('tool failures are normal results with isError, schema checks are invalid', async (t) => {
@@ -392,46 +596,52 @@ test('priority and link tools', async (t) => {
   store.createCard(board.columns[0].id, { title: 'First' });
   store.createCard(board.columns[0].id, { title: 'Second' });
 
-  let result = await callTool(base, 'set_priority', { card: 'AL-1', priority: 'high' });
-  assertToolSuccess(result, 'set_priority');
-  assert.equal(result.structuredContent.priority, 'high');
-  result = await callTool(base, 'set_priority', { card: 'AL-1', priority: 'none' });
-  assert.equal(result.structuredContent.priority, null);
+  let text = assertToolSuccess(await callTool(base, 'set_priority', { card: 'AL-1', priority: 'high' }), 'set_priority');
+  assert.equal(text, 'AL-1 priority is high.');
+  text = assertToolSuccess(await callTool(base, 'set_priority', { card: 'AL-1', priority: 'none' }), 'set_priority none');
+  assert.equal(text, 'AL-1 has no priority.');
   assertToolError(await callTool(base, 'set_priority', { card: 'AL-1', priority: 'P0' }), /Priority must be/);
 
-  result = await callTool(base, 'create_card', { project: 'AL', title: 'Third', priority: 'urgent' });
-  assert.equal(result.structuredContent.priority, 'urgent');
+  await callTool(base, 'create_card', { project: 'AL', title: 'Third', priority: 'urgent' });
+  assert.equal(store.getCard('AL-3').priority, 'urgent');
   assertToolError(
     await callTool(base, 'create_card', { project: 'AL', title: 'Fourth', priority: 'P0' }),
     /Priority must be/,
   );
-  result = await callTool(base, 'get_board', { project: 'AL' });
-  assert.deepEqual(
-    result.structuredContent.columns[0].cards.map((card) => card.priority),
-    [null, null, 'urgent'],
-  );
+  text = assertToolSuccess(await callTool(base, 'get_board', { project: 'AL' }), 'get_board');
+  assert.match(text, /- AL-1 First\n- AL-2 Second\n- AL-3 Third \[urgent\]/);
 
   const needs = { card: 'AL-2', kind: 'needs', other: 'AL-1' };
-  assertToolSuccess(await callTool(base, 'link_cards', needs), 'link_cards');
+  text = assertToolSuccess(await callTool(base, 'link_cards', { ...needs, card: 'al-2' }), 'link_cards');
+  assert.equal(text, 'AL-2 now needs AL-1.');
   assertToolError(
     await callTool(base, 'link_cards', { card: 'AL-1', kind: 'needs', other: 'AL-2' }),
     /wait for each other/,
   );
-  result = await callTool(base, 'get_card', { card: 'AL-2' });
-  assert.deepEqual(result.structuredContent.waiting_on, ['AL-1']);
+  text = assertToolSuccess(await callTool(base, 'get_card', { card: 'AL-2' }), 'get_card');
+  assert.match(text, /\nWaiting on: AL-1\n/);
   store.moveCard('AL-1', { column_id: board.columns[2].id });
-  result = await callTool(base, 'get_card', { card: 'AL-2' });
-  assert.deepEqual(result.structuredContent.waiting_on, []);
+  text = assertToolSuccess(await callTool(base, 'get_card', { card: 'AL-2' }), 'get_card done');
+  assert.equal(text.includes('Waiting on'), false);
+  assert.match(text, /\nNeeds: AL-1\n/);
 
   assertToolError(
     await callTool(base, 'unlink_cards', { card: 'AL-1', kind: 'needs', other: 'AL-2' }),
     /not linked that way/,
   );
-  result = await callTool(base, 'unlink_cards', needs);
-  assert.deepEqual(result.structuredContent.links, []);
-  await callTool(base, 'link_cards', { card: 'AL-2', kind: 'goes_with', other: 'AL-1' });
-  result = await callTool(base, 'unlink_cards', { card: 'AL-2', kind: 'goes_with', other: 'AL-1' });
-  assertToolSuccess(result, 'unlink goes_with');
+  text = assertToolSuccess(await callTool(base, 'unlink_cards', needs), 'unlink needs');
+  assert.equal(text, 'AL-2 no longer needs AL-1.');
+  assert.deepEqual(store.getCard('AL-2').links, []);
+  text = assertToolSuccess(
+    await callTool(base, 'link_cards', { card: 'AL-2', kind: 'goes_with', other: 'AL-1' }),
+    'link goes_with',
+  );
+  assert.equal(text, 'AL-2 now goes with AL-1.');
+  text = assertToolSuccess(
+    await callTool(base, 'unlink_cards', { card: 'AL-2', kind: 'goes_with', other: 'AL-1' }),
+    'unlink goes_with',
+  );
+  assert.equal(text, 'AL-2 no longer goes with AL-1.');
   assertToolError(
     await callTool(base, 'link_cards', { ...needs, kind: 'blocks' }),
     /needs or goes_with/,

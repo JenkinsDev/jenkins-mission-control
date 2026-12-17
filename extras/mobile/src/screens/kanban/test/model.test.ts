@@ -115,12 +115,12 @@ test('the brief follows the desktop message exactly', () => {
   const expected = [
     'Work on kanban card VO-35: Replay last month',
     'Run the replay for November.',
-    'The card is on the mc-kanban MCP server. Read it with get_card. Claim it with claim_card, giving your $HC_TERMINAL_ID as the agent. Add a note when you start, when you finish and when you are blocked, and move the card to the column that fits as you go.',
+    'The card is on the mc-kanban MCP server. Begin with start_card, giving your $HC_TERMINAL_ID as the agent and a note on what you will do. It claims the card, moves it to In progress and shows it to you. If you get blocked, say why with add_note. When the work is done, call finish_card with a note on what you did. It moves the card to Done and releases it.',
   ].join('\n\n');
   assert.equal(cardBrief(card), expected);
   const without = cardBrief({ ...card, description: '' });
   assert.equal(without, [
     'Work on kanban card VO-35: Replay last month',
-    'The card is on the mc-kanban MCP server. Read it with get_card. Claim it with claim_card, giving your $HC_TERMINAL_ID as the agent. Add a note when you start, when you finish and when you are blocked, and move the card to the column that fits as you go.',
+    'The card is on the mc-kanban MCP server. Begin with start_card, giving your $HC_TERMINAL_ID as the agent and a note on what you will do. It claims the card, moves it to In progress and shows it to you. If you get blocked, say why with add_note. When the work is done, call finish_card with a note on what you did. It moves the card to Done and releases it.',
   ].join('\n\n'));
 });
