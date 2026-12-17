@@ -15,6 +15,7 @@ function uiOf(host) {
     host.calloutUi = {
       open: null,
       composing: null, // { id, kind: "answer" | "reply" }
+      selected: null, // { id, index } of a chosen option on an open decision
       input: null,
       errorId: null,
       error: "",
@@ -34,6 +35,7 @@ function dropInput(ui) {
 function clearComposer(ui) {
   dropInput(ui);
   ui.composing = null;
+  ui.selected = null;
   ui.errorId = null;
   ui.error = "";
 }
@@ -60,6 +62,7 @@ function startCompose(host, c, kind, cx) {
   });
   ui.input = input;
   ui.composing = { id: c.id, kind };
+  ui.selected = null;
   ui.open = c.id;
   ui.errorId = null;
   ui.error = "";
@@ -77,7 +80,17 @@ function toggleOpen(host, c, cx) {
   const ui = uiOf(host);
   const opening = ui.open !== c.id;
   ui.open = opening ? c.id : null;
+  ui.selected = null;
   if (!opening && ui.composing?.id === c.id) clearComposer(ui);
+  cx.notify();
+}
+
+function selectOption(host, c, index, cx) {
+  const ui = uiOf(host);
+  if (ui.busy) return;
+  clearComposer(ui);
+  ui.selected = { id: c.id, index };
+  ui.open = c.id;
   cx.notify();
 }
 
@@ -86,13 +99,17 @@ function removePending(host, id) {
 }
 
 // Send Answer or Reply to a live agent, or record the answer on the closed
-// agents card, then close the decision or mark the note read.
+// agents card, then close the decision or mark the note read. A selected
+// option is sent as the answer text by the same path as a typed answer.
 function send(host, c, address, cx) {
   const ui = uiOf(host);
   if (ui.busy) return;
-  const kind = ui.composing?.kind;
-  const input = ui.input;
-  const text = (input?.value() ?? "").trim();
+  const picked = ui.selected?.id === c.id && Array.isArray(c.options)
+    ? c.options[ui.selected.index]
+    : null;
+  const kind = picked != null ? "answer" : ui.composing?.kind;
+  const input = picked != null ? null : ui.input;
+  const text = (picked != null ? picked : input?.value() ?? "").trim();
   if (!text) return;
   const closed = !address;
   ui.busy = true;
@@ -116,6 +133,7 @@ function send(host, c, address, cx) {
       }
       ui.busy = false;
       if (ui.composing?.id === c.id) clearComposer(ui);
+      if (ui.selected?.id === c.id) ui.selected = null;
       if (ui.open === c.id) ui.open = null;
       removePending(host, c.id);
       cx.notify();
@@ -140,6 +158,7 @@ function patch(host, c, body, cx) {
       await patchCallout(c.id, body);
       ui.busy = false;
       if (ui.composing?.id === c.id) clearComposer(ui);
+      if (ui.selected?.id === c.id) ui.selected = null;
       if (ui.open === c.id) ui.open = null;
       removePending(host, c.id);
       cx.notify();
@@ -154,6 +173,19 @@ function patch(host, c, body, cx) {
 
 function errorLine(t, text) {
   return div().min_w(0).whitespace_normal().text_size(12).text_color(t.blocked).child(text);
+}
+
+// host.button keeps a single fixed-height line. Option labels can be long, so
+// this follows its look but lets the label wrap inside a button that fits the panel.
+function optionButton(t, id, label, primary, onClick) {
+  return h_flex().id(id).min_h(28).px(12).py(5).max_w_full().min_w(0).items_center().rounded(6)
+    .text_size(12).cursor_pointer().border(1)
+    .border_color(primary ? t.accent + "80" : t.border)
+    .bg(primary ? t.accent + "26" : t.raised)
+    .text_color(t.foreground)
+    .hover((s) => s.border_color(t.dim).text_color(t.foreground))
+    .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
+    .child(div().min_w(0).whitespace_normal().line_height("16px").child(label));
 }
 
 // The body rendered as Markdown, as the kanban card dialog shows notes.
@@ -172,6 +204,9 @@ function calloutRow(t, host, c, address, now) {
   const error = ui?.errorId === c.id ? ui.error : "";
   const closedAgent = !address;
   const decision = c.kind === "decision";
+  const options = decision && Array.isArray(c.options) && c.options.length > 0 ? c.options : null;
+  const picked = options && ui?.selected?.id === c.id ? ui.selected.index : -1;
+  const pickedOption = options && picked >= 0 && picked < options.length ? options[picked] : null;
   const tone = decision ? t.blocked : t.done;
 
   const meta = h_flex().min_w(0).gap(6).flex_wrap().text_size(12).text_color(t.dim)
@@ -200,9 +235,17 @@ function calloutRow(t, host, c, address, now) {
 
   const actions = [];
   if (decision) {
-    actions.push(closedAgent
-      ? host.button(t, `callout-record-${c.id}`, "Record answer", (cx) => startCompose(host, c, "answer", cx), "primary")
-      : host.button(t, `callout-answer-${c.id}`, "Answer", (cx) => startCompose(host, c, "answer", cx), "primary"));
+    if (options) {
+      options.forEach((option, index) => {
+        actions.push(optionButton(t, `callout-option-${c.id}-${index}`, option, index === picked,
+          (cx) => selectOption(host, c, index, cx)));
+      });
+      actions.push(host.button(t, `callout-other-${c.id}`, "Other answer", (cx) => startCompose(host, c, "answer", cx)));
+    } else {
+      actions.push(closedAgent
+        ? host.button(t, `callout-record-${c.id}`, "Record answer", (cx) => startCompose(host, c, "answer", cx), "primary")
+        : host.button(t, `callout-answer-${c.id}`, "Answer", (cx) => startCompose(host, c, "answer", cx), "primary"));
+    }
     actions.push(host.button(t, `callout-close-${c.id}`, "Close", (cx) => patch(host, c, { closed: true }, cx)));
   } else {
     if (!closedAgent) actions.push(host.button(t, `callout-reply-${c.id}`, "Reply", (cx) => startCompose(host, c, "reply", cx), "primary"));
@@ -220,10 +263,19 @@ function calloutRow(t, host, c, address, now) {
         .child(host.button(t, `callout-cancel-${c.id}`, "Cancel", (cx) => cancelCompose(host, cx))))
     : null;
 
+  const optionComposer = !composer && pickedOption != null
+    ? v_flex().min_w(0).gap(8)
+      .when(Boolean(error), (el) => el.child(errorLine(t, error)))
+      .child(h_flex().gap(8)
+        .child(host.button(t, `callout-send-${c.id}`, "Send", (cx) => send(host, c, address, cx), "primary"))
+        .child(host.button(t, `callout-cancel-${c.id}`, "Cancel", (cx) => cancelCompose(host, cx))))
+    : null;
+
   const details = v_flex().w_full().min_w(0).px(12).pt(10).pb(12).gap(12).border_t(1).border_color(t.border)
     .when(Boolean(c.body?.trim()), (el) => el.child(bodyText(t, c)))
     .when(!composer, (el) => el.child(h_flex().gap(8).flex_wrap().children(actions)))
-    .when(Boolean(error) && !composer, (el) => el.child(errorLine(t, error)))
+    .when(Boolean(error) && !composer && !optionComposer, (el) => el.child(errorLine(t, error)))
+    .when(Boolean(optionComposer), (el) => el.child(optionComposer))
     .when(Boolean(composer), (el) => el.child(composer));
 
   return panel(v_flex().flex_1().min_w(0).child(head).child(details));

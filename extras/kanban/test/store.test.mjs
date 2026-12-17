@@ -487,7 +487,7 @@ test('reopening keeps data and bad or newer files are refused untouched', () => 
 
   // Higher schema version leaves the file bytes alone.
   const db = new DatabaseSync(dbPath);
-  db.prepare("UPDATE meta SET value = '4' WHERE key = 'schema_version'").run();
+  db.prepare("UPDATE meta SET value = '5' WHERE key = 'schema_version'").run();
   db.close();
   const beforeNewer = fs.readFileSync(dbPath);
   assert.throws(() => openStore(dbPath), /schema_version/);
@@ -632,6 +632,10 @@ test('a version 1 database is copied, then upgraded with its data', (t) => {
   assert.equal(copy.prepare('SELECT COUNT(*) AS n FROM cards').get().n, 2);
   copy.close();
 
+  const check = new DatabaseSync(dbPath);
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '4');
+  check.close();
+
   store = openStore(dbPath);
   assert.equal(store.getBoard('OL').links.length, 1);
   store.close();
@@ -655,6 +659,7 @@ test('callouts: shapes, filters, pending and ordering', () => {
       read_at: null,
       closed_at: null,
       answer: null,
+      options: null,
     });
     assert.deepEqual(store.getCallout(note.id), note);
     expectCode(() => store.getCallout(9999), 'not_found');
@@ -978,7 +983,7 @@ test('a version 2 database is copied, then upgraded with its data kept', (t) => 
   store.close();
 
   const check = new DatabaseSync(dbPath);
-  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '3');
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '4');
   assert.equal(check.prepare('SELECT COUNT(*) AS n FROM callouts').get().n, 1);
   check.close();
   assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v1-')).length, 0);
@@ -987,4 +992,238 @@ test('a version 2 database is copied, then upgraded with its data kept', (t) => 
   store = openStore(dbPath);
   assert.equal(store.getCallout(callout.id).title, 'After upgrade');
   store.close();
+});
+
+test('callout options: rules, limits and round trips', () => {
+  const store = openStore(':memory:');
+  try {
+    const board = store.createProject({ name: 'Options', key: 'OP' });
+    const card = store.createCard(board.columns[0].id, { title: 'Card' });
+
+    const decision = store.addCallout({
+      kind: 'decision',
+      agent: 't9',
+      title: 'Pick one',
+      body: 'Details',
+      card: card.id,
+      options: ['  Keep it  ', 'Drop it'],
+    });
+    assert.deepEqual(decision.options, ['Keep it', 'Drop it']);
+    assert.deepEqual(store.getCallout(decision.id).options, ['Keep it', 'Drop it']);
+    assert.deepEqual(store.listCallouts().find((item) => item.id === decision.id).options, [
+      'Keep it',
+      'Drop it',
+    ]);
+    assert.deepEqual(store.getCard('op-1').callouts.find((item) => item.id === decision.id).options, [
+      'Keep it',
+      'Drop it',
+    ]);
+    assert.deepEqual(store.updateCallout(decision.id, { read: true }).options, ['Keep it', 'Drop it']);
+
+    const noOptions = store.addCallout({ kind: 'decision', agent: 't9', title: 'No options' });
+    assert.equal(noOptions.options, null);
+    const nullOptions = store.addCallout({
+      kind: 'decision',
+      agent: 't9',
+      title: 'Null options',
+      options: null,
+    });
+    assert.equal(nullOptions.options, null);
+    const note = store.addCallout({ kind: 'note', agent: 't9', title: 'Note' });
+    assert.equal(note.options, null);
+
+    // Two and six choices are allowed.
+    assert.deepEqual(
+      store.addCallout({ kind: 'decision', agent: 't9', title: 'Two', options: ['A', 'B'] }).options,
+      ['A', 'B'],
+    );
+    const six = ['A', 'B', 'C', 'D', 'E', 'F'];
+    assert.deepEqual(
+      store.addCallout({ kind: 'decision', agent: 't9', title: 'Six', options: six }).options,
+      six,
+    );
+
+    const option80 = 'O'.repeat(80);
+    assert.deepEqual(
+      store.addCallout({ kind: 'decision', agent: 't9', title: 'Limits', options: ['a', option80] }).options,
+      ['a', option80],
+    );
+
+    expectCode(
+      () => store.addCallout({ kind: 'note', agent: 't9', title: 'Note', options: ['A', 'B'] }),
+      'invalid',
+    );
+    expectCode(
+      () => store.addCallout({ kind: 'decision', agent: 't9', title: 'One', options: ['A'] }),
+      'invalid',
+    );
+    expectCode(
+      () => store.addCallout({ kind: 'decision', agent: 't9', title: 'Zero', options: [] }),
+      'invalid',
+    );
+    expectCode(
+      () =>
+        store.addCallout({
+          kind: 'decision',
+          agent: 't9',
+          title: 'Seven',
+          options: ['A', 'B', 'C', 'D', 'E', 'F', 'G'],
+        }),
+      'invalid',
+    );
+    expectCode(
+      () => store.addCallout({ kind: 'decision', agent: 't9', title: 'Empty', options: ['A', '  '] }),
+      'invalid',
+    );
+    expectCode(
+      () =>
+        store.addCallout({
+          kind: 'decision',
+          agent: 't9',
+          title: 'Long',
+          options: ['A', 'O'.repeat(81)],
+        }),
+      'invalid',
+    );
+    expectCode(
+      () =>
+        store.addCallout({
+          kind: 'decision',
+          agent: 't9',
+          title: 'Newline',
+          options: ['A', 'B\nC'],
+        }),
+      'invalid',
+    );
+    expectCode(
+      () =>
+        store.addCallout({
+          kind: 'decision',
+          agent: 't9',
+          title: 'Return',
+          options: ['A', 'B\rC'],
+        }),
+      'invalid',
+    );
+    expectCode(
+      () =>
+        store.addCallout({
+          kind: 'decision',
+          agent: 't9',
+          title: 'Case',
+          options: ['Yes', ' yes '],
+        }),
+      'invalid',
+    );
+    expectCode(
+      () =>
+        store.addCallout({
+          kind: 'decision',
+          agent: 't9',
+          title: 'Not list',
+          options: 'A, B',
+        }),
+      'invalid',
+    );
+    expectCode(
+      () =>
+        store.addCallout({
+          kind: 'decision',
+          agent: 't9',
+          title: 'Not strings',
+          options: [1, 2],
+        }),
+      'invalid',
+    );
+    expectCode(
+      () => store.updateCallout(decision.id, { options: ['X', 'Y'] }),
+      'invalid',
+    );
+  } finally {
+    store.close();
+  }
+});
+
+test('a version 3 database is copied, then upgraded with callouts kept', (t) => {
+  const dir = tempDir(t);
+  const dbPath = path.join(dir, 'kanban.db');
+  const old = new DatabaseSync(dbPath);
+  old.exec(`
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, folder TEXT,
+      next_number INTEGER NOT NULL DEFAULT 1, archived_at INTEGER,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE columns (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, position INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE cards (id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      column_id INTEGER NOT NULL REFERENCES columns(id), position INTEGER NOT NULL,
+      title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', agent TEXT,
+      rev INTEGER NOT NULL DEFAULT 1, archived_at INTEGER,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, priority INTEGER);
+    CREATE TABLE links (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
+      from_card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      to_card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      UNIQUE (kind, from_card, to_card));
+    CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      author TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
+    CREATE TABLE callouts (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL, agent TEXT NOT NULL,
+      card_id TEXT REFERENCES cards(id) ON DELETE SET NULL,
+      title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL, read_at INTEGER, closed_at INTEGER, answer TEXT);
+    INSERT INTO meta VALUES ('schema_version', '3'), ('rev', '7');
+    INSERT INTO projects VALUES ('V3', 'Version Three', '/tmp/v3', 2, NULL, 1, 1);
+    INSERT INTO columns VALUES (1, 'V3', 'To do', 0, 0);
+    INSERT INTO cards VALUES ('V3-1', 'V3', 1, 0, 'Kept card', 'Text', NULL, 1, NULL, 1, 1, NULL);
+    INSERT INTO notes VALUES (1, 'V3-1', 'you', 'Kept note', 1);
+    INSERT INTO callouts (id, kind, agent, card_id, title, body, created_at, read_at, closed_at, answer)
+      VALUES (1, 'decision', 't9', 'V3-1', 'Keep?', 'Body', 5, NULL, NULL, NULL);
+  `);
+  old.close();
+
+  let store = openStore(dbPath);
+  assert.equal(store.getRev(), 7);
+  assert.equal(store.getCallout(1).title, 'Keep?');
+  assert.equal(store.getCallout(1).options, null);
+  assert.equal(store.listCallouts()[0].options, null);
+  assert.equal(store.getCard('V3-1').callouts[0].options, null);
+  const added = store.addCallout({
+    kind: 'decision',
+    agent: 't9',
+    title: 'After upgrade',
+    options: ['A', 'B'],
+  });
+  assert.deepEqual(added.options, ['A', 'B']);
+  store.close();
+
+  const copies = fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v3-'));
+  assert.equal(copies.length, 1);
+  const copy = new DatabaseSync(path.join(dir, copies[0]));
+  assert.equal(copy.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '3');
+  assert.equal(copy.prepare('SELECT COUNT(*) AS n FROM callouts').get().n, 1);
+  assert.equal(
+    copy.prepare('PRAGMA table_info(callouts)').all().some((column) => column.name === 'options'),
+    false,
+  );
+  copy.close();
+
+  const check = new DatabaseSync(dbPath);
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '4');
+  assert.equal(check.prepare('SELECT COUNT(*) AS n FROM callouts').get().n, 2);
+  assert.equal(
+    check.prepare('PRAGMA table_info(callouts)').all().some((column) => column.name === 'options'),
+    true,
+  );
+  check.close();
+  assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v2-')).length, 0);
+
+  store = openStore(dbPath);
+  assert.equal(store.getCallout(1).title, 'Keep?');
+  assert.equal(store.getCallout(1).options, null);
+  assert.deepEqual(store.getCallout(added.id).options, ['A', 'B']);
+  store.close();
+  assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v3-')).length, 1);
 });

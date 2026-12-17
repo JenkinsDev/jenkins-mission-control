@@ -60,6 +60,24 @@ Actions for a decision: **Answer** and **Close**. For a note: **Reply** and
 **Mark read**. Answer and Reply open a text field under the row with
 **Send** and **Cancel**.
 
+## Options on a decision
+A decision can carry `options`, a list of 2 to 6 short strings (see the
+contract). A decision without them works as described above.
+
+- When an open decision has options, its panel shows one button per
+  option, in the order given, in place of **Answer**. The buttons wrap, and
+  a long option wraps inside its button. **Other answer** and **Close**
+  follow them.
+- Clicking an option selects it. The selected one takes the primary look,
+  and **Send** and **Cancel** appear under the buttons. Nothing is sent
+  until Send. Clicking another option moves the selection.
+- **Send** sends the option's text as the answer, by the same path as a
+  typed answer.
+- **Other answer** opens the text field as Answer does today, and clears
+  the selection.
+- On the closed-agents card the options show the same way, and Send only
+  records the answer.
+
 ## Sending
 - **Answer** sends `Answer to your decision #5 "<title>": <text>` to the
   agent with `hc(["send", address, message])`, then records it with

@@ -86,6 +86,12 @@ The sketch of the table, routes, tools, rule and hook is in
 - **Lead agents only.** Delegates tell their lead, and the lead posts.
 - **Tool replies stay short.** `post_callout` answers with one line, plus
   one line per open decision from that agent, at most five.
+- **A decision carries its options as data.** `post_callout` and
+  `POST /callouts` take an optional list of 2 to 6 choices, stored with the
+  decision, and the views show them as buttons. The answer stays free
+  text, so the user can still write anything else. Turning bold-led bullets
+  in the body into buttons was rejected as messy (David, callouts #16 and
+  #19, 2026-12-17). Contract: features/kanban/notes/contract.md.
 - **The phone side ships with the phone redesign.** Building it into the
   current screens would mean building it twice. Until then callouts show on
   the desktop only. David agreed to this gap on 2026-12-17.

@@ -19,6 +19,7 @@ import {
   calloutTitle,
   calloutBody,
   calloutAnswer,
+  calloutOptions,
   agentValue,
   positionValue,
   revValue,
@@ -29,7 +30,7 @@ import {
   linkKind,
 } from './validate.mjs';
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -90,7 +91,8 @@ CREATE TABLE IF NOT EXISTS callouts (
   created_at INTEGER NOT NULL,
   read_at    INTEGER,
   closed_at  INTEGER,
-  answer     TEXT
+  answer     TEXT,
+  options    TEXT
 );
 CREATE INDEX IF NOT EXISTS cards_by_column ON cards(column_id, position);
 CREATE INDEX IF NOT EXISTS notes_by_card ON notes(card_id, id);
@@ -106,6 +108,12 @@ ALTER TABLE cards ADD COLUMN priority INTEGER;
 ALTER TABLE columns ADD COLUMN done INTEGER NOT NULL DEFAULT 0;
 UPDATE columns SET done = 1 WHERE LOWER(name) = 'done';
 UPDATE meta SET value = '2' WHERE key = 'schema_version';
+`;
+
+// Version 3 had callouts without options. Version 4 adds the column.
+const UPGRADE_TO_4_SQL = `
+ALTER TABLE callouts ADD COLUMN options TEXT;
+UPDATE meta SET value = '4' WHERE key = 'schema_version';
 `;
 
 const CARD_SUMMARY_SELECT = `
@@ -193,6 +201,7 @@ function calloutFromRow(row) {
     read_at: row.read_at,
     closed_at: row.closed_at,
     answer: row.answer,
+    options: row.options === null ? null : JSON.parse(row.options),
   };
 }
 
@@ -282,6 +291,7 @@ export function openStore(dbPath) {
     try {
       db.exec(SCHEMA_SQL);
       if (oldVersion === 1) db.exec(UPGRADE_TO_2_SQL);
+      if (oldVersion === 3) db.exec(UPGRADE_TO_4_SQL);
       if (oldVersion !== null && oldVersion < SCHEMA_VERSION) {
         db.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(
           String(SCHEMA_VERSION),
@@ -1171,7 +1181,7 @@ export function openStore(dbPath) {
 
     addCallout(input) {
       if (!isPlainObject(input)) invalid('Request body must be a JSON object.');
-      checkFields(input, ['kind', 'agent', 'title', 'body', 'card'], 'Callout');
+      checkFields(input, ['kind', 'agent', 'title', 'body', 'card', 'options'], 'Callout');
       if (!('kind' in input)) invalid('Callout kind is required.');
       if (!('agent' in input)) invalid('Callout agent is required.');
       if (!('title' in input)) invalid('Callout title is required.');
@@ -1179,6 +1189,11 @@ export function openStore(dbPath) {
       const agent = calloutAgent(input.agent);
       const title = calloutTitle(input.title);
       const body = input.body === undefined ? '' : calloutBody(input.body);
+      let options = null;
+      if (input.options !== undefined && input.options !== null) {
+        if (kind === 'note') invalid('A note cannot have options. Options are for decisions only.');
+        options = calloutOptions(input.options);
+      }
       let cardId = null;
       if (input.card !== undefined && input.card !== null) {
         if (typeof input.card !== 'string') invalid('Callout card must be a card id.');
@@ -1189,10 +1204,10 @@ export function openStore(dbPath) {
         const result = db
           .prepare(
             `INSERT INTO callouts
-               (kind, agent, card_id, title, body, created_at, read_at, closed_at, answer)
-             VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
+               (kind, agent, card_id, title, body, created_at, read_at, closed_at, answer, options)
+             VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)`,
           )
-          .run(kind, agent, cardId, title, body, ts);
+          .run(kind, agent, cardId, title, body, ts, options === null ? null : JSON.stringify(options));
         return {
           value: {
             id: Number(result.lastInsertRowid),
@@ -1205,6 +1220,7 @@ export function openStore(dbPath) {
             read_at: null,
             closed_at: null,
             answer: null,
+            options,
           },
           changed: true,
         };

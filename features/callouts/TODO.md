@@ -26,6 +26,17 @@ See [PLAN.md](PLAN.md).
 - [x] Stop hook install step (docs: docs/setup/overview.md, docs/setup/skillshare.md)
 - [x] Install on david-desktop (2026-12-17; its database went from version 1 to 3, with a copy kept)
 
+## Options on decisions
+Agreed 2026-12-17 (callouts #16 and #19). The contract is already changed.
+- [x] Contract: `options` on decisions, schema version 4, limits (docs: features/kanban/notes/contract.md)
+- [x] Store: `options` column, version 3 to 4 upgrade with a copy kept, limits checked, with tests
+- [x] REST and `post_callout` accept and return `options`, with tests
+- [ ] Restart the live kanban server on the new code, on this Mac and on david-desktop (both databases copied, then upgraded)
+- [ ] Only after the restart: `extras/rules/callouts.md` tells agents to pass `options` on a decision. Before it, the tool refuses the unknown argument.
+- [x] Desktop Inbox: options as buttons on an open decision, the text field kept (docs: docs/setup/herdr.md, notes/inbox.md)
+- [ ] David tries the option buttons in Herdr, after the restart
+- [x] Describe options in docs/setup/kanban.md
+
 ## Desktop
 - [x] First version in the existing card style, agreed with David (notes/inbox.md)
 - [ ] Design round to refine the look, after the Inbox columns work lands

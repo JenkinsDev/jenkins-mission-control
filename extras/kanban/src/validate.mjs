@@ -117,6 +117,24 @@ export function calloutAnswer(value) {
   return text;
 }
 
+export function calloutOptions(value) {
+  if (!Array.isArray(value)) invalid('Callout options must be a list of strings.');
+  if (value.length < 2 || value.length > 6) {
+    invalid('Callout options must have 2 to 6 choices.');
+  }
+  const seen = new Set();
+  return value.map((item) => {
+    const text = singleLine(string(item, 'Callout option').trim(), 'Callout option');
+    if (text.length < 1 || text.length > 80) {
+      invalid('Callout options must each be 1 to 80 characters.');
+    }
+    const key = text.toLowerCase();
+    if (seen.has(key)) invalid('Callout options must be unique.');
+    seen.add(key);
+    return text;
+  });
+}
+
 export function agentValue(value) {
   if (value === null) return null;
   const text = string(value, 'Agent').trim();

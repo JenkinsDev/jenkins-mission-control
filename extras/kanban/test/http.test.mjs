@@ -624,3 +624,51 @@ test('callout routes: list filters, post, patch, read and method rules', async (
   assert.equal(res.status, 405);
   assert.equal(res.headers.get('allow'), 'PATCH');
 });
+
+test('callout options: POST, list and card responses, and validation', async (t) => {
+  const { base } = await startHttp(t);
+  const board = await api(base, 'POST', '/projects', { json: { name: 'Choices', key: 'CH' } });
+  const columnId = board.data.columns[0].id;
+  await api(base, 'POST', `/columns/${columnId}/cards`, { json: { title: 'Card' } });
+
+  let res = await api(base, 'POST', '/callouts', {
+    json: {
+      kind: 'decision',
+      agent: 't9',
+      title: 'Pick one',
+      body: 'Details',
+      card: 'ch-1',
+      options: ['  Keep  ', 'Drop'],
+    },
+  });
+  assert.equal(res.status, 201);
+  assert.deepEqual(res.data.options, ['Keep', 'Drop']);
+  const id = res.data.id;
+
+  res = await api(base, 'GET', '/callouts');
+  assert.deepEqual(res.data.callouts.find((item) => item.id === id).options, ['Keep', 'Drop']);
+  res = await api(base, 'GET', '/cards/CH-1');
+  assert.deepEqual(res.data.callouts.find((item) => item.id === id).options, ['Keep', 'Drop']);
+
+  res = await api(base, 'POST', '/callouts', {
+    json: { kind: 'decision', agent: 't9', title: 'No options', options: null },
+  });
+  assert.equal(res.status, 201);
+  assert.equal(res.data.options, null);
+
+  res = await api(base, 'POST', '/callouts', {
+    json: { kind: 'note', agent: 't9', title: 'Note', options: ['A', 'B'] },
+  });
+  assert.equal(res.status, 400);
+  assert.equal(res.data.error.code, 'invalid');
+
+  res = await api(base, 'POST', '/callouts', {
+    json: { kind: 'decision', agent: 't9', title: 'One', options: ['A'] },
+  });
+  assert.equal(res.status, 400);
+  assert.equal(res.data.error.code, 'invalid');
+
+  res = await api(base, 'PATCH', `/callouts/${id}`, { json: { options: ['A', 'B'] } });
+  assert.equal(res.status, 400);
+  assert.equal(res.data.error.code, 'invalid');
+});

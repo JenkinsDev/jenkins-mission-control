@@ -567,8 +567,13 @@ export const TOOLS = [
           description: 'note for something the user should know. decision for something only the user can settle; post one per decision.',
         },
         title: { type: 'string', description: 'One line that makes sense without the chat.' },
-        body: { type: 'string', description: 'The detail in Markdown. For a decision: the options and what each one blocks.' },
+        body: { type: 'string', description: 'The detail in Markdown. For a decision: what each option means and what it blocks.' },
         card: CARD_ID,
+        options: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'For a decision: the 2 to 6 choices the user picks from. Give the choices here and do not repeat them in the body.',
+        },
       },
       required: ['agent', 'kind', 'title'],
       additionalProperties: false,
@@ -577,6 +582,7 @@ export const TOOLS = [
       const input = { agent: args.agent, kind: args.kind, title: args.title };
       if (args.body !== undefined) input.body = args.body;
       if (args.card !== undefined) input.card = args.card;
+      if (args.options !== undefined) input.options = args.options;
       const callout = store.addCallout(input);
       const open = store
         .listCallouts({ agent: callout.agent, pending: true, limit: 500 })

@@ -175,6 +175,10 @@ test('tools/list has the eighteen tools, schemas and annotations', async (t) => 
     }
   }
   assert.equal(tools.some((tool) => tool.name.includes('delete')), false);
+  const postCallout = tools.find((tool) => tool.name === 'post_callout');
+  assert.equal(postCallout.inputSchema.properties.options.type, 'array');
+  assert.equal(postCallout.inputSchema.properties.options.items.type, 'string');
+  assert.match(postCallout.inputSchema.properties.options.description, /here/);
 });
 
 test('every tool works once', async (t) => {
@@ -741,6 +745,59 @@ test('post_callout posts notes and decisions and lists open decisions oldest fir
     text.endsWith(
       '\n\nPost a callout with post_callout when the user needs to know or decide something while you carry on.',
     ),
+  );
+});
+
+test('post_callout accepts decision options and keeps its reply', async (t) => {
+  const { base, store } = await startHttp(t);
+
+  let text = assertToolSuccess(
+    await callTool(base, 'post_callout', {
+      agent: 't9',
+      kind: 'decision',
+      title: 'Keep it?',
+      body: 'Details',
+      options: ['  Keep  ', 'Drop'],
+    }),
+    'post_callout with options',
+  );
+  assert.equal(text, 'Posted decision #1.\n\nYour open decisions:\n- #1 Keep it?');
+  assert.deepEqual(store.getCallout(1).options, ['Keep', 'Drop']);
+  assert.equal(store.getCallout(1).body, 'Details');
+
+  text = assertToolSuccess(
+    await callTool(base, 'post_callout', { agent: 't9', kind: 'decision', title: 'No choices' }),
+    'post_callout without options',
+  );
+  assert.equal(text, 'Posted decision #2.\n\nYour open decisions:\n- #1 Keep it?\n- #2 No choices');
+  assert.equal(store.getCallout(2).options, null);
+
+  assertToolError(
+    await callTool(base, 'post_callout', {
+      agent: 't9',
+      kind: 'note',
+      title: 'Note',
+      options: ['A', 'B'],
+    }),
+    /options/,
+  );
+  assertToolError(
+    await callTool(base, 'post_callout', {
+      agent: 't9',
+      kind: 'decision',
+      title: 'Too few',
+      options: ['Only one'],
+    }),
+    /2 to 6/,
+  );
+  assertToolError(
+    await callTool(base, 'post_callout', {
+      agent: 't9',
+      kind: 'decision',
+      title: 'Wrong type',
+      options: 'A, B',
+    }),
+    /wrong type/,
   );
 });
 
