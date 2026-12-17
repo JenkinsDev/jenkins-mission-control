@@ -14,3 +14,5 @@
 - [ ] David checks it in Herdr after scripts/herdr-reload.sh
 - [x] Usage moves into a left sidebar in the Inbox layout, like Workspace (desktop only; the phone has its own Usage page)
 - [x] Decided: the Inbox sidebar holds usage only, no spaces list (David, 2026-12-17)
+- [x] Resizable sidebar and lanes (lane widths saved per lane; double-click clears)
+- [ ] David checks resizing in Herdr

@@ -65,6 +65,14 @@ export default class Inbox extends View {
     this.expanded = new Set(); // cards showing all their sub-agents
     this.confirming = null; // tab id whose close is being confirmed
     this.hovered = null;
+    this.widths = {};
+    for (const [key] of SECTIONS) {
+      const saved = localStorage.getItem(`width.${key}`);
+      const n = saved === null ? NaN : Number(saved);
+      if (Number.isFinite(n)) this.widths[key] = n;
+    }
+    this.resize = null; // lane width drag in progress
+    this.resizeHover = null;
     this.callouts = [];
     this.calloutsRev = 0;
     if (checking()) return;
@@ -92,6 +100,41 @@ export default class Inbox extends View {
   toggle(key, cx) {
     this.folded[key] = !this.folded[key];
     localStorage.setItem(`fold.${key}`, this.folded[key] ? "1" : "0");
+    cx.notify();
+  }
+
+  clearWidth(key, cx) {
+    delete this.widths[key];
+    localStorage.removeItem(`width.${key}`);
+    if (this.resize?.key === key) this.resize = null;
+    cx.notify();
+  }
+
+  windowMove(e, cx) {
+    const r = this.resize;
+    if (!r) return;
+    if (e.pressed_button !== "left") {
+      this.resize = null;
+      cx.notify();
+      return;
+    }
+    if (!r.active) {
+      const dx = e.position.x - r.x;
+      if (dx * dx < 16) return;
+      r.active = true;
+    }
+    r.width = Math.max(280, Math.min(900, Math.round(r.start + (e.position.x - r.x))));
+    cx.notify();
+  }
+
+  windowUp(_e, cx) {
+    const r = this.resize;
+    this.resize = null;
+    if (!r) return;
+    if (r.active) {
+      this.widths[r.key] = r.width;
+      localStorage.setItem(`width.${r.key}`, String(r.width));
+    }
     cx.notify();
   }
 
@@ -275,15 +318,37 @@ export default class Inbox extends View {
         .child(div().text_size(26).font_semibold().line_height("26px").text_color(countColor).child(String(count)))
         .child(div().text_size(12).font_semibold().text_color(t.muted).child(s.title)));
 
-    return v_flex().id(`lane-${s.key}`).w(width).h_full().min_h(0).flex_none().overflow_hidden()
+    const dragging = Boolean(this.resize?.active && this.resize.key === s.key);
+    const showLine = this.resizeHover === s.key || dragging;
+    const handle = div().id(`lane-resize-${s.key}`).absolute().top(0).right(0).w(6).h_full().cursor_col_resize()
+      .on_hover((h, cx) => {
+        const next = h ? s.key : (this.resizeHover === s.key ? null : this.resizeHover);
+        if (next === this.resizeHover) return;
+        this.resizeHover = next;
+        cx.notify();
+      })
+      .on_mouse_down("left", (e, cx) => {
+        cx.stop_propagation();
+        if (e.click_count === 2) {
+          this.clearWidth(s.key, cx);
+          return;
+        }
+        this.resize = { key: s.key, x: e.position.x, start: width, width, active: false };
+        cx.notify();
+      })
+      .on_click((_e, cx) => { cx.stop_propagation(); })
+      .when(showLine, (el) => el.child(div().absolute().top(0).right(0).w(2).h_full().bg(t.accent)));
+
+    return v_flex().id(`lane-${s.key}`).relative().w(width).h_full().min_h(0).flex_none().overflow_hidden()
       .border_r(1).border_color(t.border)
-      .transition("width", { duration: 180, easing: "ease-out" })
+      .when(!dragging, (el) => el.transition("width", { duration: 180, easing: "ease-out" }))
       .child(header)
       .child(v_flex().id(`lane-body-${s.key}`).w(width).flex_1().min_h(0).gap(8).px(12).pb(16).overflow_y_scrollbar()
         .when(s.closed, (el) => el.child(closedAgentsCard(t, this, closed)))
         .children(s.cards.map((c) => this.card(t, c)))
         .when(!s.closed && !s.cards.length, (el) => el.child(
-          div().px(4).py(8).text_size(12).text_color(t.dim).child(s.key === "idle" ? "No idle agents" : "Nothing here"))));
+          div().px(4).py(8).text_size(12).text_color(t.dim).child(s.key === "idle" ? "No idle agents" : "Nothing here"))))
+      .child(handle);
   }
 
   render() {
@@ -296,16 +361,24 @@ export default class Inbox extends View {
       key, title, closed: key === closedIn, cards: cards.filter((c) => c.state === key),
     }));
     const foldedCount = sections.filter((s) => this.folded[s.key]).length;
-    const openCount = sections.length - foldedCount;
-    const laneWidth = this.size && openCount > 0
-      ? Math.max(360, Math.floor((this.size.width - 72 * foldedCount) / openCount))
+    const openSections = sections.filter((s) => !this.folded[s.key]);
+    const savedTotal = openSections.reduce((n, s) => n + (this.widths[s.key] ?? 0), 0);
+    const unsaved = openSections.filter((s) => this.widths[s.key] == null).length;
+    const sharedWidth = this.size && unsaved > 0
+      ? Math.max(360, Math.floor((this.size.width - 72 * foldedCount - savedTotal) / unsaved))
       : 360;
+    const laneWidth = (s) => {
+      if (this.resize?.active && this.resize.key === s.key) return this.resize.width;
+      return this.widths[s.key] ?? sharedWidth;
+    };
 
     const empty = v_flex().pt(48).items_center().gap(8).text_size(13).text_color(t.dim)
       .child(div().text_color(t.muted).child("No agents running"))
       .child(div().child("Start one with New in the top right."));
 
     return v_flex().id("inbox").size_full().min_h(0).bg(t.background).overflow_hidden()
+      .on_window_mouse_move((e, cx) => this.windowMove(e, cx))
+      .on_window_mouse_up("left", (e, cx) => this.windowUp(e, cx))
       .when(!cards.length && !closed.length, (el) => el.child(empty))
       .when(Boolean(cards.length || closed.length), (el) => el.child(
         h_flex().id("lanes").w_full().flex_1().min_h(0).items_stretch().overflow_x_scrollbar()
@@ -314,6 +387,6 @@ export default class Inbox extends View {
             this.size = size;
             cx.notify();
           })
-          .children(sections.map((s) => this.lane(t, s, closed, laneWidth)))));
+          .children(sections.map((s) => this.lane(t, s, closed, laneWidth(s))))));
   }
 }
