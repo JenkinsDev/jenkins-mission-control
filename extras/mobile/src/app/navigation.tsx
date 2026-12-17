@@ -1,3 +1,5 @@
+import { SheetHost } from '../ui/SheetHost';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   DarkTheme,
   NavigationContainer,
@@ -7,41 +9,50 @@ import {
 import type { NativeStackNavigationOptions, NativeStackScreenProps } from '@react-navigation/native-stack';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Linking, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  BackHandler,
+  Linking,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+} from 'react-native';
+import Animated, {
+  runOnJS,
+  useAnimatedScrollHandler,
+  useSharedValue,
+} from 'react-native-reanimated';
 
-import { useEnvironments, useInbox } from './hooks';
+import { useEnvironments } from './hooks';
 import {
   NavContext,
   type AgentParams,
   type CardParams,
   type FileParams,
   type Nav,
-  type TabName,
   type WebParams,
 } from './routes.ts';
+import { AgentScreen, CardScreen, FileScreen, KanbanScreen, WebScreen } from './screens';
+import { ShellContext, type PageIndex, type Shell } from './shell';
 import {
-  AgentScreen,
-  CardScreen,
-  FileScreen,
-  InboxScreen,
-  KanbanScreen,
-  NewScreen,
-  SpacesScreen,
-  UsageScreen,
-  WebScreen,
-} from './screens';
-import { openNewAgent, setTab, useTabsState } from './tabs-store';
+  openNewAgent,
+  pageForTab,
+  setTab,
+  tabForPage,
+  useTabsState,
+} from './tabs-store';
+import { EnvironmentsScreen } from '../screens/environments';
 import { FirstRunScreen, PairScreen } from '../screens/pairing';
+import { HomeScreen } from '../screens/home';
 import { MachinesScreen } from '../screens/machines';
+import { PlusSheet, type PlusForm } from '../screens/plus';
 import {
-  TabBar,
   TabBarHeightProvider,
   colors,
-  useKeyboardHeight,
-  useOverlayOpen,
-  type TabItem,
+  rd,
 } from '../ui';
+import { Aurora } from '../ui/Aurora';
+import { Dock } from '../ui/Dock';
 
 type CardRouteParams = CardParams & { environment?: string };
 
@@ -57,8 +68,6 @@ type RootStackParamList = {
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
-
-const TAB_NAMES: readonly TabName[] = ['inbox', 'kanban', 'new', 'spaces', 'usage'];
 
 const NAV_THEME = {
   ...DarkTheme,
@@ -77,82 +86,195 @@ const STACK_OPTIONS: NativeStackNavigationOptions = {
   animation: 'slide_from_right',
 };
 
+// usePageInsets adds its own 16; the mock's page scroll padding-bottom is 110.
+const PAGE_BOTTOM_CLEARANCE = 94;
+
 function TabsScreen() {
   const { tab, newKey, newParams } = useTabsState();
-  const inbox = useInbox();
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
-  const covered = useOverlayOpen();
-  const typing = useKeyboardHeight() > 0;
-  const [barHeight, setBarHeight] = useState(64 + insets.bottom);
-  const [visited, setVisited] = useState<readonly TabName[]>(() => [tab]);
+  const initialWidth = useWindowDimensions().width;
+  const [width, setWidth] = useState(initialWidth);
+  const widthRef = useRef(width);
+  widthRef.current = width;
+
+  const scrollRef = useRef<Animated.ScrollView>(null);
+  const page = useSharedValue(0);
+  const homeScrollY = useSharedValue(0);
+  const [plus, setPlus] = useState<{ open: boolean; form: PlusForm | null }>({
+    open: false,
+    form: null,
+  });
+  const plusRef = useRef(plus);
+  plusRef.current = plus;
+  const targetPageRef = useRef<PageIndex>(0);
+
+  const scrollToPage = useCallback((next: PageIndex) => {
+    const w = widthRef.current;
+    if (w <= 0) return;
+    scrollRef.current?.scrollTo({ x: next * w, y: 0, animated: true });
+  }, []);
+
+  const goToPage = useCallback(
+    (next: PageIndex) => {
+      targetPageRef.current = next;
+      setTab(tabForPage(next));
+      scrollToPage(next);
+    },
+    [scrollToPage],
+  );
+
+  const syncPage = useCallback((raw: number) => {
+    const next = Math.max(0, Math.min(2, Math.round(raw))) as PageIndex;
+    targetPageRef.current = next;
+    setTab(tabForPage(next));
+  }, []);
+
+  const closePlus = useCallback(() => {
+    setPlus({ open: false, form: null });
+    const current = Math.max(0, Math.min(2, Math.round(page.value))) as PageIndex;
+    targetPageRef.current = current;
+    setTab(tabForPage(current));
+  }, [page]);
+
+  const openAgentSheet = useCallback(() => {
+    setPlus({ open: true, form: 'agent' });
+    openNewAgent();
+  }, []);
+
+  const openPlus = useCallback(
+    (form?: PlusForm) => {
+      if (form === 'agent') {
+        openAgentSheet();
+        return;
+      }
+      setPlus({ open: true, form: form ?? null });
+    },
+    [openAgentSheet],
+  );
+
+  const changePlusForm = useCallback((form: PlusForm | null) => {
+    setPlus((previous) => ({ ...previous, open: true, form }));
+  }, []);
 
   useEffect(() => {
-    setVisited((previous) => (previous.includes(tab) ? previous : [...previous, tab]));
-  }, [tab]);
+    if (tab === 'new') {
+      setPlus((previous) =>
+        previous.open && previous.form === 'agent'
+          ? previous
+          : { open: true, form: 'agent' },
+      );
+      return;
+    }
+    setPlus((previous) => (previous.open ? { open: false, form: null } : previous));
+    const target = pageForTab(tab);
+    if (target === null || targetPageRef.current === target) return;
+    targetPageRef.current = target;
+    scrollToPage(target);
+  }, [tab, newKey, newParams, scrollToPage]);
+
+  useEffect(() => {
+    if (width > 0) {
+      scrollRef.current?.scrollTo({
+        x: Math.round(page.value) * width,
+        y: 0,
+        animated: false,
+      });
+    }
+  }, [width, page]);
 
   useEffect(() => {
     if (!focused) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (tab === 'inbox') return false;
-      setTab('inbox');
+      if (plusRef.current.open) return false;
+      if (Math.round(page.value) === 0) return false;
+      goToPage(0);
       return true;
     });
     return () => subscription.remove();
-  }, [focused, tab]);
+  }, [focused, goToPage, page]);
 
-  const waiting = inbox.sections.find((section) => section.key === 'blocked')?.cards.length ?? 0;
-  const items: TabItem[] = [
-    { value: 'inbox', label: 'Inbox', icon: 'inbox', badge: waiting },
-    { value: 'kanban', label: 'Kanban', icon: 'board' },
-    { value: 'new', label: 'New', icon: 'plus' },
-    { value: 'spaces', label: 'Spaces', icon: 'spaces' },
-    { value: 'usage', label: 'Usage', icon: 'usage' },
-  ];
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      const w = event.layoutMeasurement.width;
+      if (w > 0) page.value = event.contentOffset.x / w;
+    },
+    onMomentumEnd: (event) => {
+      const w = event.layoutMeasurement.width;
+      if (w > 0) {
+        const next = event.contentOffset.x / w;
+        page.value = next;
+        runOnJS(syncPage)(next);
+      }
+    },
+  });
 
-  const page = (name: TabName) => {
-    switch (name) {
-      case 'inbox':
-        return <InboxScreen />;
-      case 'kanban':
-        return <KanbanScreen />;
-      case 'new':
-        return <NewScreen key={newKey} params={newParams} />;
-      case 'spaces':
-        return <SpacesScreen />;
-      case 'usage':
-        return <UsageScreen />;
+  const shell = useMemo<Shell>(
+    () => ({
+      page,
+      homeScrollY,
+      goTo: goToPage,
+      openPlus,
+    }),
+    [page, homeScrollY, goToPage, openPlus],
+  );
+
+  const onRootLayout = (event: LayoutChangeEvent) => {
+    const next = event.nativeEvent.layout.width;
+    if (next > 0 && next !== width) {
+      widthRef.current = next;
+      setWidth(next);
     }
   };
 
-  const shown = visited.includes(tab) ? visited : [...visited, tab];
-
   return (
-    <View style={styles.tabsRoot}>
-      <TabBarHeightProvider value={barHeight}>
-      {TAB_NAMES.filter((name) => shown.includes(name)).map((name) => (
-        <View
-          key={name}
-          style={[styles.tabPage, name === tab ? null : styles.tabPageHidden]}
-        >
-          {page(name)}
-        </View>
-      ))}
-      </TabBarHeightProvider>
-      {covered || typing ? null : (
-        <View
-          style={styles.tabBarWrap}
-          onLayout={(event) => setBarHeight(event.nativeEvent.layout.height)}
-        >
-          <TabBar
-            items={items}
-            value={tab}
-            onChange={(value) => setTab(value as TabName)}
-            style={{ paddingBottom: 8 + insets.bottom }}
+    <ShellContext.Provider value={shell}>
+      <TabBarHeightProvider value={PAGE_BOTTOM_CLEARANCE}>
+        <SheetHost>
+        <View style={styles.tabsRoot} onLayout={onRootLayout}>
+          <Aurora />
+          <Animated.ScrollView
+            ref={scrollRef}
+            style={styles.pages}
+            contentContainerStyle={styles.pagesContent}
+            horizontal
+            pagingEnabled
+            // On Kanban and Agents, sideways swipes move between lanes (decision #18). Pulling past
+            // the edge lane, or the dock, changes page. Two nested sideways scrollers fight on Android.
+            // Agents is the tab named 'inbox' in tabs-store.
+            scrollEnabled={tab !== 'kanban' && tab !== 'inbox'}
+            bounces={false}
+            showsHorizontalScrollIndicator={false}
+            scrollEventThrottle={16}
+            onScroll={onScroll}
+          >
+            <View style={[styles.page, { width }]}>
+              <HomeScreen />
+            </View>
+            {/* Home and Environments handle the status bar themselves, so they scroll under it. */}
+            <View style={[styles.page, { width }]}>
+              <EnvironmentsScreen />
+            </View>
+            <View style={[styles.page, { width, paddingTop: insets.top }]}>
+              <View style={styles.pageBody}>
+                <KanbanScreen />
+              </View>
+            </View>
+          </Animated.ScrollView>
+          <Dock />
+          <PlusSheet
+            open={plus.open}
+            form={plus.form}
+            agentKey={newKey}
+            agentParams={newParams}
+            onFormChange={changePlusForm}
+            onOpenAgent={openAgentSheet}
+            onClose={closePlus}
           />
         </View>
-      )}
-    </View>
+        </SheetHost>
+      </TabBarHeightProvider>
+    </ShellContext.Provider>
   );
 }
 
@@ -277,20 +399,26 @@ export function AppNavigation() {
 }
 
 const styles = StyleSheet.create({
+  pageBody: {
+    flex: 1,
+  },
   tabsRoot: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: rd.phone,
   },
-  tabPage: {
-    flex: 1,
-  },
-  tabPageHidden: {
-    display: 'none',
-  },
-  tabBarWrap: {
+  pages: {
     position: 'absolute',
+    top: 0,
     left: 0,
     right: 0,
     bottom: 0,
+    zIndex: 1,
+  },
+  pagesContent: {
+    height: '100%',
+  },
+  page: {
+    height: '100%',
+    overflow: 'hidden',
   },
 });

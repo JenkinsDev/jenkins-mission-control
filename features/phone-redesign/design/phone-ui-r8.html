@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone UI, round 8: calm spaces, Aurora</title>
+<style>
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-SemiBold.ttf"); font-weight: 600; }
+:root { --needs: #f0849a; --stalled: #e8b06a; --read: #86aaf0; --running: #72d0c2; --idle: #7d7b93; --text: #f1eff8; --muted: #c9c7da; --dim: #9896ad; --faint: #6f6d84; --spring: cubic-bezier(.34,1.3,.5,1); --ease: cubic-bezier(.2,.7,.2,1); }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; }
+body { background: #050509; color: var(--text); font-family: Geist, system-ui, sans-serif; padding: 28px 24px 80px; }
+h1 { font-size: 22px; font-weight: 600; }
+.lead { color: #a0a0aa; font-size: 14px; line-height: 20px; margin-top: 6px; max-width: 900px; }
+h2 { font-size: 18px; font-weight: 600; margin: 40px 0 6px; }
+.sub { color: #a0a0aa; font-size: 13.5px; line-height: 19px; max-width: 900px; }
+.row { display: flex; flex-wrap: wrap; gap: 26px; margin-top: 18px; }
+.col { width: 362px; }
+.col > b { display: block; font-size: 15px; font-weight: 600; }
+.col > span { display: block; color: #a0a0aa; font-size: 12.5px; line-height: 18px; margin: 3px 0 10px; min-height: 54px; }
+.stage { background: #0b0c14; border-radius: 28px; padding: 14px 0 18px; position: relative; overflow: hidden; }
+.stage::before { content: ""; position: absolute; width: 280px; height: 220px; left: -60px; top: -110px; border-radius: 50%; background: #2f7f8a; filter: blur(70px); opacity: .35; }
+.stage > * { position: relative; }
+svg.i { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+.logo { width: 16px; height: 16px; display: inline-grid; place-items: center; flex: 0 0 auto; }
+.logo img { width: 13px; height: 13px; }
+
+/* card D, closed (chosen) */
+.qa-d { margin: 0 12px 8px; border-radius: 22px; overflow: hidden; background: rgba(255,255,255,.05); }
+.qa-d .band { padding: 10px 16px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.qa-d .band .tab { font-weight: 500; opacity: .7; }
+.qa-d .band .r { margin-left: auto; font-weight: 500; opacity: .7; font-size: 12.5px; }
+.qa-d .in { padding: 12px 16px 14px; }
+.qa-d .who { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); }
+.qa-d .q { margin-top: 6px; font-size: 15.5px; line-height: 21px; font-weight: 500; }
+.ctx { font-size: 12px; color: var(--faint); padding: 2px 18px 8px; }
+
+.mh { display: flex; align-items: center; gap: 7px; padding: 20px 18px 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.mh .on { width: 6px; height: 6px; border-radius: 3px; background: var(--running); }
+.mh .meta { margin-left: auto; font-weight: 500; color: var(--faint); font-size: 12.5px; }
+.bodyw { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .5s var(--spring); }
+.x .bodyw { grid-template-rows: 1fr; }
+.bodyw > div { min-height: 0; overflow: hidden; }
+.dot { width: 8px; height: 8px; border-radius: 4px; flex: 0 0 auto; }
+.dot.ring { background: none !important; border: 1.8px solid; }
+.al { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 14.5px; cursor: pointer; }
+.al .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.al .a { font-size: 12px; color: var(--faint); }
+.al.idle { color: var(--dim); }
+.tl { font-size: 11.5px; color: var(--faint); padding: 8px 0 0; }
+
+/* A. quiet list */
+.la .s { display: flex; align-items: center; gap: 12px; padding: 0 18px; height: 52px; cursor: pointer; }
+.la .s .sq { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 auto; }
+.la .s .nm { font-size: 16px; font-weight: 500; flex: 1; }
+.la .s .c { font-size: 13px; color: var(--faint); display: flex; align-items: center; gap: 6px; }
+.la .sp + .sp { border-top: 1px solid rgba(255,255,255,.05); }
+.la .sp { margin: 0 0; }
+.la .body { padding: 0 18px 10px 40px; }
+
+/* B. headings, always open */
+.lb .sp { padding: 6px 18px 4px; }
+.lb .sp .nm { font-size: 13px; font-weight: 600; padding: 8px 0 2px; }
+.lb .more { font-size: 12.5px; color: var(--faint); padding: 4px 0 6px 18px; cursor: pointer; }
+
+/* C. chips */
+.lc .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 18px 4px; }
+.lc .chip { height: 38px; padding: 0 14px 0 12px; border-radius: 19px; background: rgba(255,255,255,.06); display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 500; cursor: pointer; transition: background .25s, transform .3s var(--spring); }
+.lc .chip:active { transform: scale(.95); }
+.lc .chip.on { background: rgba(255,255,255,.14); }
+.lc .chip .sq { width: 9px; height: 9px; border-radius: 3px; }
+.lc .chip .f { width: 6px; height: 6px; border-radius: 3px; margin-left: 2px; }
+.lc .panel { margin: 8px 12px 0; border-radius: 20px; background: rgba(255,255,255,.04); padding: 6px 16px 10px; }
+
+/* D. two lines in words */
+.ld .s { display: flex; gap: 12px; padding: 10px 18px; cursor: pointer; align-items: flex-start; }
+.ld .s .sq { width: 4px; align-self: stretch; border-radius: 2px; flex: 0 0 auto; }
+.ld .s .nm { font-size: 16px; font-weight: 500; line-height: 21px; }
+.ld .s .w { font-size: 13px; color: var(--faint); margin-top: 2px; }
+.ld .body { padding: 0 18px 8px 34px; }
+
+/* Aurora */
+.bgctl { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.bgctl button { font: 500 13.5px Geist; color: #eee; background: #1a1a22; border: 1px solid #2a2a34; border-radius: 10px; height: 36px; padding: 0 14px; cursor: pointer; }
+.bgctl button .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.bgc { width: 300px; }
+.bgc > b { display: block; font-size: 15px; font-weight: 600; }
+.bgc > span { display: block; color: #a0a0aa; font-size: 12.5px; line-height: 18px; margin: 3px 0 10px; min-height: 54px; }
+.glwrap { width: 300px; height: 600px; border-radius: 34px; overflow: hidden; position: relative; background: #0b0c14; box-shadow: 0 0 0 8px #101015, 0 0 0 9px #2c2c36; }
+.glwrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.glwrap .over { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; padding: 46px 14px 40px; }
+.glwrap .over::-webkit-scrollbar { display: none; }
+.glwrap .num { font-size: 44px; font-weight: 600; letter-spacing: -2px; }
+.glwrap .t { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.glwrap .card { margin-top: 18px; border-radius: 18px; background: rgba(255,255,255,.06); backdrop-filter: blur(14px); padding: 12px 14px; font-size: 13.5px; line-height: 19px; }
+.glwrap .fill { height: 52px; border-bottom: 1px solid rgba(255,255,255,.05); display: flex; align-items: center; gap: 10px; font-size: 14.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<h1>Phone UI, round 8: calm spaces, and Aurora</h1>
+<p class="lead">Card D is decided, and it sits closed at the top of each phone so you can judge the spaces under it. Spaces are still grouped by machine, and this time each layout shows as little as it can until you ask for more. Inside a space, each agent is one line: a status dot, its name and its age. Tap a space to open it.</p>
+
+<h2>Spaces, calmer</h2>
+<div class="row" id="sp"></div>
+
+<h2>Aurora, three tunings</h2>
+<p class="sub">No touch or hover effects. Each tuning reacts only to state: cool and slow when calm, warming to the space's colour when something needs you, amber when something stalled. The third also moves as you scroll the page over it, so scroll inside that phone.</p>
+<div class="bgctl">
+  <button data-bg="calm">Calm</button>
+  <button data-bg="needs" data-color="#6f95ec"><span class="sw" style="background:#6f95ec"></span>Mission Control needs you</button>
+  <button data-bg="needs" data-color="#3bb3a3"><span class="sw" style="background:#3bb3a3"></span>Vega Omega needs you</button>
+  <button data-bg="needs" data-color="#d873a3"><span class="sw" style="background:#d873a3"></span>Tidy needs you</button>
+  <button data-bg="stalled">Something stalled</button>
+</div>
+<div class="row" id="bgs"></div>
+
+<script>
+const LOGO = (p) => `../../../extras/mobile/assets/programs/${p}.svg`;
+const COL = { needs: '#f0849a', stalled: '#e8b06a', read: '#86aaf0', running: '#72d0c2', idle: '#7d7b93' };
+const WORDS = { needs: 'waiting on you', stalled: 'stalled', read: 'to read', running: 'running', idle: 'idle' };
+const ICON = { laptop: '<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/>', desktop: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>' };
+const icon = (k) => `<svg class="i" viewBox="0 0 24 24">${ICON[k]}</svg>`;
+const ORDER = ['needs', 'stalled', 'read', 'running', 'idle'];
+const MACH = [
+  { nick: 'MacBook', kind: 'laptop', spaces: [
+    { name: 'Mission Control', color: '#6f95ec', tabs: { phone: [['running', 'Phone UI components redesign', '3m'], ['stalled', 'Usage chart for Codex', '40m']], android: [['read', 'Herdr Android integration over Tailscale', '19m']], kanban: [['needs', 'Kanban lane drop rule for the phone board', '6m'], ['idle', 'Mission control kanban card rules', '1h']] } },
+    { name: 'Vega Omega', color: '#3bb3a3', tabs: { lead: [['running', 'Resume project ownership', '8m'], ['read', 'Vega Omega execution safety lead', '35m']], research: [['needs', 'VO-27, VO-28, VO-29 research baseline', '9m'], ['read', 'Vo-baseline research-baseline restart', '35m']] } },
+    { name: 'Tidy', color: '#d873a3', tabs: { main: [['idle', 'Tidy pricing page', '5h']] } },
+  ] },
+  { nick: 'Desktop', kind: 'desktop', spaces: [
+    { name: 'mission-control', color: '#9a86ef', tabs: { bridge: [['needs', 'Bridge pid check on Linux', '1m'], ['idle', 'Bridge logging tidy-up', '2h']], docs: [['stalled', 'Docs link checker', '18m'], ['idle', 'Docs index cleanup', '3h']] } },
+    { name: 'parkkeeper', color: '#e48a5c', tabs: { motion: [['running', 'Motion handoff checks', '2m'], ['read', 'Continue character-motion handoff', '2m']] } },
+    { name: 'parkkeeper tools', color: '#d9b45a', tabs: { engine: [['stalled', 'Research Engine Tooling', '12m']] } },
+  ] },
+];
+const all = (s) => Object.values(s.tabs).flat();
+const topSt = (s) => all(s).map(a => a[0]).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))[0];
+const agentLine = ([st, n, age]) => `<div class="al ${st}"><span class="dot ${st === 'running' ? 'ring' : ''}" style="background:${COL[st]};border-color:${COL[st]}"></span><span class="n">${n}</span><span class="a">${age}</span></div>`;
+const tabsBody = (s, hideIdle) => { const multi = Object.keys(s.tabs).length > 1; return Object.entries(s.tabs).map(([t, l]) => { const shown = hideIdle ? l.filter(a => a[0] !== 'idle') : l; return shown.length ? `${multi ? `<div class="tl">${t}</div>` : ''}${shown.map(agentLine).join('')}` : ''; }).join(''); };
+const words = (s) => { const c = ORDER.map(k => [k, all(s).filter(a => a[0] === k).length]).filter(([k, n]) => n && k !== 'idle'); if (!c.length) return 'Quiet'; return c.map(([k, n], i) => i === 0 && (k === 'needs' || k === 'stalled') ? `<span style="color:${COL[k]}">${k === 'needs' ? 'Waiting on you' : n + ' stalled'}</span>` : `${n} ${WORDS[k]}`).join(' · '); };
+
+const cardD = `<div class="ctx">Needs you, closed</div><div class="qa-d"><div class="band" style="background:color-mix(in srgb, #6f95ec 26%, transparent)"><span>Mission Control</span><span class="tab">/ kanban</span><span class="r">MacBook · 6m</span></div><div class="in"><div class="who"><span class="logo"><img src="${LOGO('codex')}"></span>Kanban lane drop rule for the phone board</div><div class="q">Where should a dropped card land?</div></div></div>`;
+const machineHead = (m) => `<div class="mh">${icon(m.kind)}${m.nick}<span class="on"></span><span class="meta">${m.spaces.length} spaces</span></div>`;
+
+const LAYOUTS = [
+  { k: 'la', name: 'A. Quiet list', note: 'A coloured square, the name, and the number of agents. A dot appears beside the number only when something inside needs you or stalled. Tap to open.', f: (m) => m.spaces.map((s, i) => { const t = topSt(s); const flag = t === 'needs' || t === 'stalled' ? `<span class="dot" style="background:${COL[t]}"></span>` : '';
+      return `<div class="sp cx ${m.nick === 'MacBook' && i === 0 ? 'x' : ''}"><div class="s"><span class="sq" style="background:${s.color}"></span><span class="nm">${s.name}</span><span class="c">${flag}${all(s).length}</span></div><div class="bodyw"><div><div class="body">${tabsBody(s)}</div></div></div></div>`; }).join('') },
+  { k: 'lb', name: 'B. Headings', note: 'There are no cards and nothing to open. Each space is a small heading in its colour with its agents listed under it. Idle agents hide behind one "idle" link per space.', f: (m) => m.spaces.map(s => { const idle = all(s).filter(a => a[0] === 'idle').length;
+      return `<div class="sp"><div class="nm" style="color:${s.color}">${s.name}</div>${tabsBody(s, true)}</div>${idle ? `<div class="more cx" data-idle>${idle} idle</div>` : ''}`; }).join('') },
+  { k: 'lc', name: 'C. Chips', note: 'Each machine\'s spaces are a row of chips: colour, name, and a dot if something needs you or stalled. Tap a chip to open its agents in a panel under the row.', f: (m) => `<div class="chips">${m.spaces.map((s, i) => { const t = topSt(s); return `<span class="chip ${m.nick === 'MacBook' && i === 0 ? 'on' : ''}" data-chip="${m.nick}|${i}"><span class="sq" style="background:${s.color}"></span>${s.name}${t === 'needs' || t === 'stalled' ? `<span class="f" style="background:${COL[t]}"></span>` : ''}</span>`; }).join('')}</div>${m.nick === 'MacBook' ? `<div class="panel" data-panel="${m.nick}">${tabsBody(m.spaces[0])}</div>` : `<div data-panel="${m.nick}"></div>`}` },
+  { k: 'ld', name: 'D. In words', note: 'Two lines per space: the name, then one plain sentence about what\'s inside, such as "Waiting on you · 1 running". Only the urgent part takes colour. Tap to open.', f: (m) => m.spaces.map((s, i) => `<div class="sp cx ${m.nick === 'MacBook' && i === 0 ? 'x' : ''}"><div class="s"><span class="sq" style="background:${s.color}"></span><div><div class="nm">${s.name}</div><div class="w">${words(s)}</div></div></div><div class="bodyw"><div><div class="body">${tabsBody(s)}</div></div></div></div>`).join('') },
+];
+document.getElementById('sp').innerHTML = LAYOUTS.map(L => `<div class="col"><b>${L.name}</b><span>${L.note}</span><div class="stage ${L.k}">${cardD}${MACH.map(m => machineHead(m) + L.f(m)).join('')}</div></div>`).join('');
+document.getElementById('sp').addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-chip]');
+  if (chip) { const [mn, i] = chip.dataset.chip.split('|'); const m = MACH.find(x => x.nick === mn); const stage = chip.closest('.stage'); const was = chip.classList.contains('on');
+    chip.parentElement.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === chip && !was));
+    const p = stage.querySelector(`[data-panel="${mn}"]`); p.className = was ? '' : 'panel'; p.innerHTML = was ? '' : tabsBody(m.spaces[+i]); return; }
+  const idle = e.target.closest('[data-idle]'); if (idle) { idle.textContent = 'Idle agents would open here'; return; }
+  const c = e.target.closest('.cx'); if (c && e.target.closest('.s')) c.classList.toggle('x');
+});
+</script>
+
+<script>
+const VERT = `attribute vec2 p; void main(){ gl_Position = vec4(p,0.,1.); }`;
+const HEAD = `precision highp float; uniform float t; uniform vec2 res; uniform vec3 c1; uniform vec3 c2; uniform vec3 c3; uniform float energy; uniform float pulse; uniform float scroll;
+float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+float fbm(vec2 p){ float v=0., a=.5; for(int i=0;i<5;i++){ v+=a*n(p); p*=2.02; a*=.5; } return v; }
+vec3 grain(vec3 c, vec2 fc){ return c + (h(fc + fract(t)) - .5) * .03; }
+`;
+const AUR = [
+  { name: '1. Aurora, as before', note: 'The round 7 Aurora without touch: folding ribbons over the top half, fading into the page.', frag: `
+void main(){ vec2 uv = gl_FragCoord.xy/res; vec2 p = uv*vec2(res.x/res.y,1.)*2.2; float sp = .05 + .1*energy;
+ vec2 q = vec2(fbm(p + t*sp), fbm(p + vec2(5.2,1.3) - t*sp));
+ float f = fbm(p + 1.7*q + t*sp*.5);
+ vec3 col = mix(c3, c1, smoothstep(.2,.8,f)); col = mix(col, c2, smoothstep(.5,1.,q.y)*.7);
+ col *= .55 + .6*f; col += pulse*.3*c1*exp(-abs(uv.y - pulse)*10.);
+ col = mix(col*.8, vec3(.043,.047,.078), smoothstep(.35, 1.0, 1. - uv.y));
+ gl_FragColor = vec4(grain(col, gl_FragCoord.xy),1.); }` },
+  { name: '2. Curtains', note: 'Closer to a real aurora: thin vertical rays hanging in a curtain that sways across the top of the screen. Slower and darker, with more black between the light.', frag: `
+void main(){ vec2 uv = gl_FragCoord.xy/res; float ar = res.x/res.y; float sp = .04 + .07*energy;
+ float x = uv.x*ar;
+ float base = .72 + .08*sin(x*1.7 + t*sp*3.) + .06*(fbm(vec2(x*1.2, t*sp))-.5);
+ float d = uv.y - base;
+ float rays = pow(n(vec2(x*28. + fbm(vec2(x*2., t*sp))*6., t*sp*2.)), 2.2);
+ float curtain = exp(-max(d,0.)*5.5) * smoothstep(-.06, .02, d) ;
+ float glow = exp(-pow(d*7.,2.));
+ vec3 col = mix(c1, c2, clamp(d*3.+.3, 0., 1.)) * (curtain*(.35+.9*rays)) + c1*glow*.25;
+ float c2b = exp(-max(uv.y - (base - .18 + .05*sin(x*2.3 - t*sp*2.)), 0.)*7.) * smoothstep(-.05,.02, uv.y - (base - .18)) * pow(n(vec2(x*20., t*sp*1.5+3.)),2.5);
+ col += c3*c2b*.9;
+ col += pulse*.25*c1*exp(-abs(uv.y - pulse)*12.);
+ col = mix(col, vec3(.043,.047,.078), smoothstep(.45, 1.0, 1. - uv.y));
+ gl_FragColor = vec4(grain(col + vec3(.043,.047,.078)*.6, gl_FragCoord.xy),1.); }` },
+  { name: '3. Aurora that scrolls', note: 'Aurora 1, but it drifts and dims as you scroll the page over it, so the light seems to stay behind while the content moves. Scroll inside this phone.', scroll: true, frag: `
+void main(){ vec2 uv = gl_FragCoord.xy/res; vec2 p = uv*vec2(res.x/res.y,1.)*2.2; p.y -= scroll*1.4; p.x += scroll*.3; float sp = .05 + .1*energy;
+ vec2 q = vec2(fbm(p + t*sp), fbm(p + vec2(5.2,1.3) - t*sp));
+ float f = fbm(p + 1.7*q + t*sp*.5);
+ vec3 col = mix(c3, c1, smoothstep(.2,.8,f)); col = mix(col, c2, smoothstep(.5,1.,q.y)*.7);
+ col *= (.55 + .6*f) * (1. - .55*scroll); col += pulse*.3*c1*exp(-abs(uv.y - pulse)*10.);
+ col = mix(col*.8, vec3(.043,.047,.078), smoothstep(.35 - scroll*.2, 1.0, 1. - uv.y));
+ gl_FragColor = vec4(grain(col, gl_FragCoord.xy),1.); }` },
+];
+const hex = (h) => [1,3,5].map(i => parseInt(h.slice(i,i+2),16)/255);
+const STATES = { calm: { c1: hex('#2f7f8a'), c2: hex('#2a4a9a'), c3: hex('#1b3550'), energy: 0 }, stalled: { c1: hex('#c08a3e'), c2: hex('#3a4a8a'), c3: hex('#2a2a40'), energy: .35 } };
+const target = JSON.parse(JSON.stringify(STATES.calm)); const cur = JSON.parse(JSON.stringify(STATES.calm)); let pulseT = -1e9;
+function setState(kind, color) { if (kind === 'needs') { const c = hex(color); Object.assign(target, { c1: c, c2: hex('#a8465e'), c3: c.map(v => v * .45), energy: 1 }); pulseT = performance.now(); } else Object.assign(target, JSON.parse(JSON.stringify(STATES[kind]))); }
+const filler = `<div class="num">2</div><div class="t">need you</div><div class="card">Where should a dropped card land?</div><div class="card">Run npm test in extras/bridge?</div>${['Mission Control', 'Vega Omega', 'Tidy', 'mission-control', 'parkkeeper', 'parkkeeper tools', 'Mission Control', 'Vega Omega'].map(n => `<div class="fill">${n}</div>`).join('')}`;
+document.getElementById('bgs').innerHTML = AUR.map((s, i) => `<div class="bgc"><b>${s.name}</b><span>${s.note}</span><div class="glwrap" data-gl="${i}"><canvas></canvas><div class="over">${filler}</div></div></div>`).join('');
+const views = [];
+AUR.forEach((sh, i) => {
+  const wrap = document.querySelector(`[data-gl="${i}"]`); const cv = wrap.querySelector('canvas');
+  const dpr = Math.min(2, devicePixelRatio || 1); cv.width = 300 * dpr; cv.height = 600 * dpr;
+  const gl = cv.getContext('webgl'); if (!gl) { wrap.querySelector('.t').textContent = 'WebGL is not available'; return; }
+  const mk = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error('SHADER', sh.name, gl.getShaderInfoLog(o)); return o; };
+  const pr = gl.createProgram(); gl.attachShader(pr, mk(gl.VERTEX_SHADER, VERT)); gl.attachShader(pr, mk(gl.FRAGMENT_SHADER, HEAD + sh.frag)); gl.linkProgram(pr); gl.useProgram(pr);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const U = {}; ['t','res','c1','c2','c3','energy','pulse','scroll'].forEach(k => U[k] = gl.getUniformLocation(pr, k));
+  const over = wrap.querySelector('.over'); const v = { gl, U, cv, over, scroll: 0, sc: !!sh.scroll };
+  views.push(v);
+});
+const t0 = performance.now(); let last = t0;
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; const k = 1 - Math.exp(-dt * 2.2);
+  ['c1','c2','c3'].forEach(c => { for (let j = 0; j < 3; j++) cur[c][j] += (target[c][j] - cur[c][j]) * k; });
+  cur.energy += (target.energy - cur.energy) * k;
+  const pulse = Math.max(0, 1 - (now - pulseT) / 1800);
+  views.forEach(v => {
+    const { gl, U } = v; const want = v.sc ? Math.min(1, v.over.scrollTop / 400) : 0; v.scroll += (want - v.scroll) * (1 - Math.exp(-dt * 6));
+    gl.viewport(0, 0, v.cv.width, v.cv.height);
+    gl.uniform1f(U.t, (now - t0) / 1000); gl.uniform2f(U.res, v.cv.width, v.cv.height);
+    gl.uniform3fv(U.c1, cur.c1); gl.uniform3fv(U.c2, cur.c2); gl.uniform3fv(U.c3, cur.c3);
+    gl.uniform1f(U.energy, cur.energy); gl.uniform1f(U.pulse, pulse); gl.uniform1f(U.scroll, v.scroll);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  });
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+document.querySelector('.bgctl').addEventListener('click', (e) => { const b = e.target.closest('[data-bg]'); if (!b) return; setState(b.dataset.bg, b.dataset.color);
+  document.querySelectorAll('.glwrap .num').forEach(n => n.textContent = b.dataset.bg === 'needs' ? '2' : '0'); document.querySelectorAll('.glwrap .t').forEach(n => n.textContent = b.dataset.bg === 'needs' ? 'need you' : b.dataset.bg === 'stalled' ? '1 stalled' : 'nothing needs you'); });
+</script>
+</body>
+</html>

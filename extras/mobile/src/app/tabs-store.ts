@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import type { NewParams, TabName } from './routes.ts';
+import type { PageIndex } from './shell.ts';
 
 export interface TabsState {
   tab: TabName;
@@ -16,8 +17,34 @@ function publish(next: TabsState): void {
   for (const listener of [...listeners]) listener();
 }
 
+/** The page a tab name opens in the redesigned shell. New is the + sheet's New agent. */
+export function pageForTab(tab: TabName): PageIndex | null {
+  switch (tab) {
+    case 'inbox':
+      return 0;
+    case 'spaces':
+    case 'usage':
+      return 1;
+    case 'kanban':
+      return 2;
+    case 'new':
+      return null;
+  }
+}
+
+/** The tab name kept in the store for a page the user swiped to. */
+export function tabForPage(page: PageIndex): TabName {
+  if (page === 0) return 'inbox';
+  if (page === 1) return 'spaces';
+  return 'kanban';
+}
+
 export function setTab(tab: TabName): void {
   if (state.tab === tab) return;
+  if (tab === 'new') {
+    publish({ tab: 'new', newKey: state.newKey + 1, newParams: {} });
+    return;
+  }
   publish({ ...state, tab });
 }
 

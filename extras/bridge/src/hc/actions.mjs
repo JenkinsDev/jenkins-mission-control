@@ -134,7 +134,28 @@ async function mutateDoc(client, mutate) {
   throw new HcError("document write conflict", "conflict");
 }
 
-export function createActions({ client, log, getStarters = () => [] } = {}) {
+// Resolves true once a state lists the space, or false after `ms`.
+function waitForSpace(onState, id, ms) {
+  if (!onState) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let done = false;
+    let off = null;
+    const finish = (found) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      off?.();
+      resolve(found);
+    };
+    const timer = setTimeout(() => finish(false), ms);
+    off = onState((state) => {
+      if ((state?.spaces ?? []).some((s) => s && s.id === id)) finish(true);
+    });
+    if (done) off();
+  });
+}
+
+export function createActions({ client, log, getStarters = () => [], onState = null, adoptWaitMs = 5000 } = {}) {
   const sent = new Map();
 
   async function agentSend({ terminal, text, files, clientId } = {}) {
@@ -300,6 +321,47 @@ export function createActions({ client, log, getStarters = () => [] } = {}) {
     });
   }
 
+  // A Herdr space always has a tab, so a new space starts with a login shell.
+  // Herdr names the space when the desktop app takes the terminal in; the
+  // given name and folder are written over Herdr's once it has.
+  async function spaceCreate({ name, folder } = {}) {
+    const wanted = name == null ? "" : String(name).trim();
+    let cwd = null;
+    if (folder != null && folder !== "") {
+      cwd = String(folder);
+      let isDir = false;
+      try { isDir = path.isAbsolute(cwd) && fs.statSync(cwd).isDirectory(); } catch {}
+      if (!isDir) throw new HcError(`no folder ${cwd}`, "invalid");
+    }
+    const spaceId = newId("sp");
+    const tabId = newId("tb");
+    const shell = process.env.SHELL || "/bin/sh";
+    const res = await client.request("terminal.run", {
+      argv: [shell, "-l"],
+      cwd: cwd ?? homeDir(),
+      labels: { "herdr.space": spaceId, "herdr.tab": tabId },
+      keep: true,
+    });
+    const result = { space: spaceId, tab: tabId, terminal: res.address, named: true };
+    if (!wanted && !cwd) return result;
+    result.named = false;
+    if (!(await waitForSpace(onState, spaceId, adoptWaitMs))) return result;
+    try {
+      await mutateDoc(client, (doc) => {
+        const spaces = Array.isArray(doc.spaces) ? doc.spaces : [];
+        const space = spaces.find((s) => s && s.id === spaceId);
+        if (!space) return false;
+        if (wanted) space.name = wanted;
+        if (cwd) space.folder = cwd;
+        return true;
+      });
+      result.named = true;
+    } catch (err) {
+      log?.(`hc space not named: ${err.message}`);
+    }
+    return result;
+  }
+
   async function tabRename({ id, name } = {}) {
     if (!id) throw new HcError("id is required", "invalid");
     return mutateDoc(client, (doc) => {
@@ -353,6 +415,7 @@ export function createActions({ client, log, getStarters = () => [] } = {}) {
     agentClose,
     agentStart,
     spaceRename,
+    spaceCreate,
     tabRename,
     foldersSearch,
   };

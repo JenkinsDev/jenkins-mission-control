@@ -1,8 +1,10 @@
-import { memo } from "react";
+import { memo, useCallback } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { MessageBox } from "../../MessageBox";
-import { Icon, IconButton, colors, spacing, typography } from "../../ui";
+import { Icon, fontFamilies, rd } from "../../ui";
+import { MicButton } from "./MicButton";
+import { useVoiceInput } from "./useVoiceInput";
 
 export interface ComposerProps {
   value: string;
@@ -32,6 +34,13 @@ export const Composer = memo(function Composer({
   placeholder,
 }: ComposerProps) {
   const canSend = canAct && value.trim().length > 0;
+  const voice = useVoiceInput(value, onChangeText);
+  const { cancel: cancelVoice } = voice;
+  const sendNow = useCallback(() => {
+    // Stop listening first so a late result can't refill the box after the message goes.
+    cancelVoice();
+    onSend();
+  }, [cancelVoice, onSend]);
 
   return (
     <View style={styles.wrap}>
@@ -40,38 +49,53 @@ export const Composer = memo(function Composer({
           {error}
         </Text>
       ) : null}
+      {voice.error ? (
+        <Text style={styles.error} accessibilityRole="alert">
+          {voice.error}
+        </Text>
+      ) : null}
       {note ? <Text style={styles.note}>{note}</Text> : null}
       <View style={styles.box}>
         <View style={styles.input}>
           <MessageBox
             value={value}
-            onChangeText={onChangeText}
-            onSubmit={onSend}
+            onChangeText={voice.onUserChange}
+            onSubmit={sendNow}
             onLog={noop}
             placeholder={placeholder}
           />
         </View>
         {working ? (
-          <IconButton
-            icon="stop"
-            label="Stop this turn"
+          <Pressable
+            style={({ pressed }) => [
+              styles.round,
+              styles.stop,
+              !canAct || stopPending ? styles.sendDisabled : null,
+              pressed ? styles.pressed : null,
+            ]}
             onPress={onStop}
             disabled={!canAct || stopPending}
-          />
+            accessibilityRole="button"
+            accessibilityLabel="Stop this turn"
+          >
+            <Icon name="stop" size={16} color={rd.needs} />
+          </Pressable>
         ) : null}
+        <MicButton listening={voice.listening} onPress={voice.toggle} />
         <Pressable
           style={({ pressed }) => [
+            styles.round,
             styles.send,
             !canSend ? styles.sendDisabled : null,
             pressed && canSend ? styles.pressed : null,
           ]}
-          onPress={onSend}
+          onPress={sendNow}
           disabled={!canSend}
           accessibilityRole="button"
           accessibilityLabel="Send message"
           accessibilityState={{ disabled: !canSend }}
         >
-          <Icon name="up" color={colors.onAccent} />
+          <Icon name="up" size={18} color="#11121c" />
         </Pressable>
       </View>
     </View>
@@ -80,48 +104,59 @@ export const Composer = memo(function Composer({
 
 const styles = StyleSheet.create({
   wrap: {
-    paddingHorizontal: spacing.screenEdge,
+    paddingHorizontal: 12,
     paddingTop: 8,
     paddingBottom: 10,
   },
   error: {
-    ...typography.small,
-    color: colors.blocked,
-    marginBottom: spacing.x4,
-    paddingHorizontal: spacing.x4,
+    marginBottom: 6,
+    paddingHorizontal: 8,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.needs,
   },
   note: {
-    ...typography.small,
-    color: colors.muted,
-    marginBottom: spacing.x4,
-    paddingHorizontal: spacing.x4,
+    marginBottom: 6,
+    paddingHorizontal: 8,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.dim,
   },
+  // Round 30's message box: a rounded pill with round buttons inside its right end.
   box: {
-    backgroundColor: "#1a1e3a",
+    backgroundColor: "rgba(28,29,44,0.92)",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.12)",
-    borderRadius: 14,
-    padding: 3,
+    borderColor: "rgba(255,255,255,0.08)",
+    borderRadius: 24,
+    paddingVertical: 3,
+    paddingRight: 4,
+    paddingLeft: 6,
     flexDirection: "row",
     alignItems: "flex-end",
-    gap: spacing.x4,
+    gap: 6,
   },
   input: {
     flex: 1,
     minWidth: 0,
-    paddingLeft: 10,
   },
-  send: {
-    width: 44,
-    height: 44,
-    borderRadius: 10,
-    backgroundColor: colors.accentFill,
+  round: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
-    margin: 2,
+    marginBottom: 3,
+  },
+  stop: {
+    backgroundColor: "rgba(240,132,154,0.16)",
+  },
+  send: {
+    backgroundColor: "#e9e7f3",
   },
   sendDisabled: {
-    opacity: 0.4,
+    opacity: 0.35,
   },
   pressed: {
     opacity: 0.7,

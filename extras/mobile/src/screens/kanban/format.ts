@@ -12,6 +12,15 @@ export function noteAge(ms: number | null, now: number): string {
   return ago(ms, now);
 }
 
+/** A note's clock time, as the card sheet shows it ("10:26"). */
+export function clockTime(ms: number | null): string {
+  if (!ms) return '';
+  const date = new Date(ms);
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${hours}:${minutes}`;
+}
+
 export function authorLabel(author: string): string {
   if (author === 'you') return 'You';
   return author || '?';

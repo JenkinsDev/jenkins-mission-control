@@ -89,3 +89,22 @@ export function answerLabels(
   if (Array.isArray(answer)) return answer.filter((value) => typeof value === "string");
   return typeof answer === "string" ? [answer] : [];
 }
+
+const PROGRAM_LABELS: Record<string, string> = {
+  claude: "Claude",
+  codex: "Codex",
+  opencode: "OpenCode",
+  antigravity: "Antigravity",
+  cursor: "Cursor",
+  grok: "Grok",
+};
+
+/** The name a turn card's head gives the agent's program, or "" when it isn't known. */
+export function programLabel(program: string | null | undefined): string {
+  const value = (program ?? "").trim().toLowerCase();
+  if (!value) return "";
+  for (const [key, label] of Object.entries(PROGRAM_LABELS)) {
+    if (value.startsWith(key)) return label;
+  }
+  return "";
+}

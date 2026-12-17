@@ -1,218 +1,269 @@
-import { memo, useCallback, useEffect, useRef } from 'react';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Animated, {
-  scrollTo,
-  useAnimatedReaction,
-  useAnimatedRef,
-  useAnimatedScrollHandler,
-  useSharedValue,
-  withTiming,
-  type SharedValue,
-} from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  PanResponder,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ScrollViewInstance,
+} from 'react-native';
 
+import { useShell } from '../../app/shell';
 import type { Terminal } from '../../core/protocol.ts';
-import { colors, spacing, typography, usePageInsets } from '../../ui/index';
-import { agentView } from './agent.ts';
+import { fontFamilies, rd } from '../../ui/index';
+import { cardAgent } from './agent.ts';
+import { cardCountText } from './board.ts';
 import { CardTile } from './CardTile';
 import type { BoardModel } from './graph.ts';
-import { afterLabel } from './model.ts';
+import { cardsByPriority, waitingOn } from './model.ts';
 import type { CardSummary } from './types.ts';
 
-export interface Lane {
-  key: string;
-  label: string;
+export interface LaneColumn {
+  id: number;
+  name: string;
+  done: boolean;
+  color: string;
   cards: CardSummary[];
 }
 
 export interface LanesProps {
-  lanes: Lane[];
-  index: number;
-  onIndex: (index: number) => void;
-  /** Where the header ends when it is fully shown. */
-  top: number;
-  /** How far the header is pushed up, from 0 to `hideBy`. */
-  hidden: SharedValue<number>;
-  hideBy: number;
+  columns: LaneColumn[];
   model: BoardModel;
-  showColumn: boolean;
-  emptyText: string;
   terminals: Map<string, Terminal>;
-  canEdit: boolean;
   onOpenCard: (card: CardSummary) => void;
-  onMoveCard: (card: CardSummary) => void;
 }
 
-interface LaneListProps extends Pick<
-  LanesProps,
-  'top' | 'hidden' | 'hideBy' | 'model' | 'showColumn' | 'terminals' | 'canEdit' | 'onOpenCard' | 'onMoveCard'
-> {
-  lane: Lane;
-  at: number;
-  width: number;
-  /** The column under the finger. It moves the header and the others follow. */
-  leader: SharedValue<number>;
+const GAP = 14;
+const EDGE = 14;
+const COLUMN_INSET = 30;
+
+/** The mock's 390 wide phone gives a 332 wide column: content width minus 30. */
+export function columnWidthFor(width: number): number {
+  return width - EDGE * 2 - COLUMN_INSET;
 }
 
-const LaneList = memo(function LaneList({
-  lane,
-  at,
-  width,
-  leader,
-  top,
-  hidden,
-  hideBy,
-  model,
-  showColumn,
-  terminals,
-  canEdit,
-  onOpenCard,
-  onMoveCard,
-}: LaneListProps) {
-  const insets = usePageInsets();
-  const { height } = useWindowDimensions();
-  const list = useAnimatedRef<Animated.FlatList<CardSummary>>();
-  const offset = useSharedValue(0);
+export function Lanes({ columns, model, terminals, onOpenCard }: LanesProps) {
+  const shell = useShell();
+  const shellRef = useRef(shell);
+  shellRef.current = shell;
+  const { width } = useWindowDimensions();
+  const columnWidth = columnWidthFor(width);
+  const step = columnWidth + GAP;
+  const initialIndex = columns.length > 1 ? 1 : 0;
+  const [activeIndex, setActiveIndex] = useState(initialIndex);
+  const [initialOffset] = useState(initialIndex * step);
+  const [viewportHeight, setViewportHeight] = useState(0);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const reportedRef = useRef(initialIndex);
+  const goingRef = useRef<number | null>(null);
+  const atFirstRef = useRef(initialIndex === 0);
 
-  const onScroll = useAnimatedScrollHandler({
-    onBeginDrag: () => {
-      leader.value = at;
-    },
-    onScroll: (event) => {
-      offset.value = event.contentOffset.y;
-      if (leader.value === at) hidden.value = Math.min(hideBy, Math.max(0, offset.value));
-    },
-  });
-  // Keeps the top of this column against the header while another one scrolls.
-  useAnimatedReaction(
-    () => hidden.value,
-    (now) => {
-      if (leader.value === at || leader.value < 0) return;
-      const to = now < hideBy ? now : Math.max(hideBy, offset.value);
-      if (Math.abs(to - offset.value) > 0.5) scrollTo(list, 0, to, false);
-    },
-    [at, hideBy],
+  const last = Math.max(0, columns.length - 1);
+  const sorted = useMemo(
+    () => columns.map((column) => ({ ...column, cards: cardsByPriority(column.cards) })),
+    [columns],
   );
 
-  const renderItem = useCallback(
-    ({ item }: { item: CardSummary }) => {
-      const agent = agentView(item.agent, terminals);
-      return (
-        <CardTile
-          card={item}
-          column={showColumn ? model.byId.get(item.id)?.column : undefined}
-          waiting={afterLabel(model, item.id)}
-          agentName={agent?.live ? agent.name : null}
-          agentStatus={agent?.live ? agent.status : null}
-          agentLive={Boolean(agent?.live)}
-          agentEnded={Boolean(agent && !agent.live)}
-          disabled={!canEdit}
-          onPress={onOpenCard}
-          onLongPress={onMoveCard}
-        />
-      );
-    },
-    [canEdit, model, onMoveCard, onOpenCard, showColumn, terminals],
+  const report = (offsetX: number) => {
+    const next = Math.min(last, Math.max(0, Math.round(offsetX / step)));
+    if (goingRef.current !== null) {
+      if (next !== goingRef.current) return;
+      goingRef.current = null;
+      reportedRef.current = next;
+      atFirstRef.current = next === 0;
+      setActiveIndex(next);
+      return;
+    }
+    if (next !== reportedRef.current) {
+      reportedRef.current = next;
+      atFirstRef.current = next === 0;
+      setActiveIndex(next);
+    }
+  };
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    report(event.nativeEvent.contentOffset.x);
+  };
+  const onTab = (index: number) => {
+    const next = Math.min(last, Math.max(0, index));
+    if (next === reportedRef.current) {
+      goingRef.current = null;
+      atFirstRef.current = next === 0;
+      setActiveIndex(next);
+      scrollRef.current?.scrollTo({ x: next * step, y: 0, animated: true });
+      return;
+    }
+    reportedRef.current = next;
+    goingRef.current = next;
+    atFirstRef.current = next === 0;
+    setActiveIndex(next);
+    scrollRef.current?.scrollTo({ x: next * step, y: 0, animated: true });
+  };
+
+  useEffect(() => {
+    if (activeIndex <= last) return;
+    reportedRef.current = last;
+    goingRef.current = null;
+    atFirstRef.current = last === 0;
+    setActiveIndex(last);
+  }, [activeIndex, last]);
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        // Pulling right from the first column hands the swipe to Environments.
+        onMoveShouldSetPanResponderCapture: (_, gesture) =>
+          atFirstRef.current &&
+          gesture.dx > 12 &&
+          Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2,
+        onPanResponderRelease: (_, gesture) => {
+          if (gesture.dx > 50 || gesture.vx > 0.4) shellRef.current.goTo(1);
+        },
+      }),
+    [],
   );
+
+  const onViewportLayout = (event: LayoutChangeEvent) => {
+    setViewportHeight(event.nativeEvent.layout.height);
+  };
+  const columnHeight = Math.max(0, viewportHeight - 10);
 
   return (
-    <View style={{ width, paddingHorizontal: spacing.screenEdge }}>
-      <Animated.FlatList
-        ref={list}
-        data={lane.cards}
-        keyExtractor={(card) => card.id}
-        renderItem={renderItem}
+    <View style={styles.root} {...panResponder.panHandlers}>
+      <ScrollView
+        ref={scrollRef}
+        horizontal
+        style={styles.columnsScroll}
+        contentContainerStyle={styles.columnsContent}
+        onLayout={onViewportLayout}
         onScroll={onScroll}
         scrollEventThrottle={16}
-        ListEmptyComponent={<Text style={styles.empty}>No cards</Text>}
-        // Tall enough that even a short column can push the header away.
-        contentContainerStyle={{
-          paddingTop: top,
-          paddingBottom: insets.paddingBottom,
-          minHeight: height + hideBy,
+        onScrollBeginDrag={() => {
+          goingRef.current = null;
         }}
-        showsVerticalScrollIndicator={false}
-      />
+        onMomentumScrollEnd={onScroll}
+        contentOffset={{ x: initialOffset, y: 0 }}
+        snapToInterval={step}
+        decelerationRate="fast"
+        showsHorizontalScrollIndicator={false}
+      >
+        {sorted.map((column, index) => (
+          <View key={column.id} style={{ width: columnWidth, height: columnHeight }}>
+            <Pressable
+              style={[
+                styles.tab,
+                { borderBottomColor: index === activeIndex ? column.color : 'rgba(255,255,255,0.06)' },
+              ]}
+              onPress={() => onTab(index)}
+              accessibilityRole="button"
+              accessibilityLabel={`${column.name}, ${cardCountText(column.cards.length)}`}
+              accessibilityState={{ selected: index === activeIndex }}
+            >
+              <View style={styles.tabNameRow}>
+                <View style={[styles.tabDot, { backgroundColor: column.color }]} />
+                <Text
+                  style={[styles.tabName, { color: index === activeIndex ? rd.text : rd.dim }]}
+                  numberOfLines={1}
+                >
+                  {column.name}
+                </Text>
+              </View>
+              <Text style={styles.tabCount}>{cardCountText(column.cards.length)}</Text>
+            </Pressable>
+            <ScrollView
+              style={styles.columnScroll}
+              contentContainerStyle={styles.columnContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {column.cards.length ? (
+                column.cards.map((card) => (
+                  <CardTile
+                    key={card.id}
+                    card={card}
+                    color={column.color}
+                    agent={cardAgent(card.agent, terminals)}
+                    waiting={waitingOn(model, card.id)}
+                    showAgent={!column.done}
+                    onPress={onOpenCard}
+                  />
+                ))
+              ) : (
+                <Text style={styles.empty}>No cards here.</Text>
+              )}
+            </ScrollView>
+          </View>
+        ))}
+      </ScrollView>
     </View>
-  );
-});
-
-/** Columns of cards side by side. Swipe sideways to change column, up and down inside one. */
-export function Lanes({ lanes, index, onIndex, emptyText, top, ...shared }: LanesProps) {
-  const { width } = useWindowDimensions();
-  const pager = useRef<Animated.ScrollView>(null);
-  const across = useSharedValue(index * width);
-  const leader = useSharedValue(-1);
-
-  const latest = useRef(onIndex);
-  latest.current = onIndex;
-  const reached = useRef(index);
-  const going = useRef<number | null>(null); // a chosen column the scroll is still on its way to
-  const report = useCallback((next: number) => {
-    if (going.current !== null && next !== going.current) return;
-    going.current = null;
-    reached.current = next;
-    latest.current(next);
-  }, []);
-  const last = lanes.length - 1;
-  useAnimatedReaction(
-    () => Math.min(last, Math.max(0, Math.round(across.value / width))),
-    (next, previous) => {
-      if (previous !== null && next !== previous) scheduleOnRN(report, next);
-    },
-    [last, width],
-  );
-  useEffect(() => {
-    if (index === reached.current) return;
-    reached.current = index;
-    going.current = index;
-    pager.current?.scrollTo({ x: index * width, animated: true });
-  }, [index, width]);
-
-  // New columns start at the top, so the header has to be there too.
-  useEffect(() => {
-    shared.hidden.value = withTiming(0, { duration: 200 });
-  }, [shared.hidden]);
-
-  const grab = useCallback(
-    (at: number) => {
-      going.current = null;
-      report(at);
-    },
-    [report],
-  );
-  const onScroll = useAnimatedScrollHandler({
-    onBeginDrag: () => {
-      scheduleOnRN(grab, Math.min(last, Math.max(0, Math.round(across.value / width))));
-    },
-    onScroll: (event) => {
-      across.value = event.contentOffset.x;
-    },
-  });
-
-  if (!lanes.length) return <Text style={[styles.empty, { marginTop: top }]}>{emptyText}</Text>;
-  return (
-    <Animated.ScrollView
-      ref={pager}
-      horizontal
-      onScroll={onScroll}
-      scrollEventThrottle={16}
-      pagingEnabled
-      contentOffset={{ x: index * width, y: 0 }}
-      showsHorizontalScrollIndicator={false}
-    >
-      {lanes.map((lane, at) => (
-        <LaneList key={lane.key} lane={lane} at={at} width={width} leader={leader} top={top} {...shared} />
-      ))}
-    </Animated.ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    minHeight: 0,
+  },
+  // Each column's name sits on top of its own lane, so it moves with the cards.
+  tab: {
+    paddingTop: 6,
+    paddingBottom: 9,
+    paddingHorizontal: 2,
+    marginBottom: 8,
+    borderBottomWidth: 2,
+  },
+  tabNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  tabDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    flexShrink: 0,
+  },
+  tabName: {
+    flexShrink: 1,
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 15,
+    lineHeight: 19,
+  },
+  tabCount: {
+    marginTop: 3,
+    paddingLeft: 16,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.faint,
+  },
+  columnsScroll: {
+    flex: 1,
+    minHeight: 0,
+  },
+  columnsContent: {
+    paddingTop: 10,
+    paddingHorizontal: 14,
+    gap: GAP,
+  },
+  columnScroll: {
+    flex: 1,
+  },
+  columnContent: {
+    paddingBottom: 110,
+    gap: 8,
+  },
   empty: {
-    ...typography.small,
-    color: colors.dim,
-    textAlign: 'center',
-    padding: spacing.x24,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    backgroundColor: rd.card,
+    fontFamily: fontFamilies.regular,
+    fontSize: 14,
+    lineHeight: 18,
+    color: rd.dim,
   },
 });

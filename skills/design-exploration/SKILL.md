@@ -24,7 +24,7 @@ Visual work starts as an exploration, not in the project.
 ## Building the chosen design
 - Use the project's own components, tokens and fonts. Take exact values
   from the chosen mock; don't guess.
-- Motion is subtle and eased: no springs, overshoot, sway, or entrances
-  that replay.
+- Motion is eased and quick. Light springs are fine on things you touch;
+  nothing wobbles, and entrances don't replay.
 - Nothing that looks machine-made: no purple gradients, gradient text,
   decorative glyphs or filler copy.

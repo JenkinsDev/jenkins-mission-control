@@ -9,15 +9,23 @@ import { editOf, refreshEdit, type CardEdit } from './edit.ts';
 import { priorityValue } from './model.ts';
 import type { Board, Card, LinkKind } from './types.ts';
 
-export function useCardData(cardId: string) {
+export function useCardData(cardId: string, environmentId?: string | null) {
   const core = useCore();
   const nav = useNav();
   const snapshot = useKanban();
   const machines = useInbox().machines;
-  const envId = snapshot.environment?.id ?? null;
-  const machineId = envId ?? machines[0]?.id ?? null;
+  const fallbackId = snapshot.environment?.id ?? machines[0]?.id ?? null;
+  const machineId = environmentId ?? fallbackId;
   const connection = useConnection(machineId);
-  const api = useMemo(() => createKanbanApi(core.kanban.request), [core]);
+  const boardMachine = snapshot.boards.find((machine) => machine.id === machineId) ?? null;
+  const machineAvailable = boardMachine ? boardMachine.online : snapshot.available;
+  const api = useMemo(
+    () =>
+      createKanbanApi((method, path, body) =>
+        core.kanban.requestOn(machineId ?? '', method, path, body),
+      ),
+    [core, machineId],
+  );
 
   const [card, setCard] = useState<Card | null>(null);
   const [board, setBoard] = useState<Board | null>(null);
@@ -38,10 +46,13 @@ export function useCardData(cardId: string) {
   const [sheetError, setSheetError] = useState<string | null>(null);
   const loadSeq = useRef(0);
 
-  const online = snapshot.available && !requestOffline;
+  const online = machineAvailable && !requestOffline;
   const needsPairing = connection?.status === 'unauthorised';
   const envName =
-    snapshot.environment?.name ?? connection?.environment.name ?? 'The kanban machine';
+    boardMachine?.name ??
+    snapshot.environment?.name ??
+    connection?.environment.name ??
+    'The kanban machine';
   const seenAt = connection?.seenAt ?? null;
   const canAct = online && Boolean(card) && !notFound;
   const canEdit = canAct && !card?.archived;
@@ -88,9 +99,9 @@ export function useCardData(cardId: string) {
   );
 
   useEffect(() => {
-    if (!snapshot.available || !envId) return;
+    if (!machineAvailable || !machineId) return;
     void load();
-  }, [snapshot.available, snapshot.rev, snapshot.epoch, envId, retryTick, load]);
+  }, [machineAvailable, snapshot.rev, snapshot.epoch, machineId, retryTick, load]);
 
   const terminals = useMemo(
     () => terminalMap(connection?.state?.terminals),
@@ -367,17 +378,17 @@ export function useCardData(cardId: string) {
   }, [api, busy, card, nav]);
 
   const openAgent = useCallback(() => {
-    if (!card?.agent || !agent?.live || !envId) return;
-    nav.agent({ environment: envId, terminal: card.agent });
-  }, [agent, card, envId, nav]);
+    if (!card?.agent || !agent?.live || !machineId) return;
+    nav.agent({ environment: machineId, terminal: card.agent });
+  }, [agent, card, machineId, nav]);
 
   const startAgent = useCallback(() => {
     if (!card || !canEdit) return;
     const params: NewParams = { message: cardBrief(card) };
-    if (envId) params.environment = envId;
+    if (machineId) params.environment = machineId;
     if (board?.project.folder) params.folder = board.project.folder;
     nav.newAgent(params);
-  }, [board, canEdit, card, envId, nav]);
+  }, [board, canEdit, card, machineId, nav]);
 
   const clearSheetError = useCallback(() => setSheetError(null), []);
   const clearActionError = useCallback(() => setActionError(null), []);
@@ -405,11 +416,11 @@ export function useCardData(cardId: string) {
     clearSheetError,
     online,
     needsPairing,
-    envId,
+    envId: machineId,
     machines,
     envName,
     seenAt,
-    snapshotAvailable: snapshot.available,
+    snapshotAvailable: machineAvailable,
     canAct,
     canEdit,
     agent,

@@ -31,6 +31,10 @@
 //   hc.terminal.pause(stream) -> {}           // hold output credit; data still arrives
 //   hc.terminal.resume(stream) -> {}          // send the held credit in one go
 //   hc.space.rename({id, name}) -> {}
+//   hc.space.create({name?, folder?}) -> {space, tab, terminal, named}
+//     Starts a login shell in a new space. `named` is false when Herdr had not
+//     taken the space in within about 5 seconds, so the name and folder were
+//     not written.
 //   hc.tab.rename({id, name}) -> {}
 //   hc.folders.search({query}) -> {folders: [{path, name, git}]}
 //   hc.terminalInfo(address) -> {terminal, pid, cwd, chat, title, startedAt} or null
@@ -63,7 +67,13 @@ export function createHc({ socketPath, sharedPath, log, lookups } = {}) {
   const client = createClient({ socketPath, log });
   const terminals = createTerminals({ client, log });
   const state = createState({ client, sharedPath, log, lookups });
-  const actions = createActions({ client, terminals, log, getStarters: () => state.starters() });
+  const actions = createActions({
+    client,
+    terminals,
+    log,
+    getStarters: () => state.starters(),
+    onState: (fn) => state.onState(fn),
+  });
   const menus = createMenus({ client });
   return {
     agent: {
@@ -84,7 +94,7 @@ export function createHc({ socketPath, sharedPath, log, lookups } = {}) {
       pause: terminals.pause,
       resume: terminals.resume,
     },
-    space: { rename: actions.spaceRename },
+    space: { rename: actions.spaceRename, create: actions.spaceCreate },
     tab: { rename: actions.tabRename },
     folders: { search: actions.foldersSearch },
     terminalInfo: (address) => state.terminalInfo(address),

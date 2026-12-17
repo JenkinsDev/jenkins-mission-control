@@ -1,8 +1,8 @@
 import { memo } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { OutboxItem } from "../../core/outbox.ts";
-import { Button, colors, radii, spacing, typography } from "../../ui";
+import { fontFamilies, rd } from "../../ui";
 
 export interface OutboxBubbleProps {
   item: OutboxItem;
@@ -27,61 +27,95 @@ export const OutboxBubble = memo(function OutboxBubble({
 }: OutboxBubbleProps) {
   const showActions = item.state !== "sending";
   return (
-    <View style={styles.bubble}>
-      <Text style={styles.text}>{item.text}</Text>
+    <View style={styles.wrap}>
+      <View style={[styles.bubble, item.state === "failed" ? styles.bubbleFailed : null]}>
+        <Text style={styles.text}>{item.text}</Text>
+      </View>
       <Text style={[styles.status, item.state === "failed" ? styles.failed : null]}>
         {statusText(item)}
       </Text>
       {showActions ? (
         <View style={styles.actions}>
-          <Button
-            label="Retry"
-            variant="plain"
+          <Pressable
+            style={[styles.action, !canRetry ? styles.disabled : null]}
             disabled={!canRetry}
             onPress={() => onRetry(item.clientId)}
+            accessibilityRole="button"
+            hitSlop={6}
+          >
+            <Text style={styles.actionText}>Retry</Text>
+          </Pressable>
+          <Pressable
             style={styles.action}
-          />
-          <Button
-            label="Remove"
-            variant="plain"
             onPress={() => onRemove(item.clientId)}
-            style={styles.action}
-          />
+            accessibilityRole="button"
+            hitSlop={6}
+          >
+            <Text style={styles.actionText}>Remove</Text>
+          </Pressable>
         </View>
       ) : null}
     </View>
   );
 });
 
+// Your message before the agent has it: the same bubble as a sent one, a little faded, with
+// its state under it.
 const styles = StyleSheet.create({
+  wrap: {
+    alignItems: "flex-end",
+    marginTop: 10,
+    marginBottom: 10,
+  },
   bubble: {
-    alignSelf: "flex-end",
-    maxWidth: 286,
-    backgroundColor: "#3a3468",
-    borderRadius: 12,
-    borderBottomRightRadius: 4,
+    maxWidth: "82%",
+    backgroundColor: "rgba(134,170,240,0.11)",
+    borderWidth: 1,
+    borderColor: "rgba(134,170,240,0.16)",
+    borderRadius: 18,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    marginBottom: spacing.x16,
+  },
+  bubbleFailed: {
+    borderColor: "rgba(240,132,154,0.35)",
   },
   text: {
-    ...typography.body,
-    color: colors.text,
+    fontFamily: fontFamilies.regular,
+    fontSize: 15,
+    lineHeight: 21,
+    color: rd.muted,
   },
   status: {
-    ...typography.small,
-    color: colors.muted,
-    marginTop: 6,
+    marginTop: 5,
+    marginRight: 4,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12,
+    lineHeight: 16,
+    color: rd.faint,
   },
   failed: {
-    color: colors.blocked,
+    color: rd.needs,
   },
   actions: {
     flexDirection: "row",
-    gap: spacing.x8,
-    marginTop: spacing.x8,
+    gap: 8,
+    marginTop: 6,
   },
   action: {
-    paddingHorizontal: 12,
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: 9,
+    backgroundColor: "rgba(255,255,255,0.07)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  actionText: {
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 13.5,
+    lineHeight: 17,
+    color: rd.text,
+  },
+  disabled: {
+    opacity: 0.45,
   },
 });

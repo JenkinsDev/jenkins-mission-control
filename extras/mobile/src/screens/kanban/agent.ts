@@ -36,3 +36,30 @@ export function agentView(
     live: true,
   };
 }
+
+/** What a board card shows for its agent: the terminal's title, message and status. */
+export interface CardAgent {
+  address: string;
+  title: string;
+  message: string | null;
+  status: Terminal['status'];
+  live: boolean;
+}
+
+export function cardAgent(
+  address: string | null,
+  terminals: Map<string, Terminal>,
+): CardAgent | null {
+  if (!address) return null;
+  const terminal = terminals.get(address);
+  if (!terminal) {
+    return { address, title: address, message: null, status: null, live: false };
+  }
+  return {
+    address,
+    title: terminal.title || terminal.name || address,
+    message: terminal.message ?? null,
+    status: terminal.status,
+    live: true,
+  };
+}

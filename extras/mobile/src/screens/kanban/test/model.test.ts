@@ -17,6 +17,10 @@ import {
   cardDeleteNote,
   projectDeleteNote,
   waitingText,
+  cardsByPriority,
+  cardMatches,
+  waitingOn,
+  holdsUp,
 } from '../model.ts';
 import { cardModel } from '../model.ts';
 import type { Board, Card, CardSummary, Priority } from '../types.ts';
@@ -86,6 +90,34 @@ test('dependency groups show first work on top, singles after', () => {
   const model = cardModel(boardFixture());
   assert.equal(isFirstWork(model, 'A'), true);
   assert.equal(isFirstWork(model, 'D'), false);
+});
+
+test('cards sort by priority with no-priority last and board order kept in a tie', () => {
+  const cards = [
+    { ...summary('N1', 1, 0), priority: null },
+    summary('L1', 1, 1, 'low'),
+    summary('U1', 1, 2, 'urgent'),
+    summary('H1', 1, 3, 'high'),
+    summary('H2', 1, 4, 'high'),
+  ];
+  assert.deepEqual(cardsByPriority(cards).map((card) => card.id), ['U1', 'H1', 'H2', 'L1', 'N1']);
+});
+
+test('card search matches title, card number and agent title, ignoring case', () => {
+  const card = { id: 'VO-17', title: 'Compare portfolio construction' };
+  assert.equal(cardMatches(card, '', null), true);
+  assert.equal(cardMatches(card, 'PORTFOLIO', null), true);
+  assert.equal(cardMatches(card, 'vo-17', null), true);
+  assert.equal(cardMatches(card, 'research lead', 'Research lead'), true);
+  assert.equal(cardMatches(card, 'research lead', 'Other agent'), false);
+});
+
+test('waiting on and holds up are the unfinished needs links', () => {
+  const model = cardModel(boardFixture());
+  assert.deepEqual(waitingOn(model, 'D'), ['A']);
+  assert.deepEqual(waitingOn(model, 'A'), []);
+  assert.deepEqual(holdsUp(model, 'A'), ['D']);
+  assert.deepEqual(holdsUp(model, 'B'), ['E']);
 });
 
 test('links split by kind and the search skips taken and done cards', () => {

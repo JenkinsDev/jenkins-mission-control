@@ -1,11 +1,15 @@
 import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useCore } from '../../app/hooks.ts';
 import type { FolderInfo, FoldersSearchResult } from '../../core/protocol.ts';
-import { Button, Field, Icon, Skeleton, colors } from '../../ui';
+import { Icon, Skeleton } from '../../ui';
+import { fontFamilies } from '../../ui/theme';
+import { rd } from '../../ui/tokens';
+import { FormLabel, FormText, formStyles } from '../plus/formParts';
 import { createFolderSearch } from './search.ts';
-import { styles } from './styles.ts';
+
+// Find a folder in the + sheet's New agent form: a search field and rows like the sheet's .ch rows.
 
 interface FolderRowProps {
   folder: FolderInfo;
@@ -16,21 +20,22 @@ const FolderRow = memo(function FolderRow({ folder, onPick }: FolderRowProps) {
   const press = useCallback(() => onPick(folder), [onPick, folder]);
   return (
     <Pressable
-      style={({ pressed }) => [styles.listRow, pressed ? styles.listRowPressed : null]}
+      style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
       onPress={press}
       accessibilityRole="button"
       accessibilityLabel={`${folder.name}, ${folder.path}`}
     >
-      <Icon name="folder" color={colors.text} />
-      <View style={styles.listBody}>
-        <Text style={styles.listName} numberOfLines={1} ellipsizeMode="tail">
+      <View style={styles.icon}>
+        <Icon name="folder" size={20} color={rd.text} />
+      </View>
+      <View style={styles.body}>
+        <Text style={styles.name} numberOfLines={1} ellipsizeMode="tail">
           {folder.name}
         </Text>
-        <Text style={styles.listDetail} numberOfLines={1} ellipsizeMode="middle">
+        <Text style={styles.path} numberOfLines={1} ellipsizeMode="middle">
           {folder.path}
         </Text>
       </View>
-      <Icon name="ch" size={16} color={colors.dim} />
     </Pressable>
   );
 });
@@ -91,35 +96,37 @@ export function FolderSearchPanel({
 
   let content;
   if (disabled) {
-    content = <Text style={styles.hint}>This machine is offline.</Text>;
+    content = <FormText>This machine is offline.</FormText>;
   } else if (snapshot.status === 'idle') {
-    content = <Text style={styles.hint}>Type a folder name or path.</Text>;
+    content = <FormText>Type a folder name or path.</FormText>;
   } else if (snapshot.status === 'loading') {
     content = (
-      <View style={styles.folderResults}>
-        <Skeleton height={42} />
-        <Skeleton height={42} />
+      <View>
+        <Skeleton height={70} style={styles.skeleton} />
+        <Skeleton height={70} style={styles.skeleton} />
       </View>
     );
   } else if (snapshot.status === 'error') {
     content = (
       <>
-        <Text style={styles.error}>
+        <FormText tone="error">
           {`Could not search folders: ${snapshot.error ?? 'unknown error'}`}
-        </Text>
-        <Button
-          label="Try again"
-          variant="plain"
+        </FormText>
+        <Pressable
+          style={[formStyles.segButton, styles.retry]}
           onPress={() => controller.retry()}
-          style={styles.retryButton}
-        />
+          accessibilityRole="button"
+          accessibilityLabel="Try again"
+        >
+          <Text style={formStyles.segText}>Try again</Text>
+        </Pressable>
       </>
     );
   } else if (snapshot.folders.length === 0) {
-    content = <Text style={styles.hint}>{`No folder matches "${snapshot.query}".`}</Text>;
+    content = <FormText>{`No folder matches "${snapshot.query}".`}</FormText>;
   } else {
     content = (
-      <View style={styles.folderResults}>
+      <View>
         {snapshot.folders.map((folder) => (
           <FolderRow key={folder.path} folder={folder} onPick={pick} />
         ))}
@@ -129,15 +136,70 @@ export function FolderSearchPanel({
 
   return (
     <View>
-      <Field
-        label="Folder"
+      <FormLabel>Folder</FormLabel>
+      <TextInput
+        style={[formStyles.input, disabled ? formStyles.disabled : null]}
         placeholder="Folder name or path"
+        placeholderTextColor={rd.faint}
         value={input}
         onChangeText={change}
         editable={!disabled}
-        literal
+        autoCapitalize="none"
+        autoCorrect={false}
+        spellCheck={false}
+        accessibilityLabel="Folder"
       />
       {content}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  // The sheet's .ch row: 14 padding, 12 radius, 8 apart, a 42 dp icon box.
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    width: '100%',
+    padding: 14,
+    marginTop: 8,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+  },
+  rowPressed: {
+    opacity: 0.75,
+  },
+  icon: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  body: {
+    flex: 1,
+    minWidth: 0,
+  },
+  name: {
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 15.5,
+    lineHeight: 21,
+    color: rd.text,
+  },
+  path: {
+    marginTop: 2,
+    fontFamily: fontFamilies.regular,
+    fontSize: 13,
+    lineHeight: 18,
+    color: rd.dim,
+  },
+  skeleton: {
+    marginTop: 8,
+    borderRadius: 12,
+  },
+  retry: {
+    alignSelf: 'flex-start',
+    marginTop: 10,
+  },
+});

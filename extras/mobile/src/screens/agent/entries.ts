@@ -1,10 +1,22 @@
 import type { OutboxItem } from "../../core/outbox.ts";
 import type { ChatItem, ToolInfo, Terminal } from "../../core/protocol.ts";
 
+/**
+ * One row of the chat list. Everything the agent does between two messages to it is a turn,
+ * drawn as one card: a `head` row opens the card and the turn's rows follow it with `card`
+ * set. `end` marks the row that closes the card. Each row stays its own list cell, so long
+ * turns are still virtualised.
+ */
 export type ChatEntry =
-  | { type: "item"; key: string; item: ChatItem }
-  | { type: "tools"; key: string; items: ChatItem[]; summary: string }
+  | { type: "item"; key: string; item: ChatItem; card: boolean; end: boolean }
+  | { type: "tools"; key: string; items: ChatItem[]; summary: string; card: boolean; end: boolean }
+  | { type: "head"; key: string; at: number }
   | { type: "outbox"; key: string; item: OutboxItem };
+
+/** Messages to the agent: yours, and other agents'. They sit outside the turn cards. */
+function opensTurn(item: ChatItem): boolean {
+  return item.kind === "user" || item.kind === "agent" || item.kind === "notice";
+}
 
 type ToolCategory = "read" | "edited" | "ran" | "other";
 
@@ -100,17 +112,31 @@ export function buildEntries(
 ): ChatEntry[] {
   const entries: ChatEntry[] = [];
   let tools: ChatItem[] = [];
+  // The turn's last row so far, which closes the card if nothing follows it.
+  let lastInTurn: { end: boolean } | null = null;
+
+  const pushInTurn = (first: ChatItem, entry: Extract<ChatEntry, { card: boolean }>) => {
+    if (!lastInTurn) entries.push({ type: "head", key: `h:${first.id}`, at: first.at });
+    entries.push(entry);
+    lastInTurn = entry;
+  };
+  const closeTurn = () => {
+    if (lastInTurn) lastInTurn.end = true;
+    lastInTurn = null;
+  };
 
   const flushTools = () => {
     if (tools.length === 1) {
       const single = tools[0];
-      entries.push({ type: "item", key: `i:${single.id}`, item: single });
+      pushInTurn(single, { type: "item", key: `i:${single.id}`, item: single, card: true, end: false });
     } else if (tools.length > 1) {
-      entries.push({
+      pushInTurn(tools[0], {
         type: "tools",
         key: `t:${tools[0].id}`,
         items: tools,
         summary: summariseToolRun(tools),
+        card: true,
+        end: false,
       });
     }
     tools = [];
@@ -122,9 +148,15 @@ export function buildEntries(
       continue;
     }
     flushTools();
-    entries.push({ type: "item", key: `i:${item.id}`, item });
+    if (opensTurn(item)) {
+      closeTurn();
+      entries.push({ type: "item", key: `i:${item.id}`, item, card: false, end: false });
+    } else {
+      pushInTurn(item, { type: "item", key: `i:${item.id}`, item, card: true, end: false });
+    }
   }
   flushTools();
+  closeTurn();
 
   const pending = outbox
     .filter((item) => item.environment === environment && item.terminal === terminal)

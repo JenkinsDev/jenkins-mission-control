@@ -178,3 +178,11 @@ test("bare URLs and angle autolinks become links", () => {
   assert.equal(code.some((part) => part.type === "link"), false);
   assert.ok(code.some((part) => part.type === "code"));
 });
+
+test("parseMarkdownCached gives the same blocks as parseMarkdown, and reuses them", async () => {
+  const { parseMarkdown, parseMarkdownCached } = await import("../markdown.ts");
+  const text = "**Done.**\n\n- one\n- two";
+  const first = parseMarkdownCached(text);
+  assert.deepEqual(first, parseMarkdown(text));
+  assert.equal(parseMarkdownCached(text), first);
+});

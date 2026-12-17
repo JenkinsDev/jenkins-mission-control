@@ -112,6 +112,7 @@ desktop its size back. Revoking a device ends its open connections.
 | `terminal.resize` | `{stream, cols, rows}` | `{}` |
 | `terminal.close` | `{stream}` | `{}` |
 | `space.rename`, `tab.rename` | `{id, name}` | `{}` |
+| `space.create` | `{name?, folder?}` | `{space, tab, terminal, named}` |
 | `folders.search` | `{query}` | `{folders: [{path, name, git}]}` |
 | `kanban.request` | `{method, path, body?}` | `{status, body}` |
 | `usage.get` | | the file `~/.local/state/herdr/usage.json`, or null |
@@ -185,6 +186,20 @@ Spaces and tabs come from the core document `herdr-app`, colours from
 `~/.config/herdr-app/shared.json` (`space.colors`), read only. A terminal
 started for a space carries the labels `herdr.space` and `herdr.tab` with
 `keep: true`. An unknown space id makes Herdr create the space.
+
+`space.create` makes a space with one tab that runs a plain shell, because a
+Herdr space always has at least one tab. The shell is `$SHELL -l`, or
+`/bin/sh -l` when `SHELL` is unset, started in `folder` (home when it is left
+out) with new space and tab ids and `keep: true`. `folder` must be an absolute
+path to a folder on that machine, else the call is `invalid`. Herdr gives the
+new space its own name and stored folder when the desktop app takes the
+terminal in, so the bridge waits up to about 5 seconds for the space to appear
+in the `herdr-app` document and then writes the given `name` and `folder` into
+it. `named` is true once they are written, or when neither was given. It is
+false when Herdr had not taken the space in by then, which happens when the
+desktop app is closed on that machine. The space then shows up later with
+Herdr's own name, taken from the folder. Hello lists `space.create` in
+`features`, and a phone hides or disables New space when it is missing.
 
 ### Chat items
 ```

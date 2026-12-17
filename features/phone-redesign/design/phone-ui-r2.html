@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone UI, round 2</title>
+<style>
+@font-face { font-family: Geist; src: url("file:///Users/jenkinsdev/Code/jenkins-mission-control/extras/mobile/assets/fonts/Geist-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: Geist; src: url("file:///Users/jenkinsdev/Code/jenkins-mission-control/extras/mobile/assets/fonts/Geist-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: Geist; src: url("file:///Users/jenkinsdev/Code/jenkins-mission-control/extras/mobile/assets/fonts/Geist-SemiBold.ttf"); font-weight: 600; }
+@font-face { font-family: GeistMono; src: url("file:///Users/jenkinsdev/Code/jenkins-mission-control/extras/mobile/assets/fonts/GeistMono-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: GeistMono; src: url("file:///Users/jenkinsdev/Code/jenkins-mission-control/extras/mobile/assets/fonts/GeistMono-Medium.ttf"); font-weight: 500; }
+:root { --blocked: #fb7185; --working: #5fd3c4; --done: #60a5fa; --idle: #8a8aa8; --ease: cubic-bezier(.2,.7,.2,1); }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; }
+body { background: #1a1a1d; color: #eee; font-family: Geist, system-ui, sans-serif; padding: 32px 28px 60px; }
+header.page { max-width: 1760px; margin: 0 auto 28px; }
+header.page h1 { font-size: 22px; font-weight: 600; }
+header.page p { color: #a0a0a8; font-size: 14px; margin-top: 6px; line-height: 20px; max-width: 920px; }
+.grid { display: flex; flex-wrap: wrap; gap: 36px; justify-content: center; }
+.col { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.cap { width: 390px; }
+.cap b { font-size: 16px; font-weight: 600; }
+.cap span { display: block; color: #a0a0a8; font-size: 13px; line-height: 19px; margin-top: 4px; }
+.cap i { display: block; font-style: normal; color: #d8d8de; font-size: 13px; line-height: 19px; margin-top: 6px; }
+.phone { width: 390px; height: 800px; border-radius: 46px; position: relative; overflow: hidden;
+  box-shadow: 0 0 0 10px #0c0c0e, 0 0 0 11px #333, 0 30px 80px rgba(0,0,0,.5); }
+.sbar { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 28px; font-size: 14px; font-weight: 600; position: relative; z-index: 20; }
+svg.i { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+.sm { flex: 0 0 auto; display: inline-grid; place-items: center; font-weight: 600; color: #111; border-radius: 30%; width: 18px; height: 18px; font-size: 11px; }
+.prog { width: 18px; height: 18px; display: inline-grid; place-items: center; flex: 0 0 auto; }
+.prog img { width: 14px; height: 14px; }
+.prog.codex { font-family: GeistMono; font-size: 10px; font-weight: 500; }
+
+/* chat sheet, shared: slides up from the bottom */
+.chat { position: absolute; inset: 60px 0 0 0; border-radius: 28px 28px 0 0; transform: translateY(105%); transition: transform .45s var(--ease); z-index: 30; padding: 10px 18px; display: flex; flex-direction: column; }
+.phone.open .chat { transform: none; }
+.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.45); opacity: 0; pointer-events: none; transition: opacity .45s var(--ease); z-index: 25; }
+.phone.open .scrim { opacity: 1; pointer-events: auto; }
+.chat .grab { width: 40px; height: 5px; border-radius: 3px; background: currentColor; opacity: .25; align-self: center; margin-bottom: 14px; cursor: pointer; }
+.chat .t { font-size: 20px; font-weight: 600; line-height: 25px; }
+.chat .w { font-size: 13px; opacity: .65; margin-top: 4px; display: flex; gap: 6px; align-items: center; }
+.chat .msgs { display: flex; flex-direction: column; gap: 14px; margin-top: 18px; font-size: 15.5px; line-height: 23px; }
+.chat .me { align-self: flex-end; max-width: 82%; padding: 10px 14px; border-radius: 18px 18px 4px 18px; }
+.chat .tool { font-family: GeistMono; font-size: 12.5px; opacity: .7; }
+.chat .q { font-weight: 600; font-size: 17px; }
+.chat .opts { display: flex; gap: 8px; margin-top: 4px; }
+.chat .opts div { flex: 1; height: 48px; display: grid; place-items: center; font-weight: 600; border-radius: 14px; cursor: pointer; }
+
+/* =========================================================
+   1. NEXT UP  (triage by swipe)
+   ========================================================= */
+.v1 { background: #efece4; color: #17161b; }
+.v1 .head { padding: 6px 22px 0; display: flex; justify-content: space-between; align-items: baseline; }
+.v1 .head .big { font-size: 64px; line-height: 64px; font-weight: 600; letter-spacing: -3px; font-family: GeistMono; transition: opacity .3s; }
+.v1 .head .lab { font-size: 15px; font-weight: 500; line-height: 20px; text-align: right; }
+.v1 .head .lab span { display: block; opacity: .55; font-weight: 400; }
+.v1 .stack { position: absolute; left: 16px; right: 16px; top: 140px; height: 380px; }
+.v1 .q { position: absolute; inset: 0; border-radius: 30px; padding: 22px; display: flex; flex-direction: column; color: #17161b; touch-action: none; cursor: grab; will-change: transform; }
+.v1 .q.anim { transition: transform .45s var(--ease), opacity .45s var(--ease); }
+.v1 .q .loc { display: flex; gap: 8px; align-items: center; font-size: 13.5px; font-weight: 500; }
+.v1 .q .loc .sm { width: 24px; height: 24px; font-size: 13px; background: #17161b !important; color: var(--sc); }
+.v1 .q .loc .age { margin-left: auto; font-family: GeistMono; font-size: 12.5px; opacity: .7; }
+.v1 .q .nm { font-size: 15px; font-weight: 500; margin-top: 22px; opacity: .75; }
+.v1 .q .ask { font-size: 30px; line-height: 34px; font-weight: 600; letter-spacing: -.8px; margin-top: 6px; }
+.v1 .q .ctx { font-family: GeistMono; font-size: 12.5px; line-height: 18px; margin-top: auto; background: rgba(23,22,27,.1); border-radius: 12px; padding: 10px 12px; }
+.v1 .q .stamp { position: absolute; top: 26px; right: 22px; font-weight: 600; font-size: 15px; padding: 6px 12px; border-radius: 10px; border: 2.5px solid #17161b; opacity: 0; transform: rotate(6deg); }
+.v1 .q .stamp.l { left: 22px; right: auto; transform: rotate(-6deg); }
+.v1 .btns { position: absolute; left: 16px; right: 16px; top: 534px; display: flex; gap: 10px; }
+.v1 .btns div { flex: 1; height: 58px; border-radius: 20px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; font-weight: 600; cursor: pointer; transition: transform .15s var(--ease); }
+.v1 .btns div:active { transform: scale(.96); }
+.v1 .btns .no { background: #dcd8cd; }
+.v1 .btns .mid { background: #dcd8cd; flex: .7; }
+.v1 .btns .yes { background: #17161b; color: #efece4; }
+.v1 .hint { position: absolute; left: 0; right: 0; top: 602px; text-align: center; font-size: 12.5px; opacity: .5; }
+.v1 .clear { position: absolute; left: 22px; right: 22px; top: 150px; opacity: 0; transition: opacity .5s var(--ease) .15s; pointer-events: none; }
+.v1.empty .clear { opacity: 1; pointer-events: auto; }
+.v1.empty .btns, .v1.empty .hint { opacity: 0; pointer-events: none; }
+.v1 .clear h3 { font-size: 30px; line-height: 34px; font-weight: 600; letter-spacing: -.8px; }
+.v1 .clear p { font-size: 15px; opacity: .6; margin-top: 6px; }
+.v1 .run { display: flex; align-items: center; gap: 10px; padding: 14px 0; border-bottom: 1.5px solid #dcd8cd; cursor: pointer; }
+.v1 .run .n { font-size: 16px; font-weight: 500; }
+.v1 .run .l { font-size: 13px; opacity: .6; font-family: GeistMono; margin-top: 2px; }
+.v1 .run .tick { margin-left: auto; font-family: GeistMono; font-size: 13px; opacity: .6; }
+.v1 .run:first-of-type { margin-top: 18px; }
+.v1 .dock { position: absolute; left: 0; right: 0; bottom: 0; height: 104px; padding: 12px 18px 30px; display: flex; gap: 8px; }
+.v1 .dock div { flex: 1; border-radius: 18px; display: flex; flex-direction: column; justify-content: center; padding: 0 12px; font-size: 12px; font-weight: 500; background: #e3dfd5; cursor: pointer; }
+.v1 .dock div b { font-family: GeistMono; font-size: 18px; font-weight: 500; }
+.v1 .chat { background: #fbfaf6; color: #17161b; }
+.v1 .chat .me { background: #17161b; color: #efece4; }
+.v1 .chat .opts div { background: #e3dfd5; } .v1 .chat .opts div:first-child { background: #17161b; color: #efece4; }
+
+/* =========================================================
+   2. SPACE DECK  (full-bleed colour, swipe between spaces)
+   ========================================================= */
+.v2 { background: #111; color: #111; }
+.v2 .sbar { color: #111; }
+.v2 .deck { position: absolute; inset: 0; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; scroll-behavior: smooth; }
+.v2 .deck::-webkit-scrollbar { display: none; }
+.v2 .pg { flex: 0 0 100%; height: 100%; scroll-snap-align: start; padding: 54px 24px 140px; overflow-y: auto; scrollbar-width: none; position: relative; }
+.v2 .pg .mach { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; opacity: .7; }
+.v2 .pg .mach svg.i { width: 17px; height: 17px; }
+.v2 .pg h2 { font-size: 50px; line-height: 50px; letter-spacing: -2.4px; font-weight: 600; margin-top: 10px; word-break: break-word; }
+.v2 .pg .fold { font-family: GeistMono; font-size: 12px; opacity: .6; margin-top: 8px; }
+.v2 .pg .tabn { margin-top: 30px; display: flex; align-items: baseline; justify-content: space-between; border-top: 2.5px solid #111; padding-top: 8px; }
+.v2 .pg .tabn b { font-size: 24px; font-weight: 600; letter-spacing: -.6px; }
+.v2 .pg .tabn span { font-family: GeistMono; font-size: 12.5px; }
+.v2 .pg .ag { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; padding: 12px 0; align-items: center; cursor: pointer; border-bottom: 1px solid rgba(17,17,17,.18); transition: padding .2s var(--ease); }
+.v2 .pg .ag:active { padding-left: 6px; }
+.v2 .pg .ag .n { font-size: 17px; font-weight: 500; line-height: 22px; }
+.v2 .pg .ag .s { font-size: 12px; font-weight: 600; letter-spacing: .06em; padding: 3px 8px; border-radius: 6px; }
+.v2 .pg .ag .s.blocked { background: #111; color: #fff; }
+.v2 .pg .ag .s.working { border: 1.5px solid #111; }
+.v2 .pg .ag .s.done { background: rgba(17,17,17,.15); }
+.v2 .pg .ag .s.idle { opacity: .55; }
+.v2 .pg .ag .l { grid-column: 2 / 4; font-size: 13.5px; opacity: .7; }
+.v2 .pg .addrow { margin-top: 24px; display: flex; gap: 8px; }
+.v2 .pg .addrow div { height: 44px; padding: 0 16px; border-radius: 14px; border: 2px solid #111; display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 14px; cursor: pointer; }
+.v2 .pg.off { background: #2a2a2e !important; color: #bbb; }
+.v2 .pg.off h2 { color: #777; }
+.v2 .rail { position: absolute; left: 14px; right: 14px; bottom: 26px; height: 74px; border-radius: 24px; background: rgba(17,17,17,.92); display: flex; align-items: center; gap: 4px; padding: 0 10px; z-index: 10; }
+.v2 .rail .dot { height: 40px; flex: 1; border-radius: 12px; display: grid; place-items: center; cursor: pointer; transition: flex .4s var(--ease); position: relative; font-weight: 600; font-size: 15px; color: #111; }
+.v2 .rail .dot.on { flex: 2.6; }
+.v2 .rail .dot .bd { position: absolute; top: -6px; right: -4px; width: 16px; height: 16px; border-radius: 8px; background: #fff; color: #111; font-size: 10px; display: grid; place-items: center; border: 2px solid #111; }
+.v2 .rail .sep { width: 2px; height: 26px; background: #444; border-radius: 1px; margin: 0 4px; }
+.v2 .rail .inbox { width: 52px; height: 52px; border-radius: 16px; background: #fff; display: grid; place-items: center; cursor: pointer; position: relative; }
+.v2 .rail .inbox .bd { position: absolute; top: -5px; right: -5px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--blocked); font-size: 11px; font-weight: 600; display: grid; place-items: center; border: 2px solid #111; }
+.v2 .chat { background: #fff; color: #111; }
+.v2 .chat .me { background: #111; color: #fff; }
+.v2 .chat .opts div { background: #eee; } .v2 .chat .opts div:first-child { background: #111; color: #fff; }
+
+/* =========================================================
+   3. THUMB SCRUB  (drag along the bottom to scope everything)
+   ========================================================= */
+.v3 { background: #0f0f11; color: #f2f2f2; }
+.v3 .scope { padding: 6px 22px 0; height: 120px; }
+.v3 .scope .k { font-size: 13px; opacity: .55; display: flex; gap: 6px; align-items: center; height: 18px; }
+.v3 .scope .k svg.i { width: 15px; height: 15px; }
+.v3 .scope h2 { font-size: 40px; line-height: 44px; font-weight: 600; letter-spacing: -1.6px; margin-top: 6px; transition: color .3s; }
+.v3 .tally { display: flex; gap: 18px; padding: 0 22px 14px; font-size: 13px; }
+.v3 .tally span { opacity: .6; } .v3 .tally b { font-family: GeistMono; font-weight: 500; font-size: 15px; margin-right: 4px; }
+.v3 .list { position: absolute; top: 230px; left: 0; right: 0; bottom: 170px; overflow-y: auto; scrollbar-width: none; padding: 0 14px; }
+.v3 .it { display: flex; gap: 12px; padding: 13px 8px; border-radius: 14px; cursor: pointer; transition: transform .35s var(--ease), opacity .35s var(--ease), background .2s; }
+.v3 .it:active { background: #1c1c20; }
+.v3 .it.hide { opacity: 0; transform: translateX(-14px); }
+.v3 .it .bar { width: 4px; border-radius: 2px; align-self: stretch; flex: 0 0 auto; }
+.v3 .it .n { font-size: 17px; font-weight: 500; line-height: 22px; }
+.v3 .it .l { font-size: 14px; opacity: .6; line-height: 20px; margin-top: 2px; }
+.v3 .it .w { font-size: 12.5px; opacity: .5; margin-top: 5px; display: flex; gap: 6px; align-items: center; }
+.v3 .it .st { margin-left: auto; font-size: 12px; font-weight: 600; flex: 0 0 auto; padding-top: 3px; }
+.v3 .scrub { position: absolute; left: 0; right: 0; bottom: 0; height: 170px; background: #17171b; border-radius: 30px 30px 0 0; padding: 16px 0 0; touch-action: none; }
+.v3 .scrub .lab { display: flex; justify-content: space-between; padding: 0 22px; font-size: 12px; opacity: .5; }
+.v3 .track { position: relative; margin: 14px 18px 0; height: 64px; display: flex; gap: 6px; cursor: ew-resize; }
+.v3 .seg { flex: 1; border-radius: 12px; position: relative; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; font-weight: 600; font-size: 13px; color: #111; transition: transform .25s var(--ease), flex .3s var(--ease); }
+.v3 .seg.all { background: #2a2a30; color: #f2f2f2; flex: .8; }
+.v3 .seg.off { background: repeating-linear-gradient(45deg, #2a2a30 0 6px, #222226 6px 12px) !important; color: #777; }
+.v3 .seg.on { transform: translateY(-8px); flex: 1.5; }
+.v3 .seg .mlab { position: absolute; top: -18px; left: 0; font-size: 10.5px; color: #888; font-weight: 500; white-space: nowrap; }
+.v3 .seg .bd { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 4px; background: #111; }
+.v3 .scrub .hint { text-align: center; font-size: 12.5px; opacity: .45; margin-top: 18px; }
+.v3 .chat { background: #1b1b1f; color: #f2f2f2; }
+.v3 .chat .me { background: #f2f2f2; color: #111; }
+.v3 .chat .opts div { background: #2a2a30; } .v3 .chat .opts div:first-child { background: #f2f2f2; color: #111; }
+
+/* =========================================================
+   4. MAP  (tap to zoom machine -> space -> tab)
+   ========================================================= */
+.v4 { background: #e9eef0; color: #12202a; }
+.v4 .crumbs { position: absolute; top: 48px; left: 16px; right: 16px; display: flex; gap: 6px; align-items: center; z-index: 10; font-size: 14px; font-weight: 600; }
+.v4 .crumbs div { height: 36px; padding: 0 12px; border-radius: 12px; background: #fff; display: flex; align-items: center; gap: 6px; cursor: pointer; box-shadow: 0 1px 0 rgba(0,0,0,.06); animation: pop .35s var(--ease) both; }
+.v4 .crumbs svg.i { width: 16px; height: 16px; }
+@keyframes pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.v4 .viewport { position: absolute; inset: 0; overflow: hidden; background-image: radial-gradient(#c5d0d6 1.2px, transparent 1.2px); background-size: 22px 22px; }
+.v4 .world { position: absolute; left: 0; top: 0; width: 390px; height: 800px; transform-origin: 0 0; transition: transform .6s var(--ease); }
+.v4 .region { position: absolute; border-radius: 26px; background: #fff; border: 2px solid #12202a; cursor: pointer; }
+.v4 .region .rl { position: absolute; top: -14px; left: 16px; background: #12202a; color: #fff; font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 9px; display: flex; gap: 5px; align-items: center; }
+.v4 .region .rl svg.i { width: 14px; height: 14px; }
+.v4 .region.off { border-style: dashed; background: transparent; }
+.v4 .region.off .rl { background: #7d8b94; }
+.v4 .blk { position: absolute; border-radius: 16px; padding: 8px 10px; cursor: pointer; color: #12202a; overflow: hidden; }
+.v4 .blk .bn { font-weight: 600; font-size: 14px; line-height: 17px; }
+.v4 .blk .tb { position: absolute; left: 8px; right: 8px; border-radius: 9px; background: rgba(255,255,255,.55); padding: 5px 8px; font-size: 7px; line-height: 9px; }
+.v4 .blk .tb b { font-size: 7.5px; font-weight: 600; display: block; font-family: GeistMono; }
+.v4 .blk .tb .a { display: flex; align-items: center; gap: 3px; margin-top: 2px; cursor: pointer; }
+.v4 .blk .tb .a i { width: 5px; height: 5px; border-radius: 3px; flex: 0 0 auto; }
+.v4 .pin { position: absolute; width: 14px; height: 14px; border-radius: 7px; border: 2.5px solid #12202a; }
+.v4 .pin.blocked { animation: bob 1.4s var(--ease) infinite alternate; }
+@keyframes bob { to { transform: translateY(-4px); } }
+.v4 .legend { position: absolute; left: 16px; right: 16px; bottom: 28px; height: 64px; border-radius: 22px; background: #12202a; color: #fff; display: flex; align-items: center; padding: 0 8px 0 18px; gap: 14px; font-size: 13px; z-index: 10; }
+.v4 .legend span { display: flex; align-items: center; gap: 6px; }
+.v4 .legend i { width: 9px; height: 9px; border-radius: 5px; }
+.v4 .legend .go { margin-left: auto; height: 48px; padding: 0 16px; border-radius: 16px; background: var(--blocked); color: #2a0a12; font-weight: 600; display: flex; align-items: center; cursor: pointer; }
+.v4 .chat { background: #fff; color: #12202a; }
+.v4 .chat .me { background: #12202a; color: #fff; }
+.v4 .chat .opts div { background: #e9eef0; } .v4 .chat .opts div:first-child { background: #12202a; color: #fff; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Phone UI, round 2: built around moving</h1>
+  <p>Round 1 was one card list with four skins. Each of these is a different way to get around the app. They're all live, so drag and tap them. Space colour, machine icon and program logo mean the same thing in all four.</p>
+</header>
+<div class="grid" id="grid"></div>
+<script>
+const ASSETS = 'file:///Users/jenkinsdev/Code/jenkins-mission-control/extras/mobile/assets/programs/';
+const COLOR = { blocked: '#fb7185', working: '#5fd3c4', done: '#60a5fa', idle: '#8a8aa8' };
+const WORD = { blocked: 'NEEDS YOU', working: 'WORKING', done: 'DONE', idle: 'IDLE' };
+const ORDER = ['blocked', 'done', 'working', 'idle'];
+const MACHINES = [
+  { id: 'studio', os: 'macOS', kind: 'desktop', online: true },
+  { id: 'linux-box', os: 'Linux', kind: 'server', online: true },
+  { id: 'laptop', os: 'macOS', kind: 'laptop', online: false, seen: '2h ago' },
+];
+const SPACES = [
+  { id: 'mc', m: 'studio', name: 'mission-control', folder: '~/Code/jenkins-mission-control', color: '#a99cf7', tabs: ['bridge', 'mobile', 'outbox'] },
+  { id: 'uw', m: 'studio', name: 'userwise', folder: '~/Code/userwise', color: '#f0a070', tabs: ['api', 'ads'] },
+  { id: 'mcl', m: 'linux-box', name: 'mission-control', folder: '~/src/mission-control', color: '#4cc7b8', tabs: ['kanban', 'herdr'] },
+  { id: 'hl', m: 'linux-box', name: 'homelab', folder: '~/homelab', color: '#8fd16a', tabs: ['docs'] },
+  { id: 'nt', m: 'laptop', name: 'notes', folder: '~/notes', color: '#e98bb8', tabs: ['main'] },
+];
+const AGENTS = [
+  { s: 'blocked', n: 'Fix bridge pairing on Linux', ask: 'Run npm test in extras/bridge?', ctx: '$ npm test --prefix extras/bridge', l: 'Wants to run npm test', sp: 'mc', tab: 'bridge', p: 'claude', age: '2m' },
+  { s: 'blocked', n: 'Kanban lane drag on phone', ask: 'Which lane should a dropped card land in?', ctx: 'Options: the lane under the finger, or the nearest lane', l: 'Asks which lane a dropped card lands in', sp: 'mcl', tab: 'kanban', p: 'codex', age: '9m' },
+  { s: 'working', n: 'Usage chart for Codex', l: 'Editing usage/format.ts', sp: 'mc', tab: 'mobile', p: 'claude', age: '4m' },
+  { s: 'working', n: 'Model picker for new agents', l: 'Running the rules tests', sp: 'mc', tab: 'mobile', p: 'antigravity', age: '11m' },
+  { s: 'working', n: 'Herdr spaces sync', l: 'Reading hd-kanban/graph.js', sp: 'mcl', tab: 'herdr', p: 'claude', age: '1m' },
+  { s: 'done', n: 'Outbox retry on reconnect', l: 'Finished. 14 tests pass.', sp: 'mc', tab: 'outbox', p: 'claude', age: '23m' },
+  { s: 'working', n: 'Ad copy checks', l: 'Calling the review endpoint', sp: 'uw', tab: 'api', p: 'codex', age: '6m' },
+  { s: 'idle', n: 'Docs index cleanup', l: 'Nothing since this morning', sp: 'hl', tab: 'docs', p: 'claude', age: '3h' },
+];
+const space = (id) => SPACES.find(x => x.id === id);
+const mach = (id) => MACHINES.find(x => x.id === id);
+AGENTS.forEach(a => { a.m = space(a.sp).m; });
+const ICON = {
+  plus: '<path d="M12 5v14M5 12h14"/>', inbox: '<path d="M4 13l2.5-7h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 13h4.5l1 2h5l1-2H20"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', back: '<path d="M15 5l-7 7 7 7"/>', later: '<path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8"/>',
+  desktop: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>',
+  server: '<rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/>',
+  laptop: '<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/>',
+};
+const icon = (k) => `<svg class="i" viewBox="0 0 24 24">${ICON[k]}</svg>`;
+const mark = (sp) => `<span class="sm" style="background:${sp.color};--sc:${sp.color}">${sp.name[0].toUpperCase()}</span>`;
+const prog = (p) => p === 'codex' ? `<span class="prog codex">cx</span>` : `<span class="prog"><img src="${ASSETS}${p}.svg"></span>`;
+const chatHTML = () => `<div class="grab" data-close></div><div class="t">Fix bridge pairing on Linux</div>
+  <div class="w">${mark(space('mc'))} mission-control / bridge on studio ${prog('claude')}</div>
+  <div class="msgs"><div class="me">The pairing QR fails on the Linux box. Can you find out why?</div>
+  <div>On Linux the process start time comes from /proc, so the session check never matches. I'll switch the check over.</div>
+  <div class="tool">edited src/hc/state.mjs  +38 -4</div>
+  <div class="q">Run npm test in extras/bridge?</div><div class="opts"><div data-close>Allow</div><div data-close>Always</div><div data-close>Deny</div></div></div>`;
+
+/* ---------- 1. Next up ---------- */
+function build1(ph) {
+  const queue = AGENTS.filter(a => a.s === 'blocked');
+  const running = AGENTS.filter(a => a.s === 'working');
+  ph.insertAdjacentHTML('beforeend', `
+    <div class="head"><div class="big">${queue.length}</div><div class="lab">waiting on you<span>${running.length} working, 1 done</span></div></div>
+    <div class="stack"></div>
+    <div class="btns"><div class="no" data-act="-1">${icon('x')}Deny</div><div class="mid" data-act="0">${icon('later')}Later</div><div class="yes" data-act="1">${icon('check')}Allow</div></div>
+    <div class="hint">Swipe right to allow, left to deny, tap to open the chat</div>
+    <div class="clear"><h3>Nothing needs you.</h3><p>Here's what's running.</p>
+      ${running.map(a => `<div class="run" data-open>${mark(space(a.sp))}${prog(a.p)}<div><div class="n">${a.n}</div><div class="l">${a.l}</div></div><div class="tick">${a.age}</div></div>`).join('')}
+      <p style="margin-top:22px;cursor:pointer;text-decoration:underline" data-reset>Bring the two back</p></div>
+    <div class="dock"><div><b>${queue.length}</b>Inbox</div><div><b>5</b>Spaces</div><div><b>12</b>Kanban</div><div style="align-items:center;flex:.6">${icon('plus')}</div></div>`);
+  const stack = ph.querySelector('.stack');
+  const big = ph.querySelector('.big');
+  let items = [];
+  const draw = () => {
+    stack.innerHTML = '';
+    items = queue.slice();
+    items.slice().reverse().forEach((a, k) => {
+      const depth = items.length - 1 - k;
+      const sp = space(a.sp);
+      const el = document.createElement('div');
+      el.className = 'q anim';
+      el.style.background = sp.color; el.style.setProperty('--sc', sp.color);
+      el.style.transform = `translateY(${depth * 14}px) scale(${1 - depth * .05})`;
+      el.innerHTML = `<div class="loc">${mark(sp)}<span>${sp.name} / ${a.tab}</span>${icon(mach(a.m).kind)}<span>${a.m}</span><span class="age">${a.age}</span></div>
+        <div class="nm" style="display:flex;gap:6px;align-items:center">${prog(a.p)}${a.n}</div><div class="ask">${a.ask}</div><div class="ctx">${a.ctx}</div>
+        <div class="stamp">ALLOW</div><div class="stamp l">DENY</div>`;
+      stack.appendChild(el);
+    });
+    ph.classList.remove('empty'); big.textContent = items.length;
+  };
+  const top = () => stack.lastElementChild;
+  const settle = () => {
+    [...stack.children].reverse().forEach((el, depth) => { el.classList.add('anim'); el.style.transform = `translateY(${depth * 14}px) scale(${1 - depth * .05})`; });
+    big.textContent = stack.children.length;
+    if (!stack.children.length) ph.classList.add('empty');
+  };
+  const fling = (dir) => {
+    const el = top(); if (!el) return;
+    el.classList.add('anim');
+    el.style.transform = dir === 0 ? 'translateY(420px) scale(.9)' : `translateX(${dir * 480}px) rotate(${dir * 18}deg)`;
+    el.style.opacity = '0';
+    setTimeout(() => { el.remove(); settle(); }, 380);
+  };
+  let sx = 0, dx = 0, drag = false;
+  stack.addEventListener('pointerdown', (e) => { const el = top(); if (!el) return; drag = true; sx = e.clientX; dx = 0; el.classList.remove('anim'); el.setPointerCapture(e.pointerId); });
+  stack.addEventListener('pointermove', (e) => {
+    if (!drag) return; const el = top(); dx = e.clientX - sx;
+    el.style.transform = `translateX(${dx}px) rotate(${dx / 22}deg)`;
+    el.querySelector('.stamp').style.opacity = Math.max(0, dx / 110);
+    el.querySelector('.stamp.l').style.opacity = Math.max(0, -dx / 110);
+  });
+  stack.addEventListener('pointerup', () => {
+    if (!drag) return; drag = false; const el = top();
+    if (Math.abs(dx) > 110) fling(Math.sign(dx));
+    else if (Math.abs(dx) < 4) { settle(); ph.classList.add('open'); }
+    else { el.querySelectorAll('.stamp').forEach(s => s.style.opacity = 0); settle(); }
+  });
+  ph.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]'); if (b) fling(+b.dataset.act);
+    if (e.target.closest('[data-reset]')) draw();
+  });
+  draw();
+}
+
+/* ---------- 2. Space deck ---------- */
+function build2(ph) {
+  const waiting = AGENTS.filter(a => a.s === 'blocked').length;
+  ph.insertAdjacentHTML('beforeend', `<div class="deck">${SPACES.map(sp => {
+    const m = mach(sp.m);
+    const body = m.online ? sp.tabs.map(t => {
+      const ags = AGENTS.filter(a => a.sp === sp.id && a.tab === t).sort((x, y) => ORDER.indexOf(x.s) - ORDER.indexOf(y.s));
+      return `<div class="tabn"><b>${t}</b><span>${ags.length} agent${ags.length === 1 ? '' : 's'}</span></div>` +
+        (ags.length ? ags.map(a => `<div class="ag" data-open>${prog(a.p)}<div class="n">${a.n}</div><span class="s ${a.s}">${WORD[a.s]}</span><div class="l">${a.l}</div></div>`).join('') : `<div class="ag"><div></div><div class="l" style="grid-column:2/4">No agents yet</div></div>`);
+    }).join('') + `<div class="addrow"><div>${icon('plus')}Agent</div><div>${icon('plus')}Tab</div></div>`
+      : `<p style="margin-top:28px;font-size:16px;line-height:23px">${m.id} is offline. It was last seen ${m.seen}. This space comes back when it reconnects.</p>`;
+    return `<section class="pg ${m.online ? '' : 'off'}" style="background:${sp.color}"><div class="mach">${icon(m.kind)}${m.id}${m.online ? '' : ' · offline'}</div><h2>${sp.name}</h2><div class="fold">${sp.folder}</div>${body}</section>`;
+  }).join('')}</div>
+  <div class="rail"><div class="inbox">${icon('inbox')}<span class="bd">${waiting}</span></div><div class="sep"></div>
+    ${SPACES.map((sp, k) => { const w = AGENTS.filter(a => a.sp === sp.id && a.s === 'blocked').length;
+      return `${k && SPACES[k - 1].m !== sp.m ? '<div class="sep"></div>' : ''}<div class="dot ${k === 0 ? 'on' : ''}" data-go="${k}" style="background:${mach(sp.m).online ? sp.color : '#555'}">${sp.name[0].toUpperCase()}${w ? `<span class="bd">!</span>` : ''}</div>`; }).join('')}</div>`);
+  const deck = ph.querySelector('.deck');
+  const dots = [...ph.querySelectorAll('.rail .dot')];
+  deck.addEventListener('scroll', () => {
+    const k = Math.round(deck.scrollLeft / deck.clientWidth);
+    dots.forEach((d, i) => d.classList.toggle('on', i === k));
+  });
+  ph.addEventListener('click', (e) => { const d = e.target.closest('[data-go]'); if (d) deck.scrollTo({ left: +d.dataset.go * deck.clientWidth }); });
+  // drag-to-swipe with a mouse
+  let sx = 0, sl = 0, dn = false;
+  deck.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') return; dn = true; sx = e.clientX; sl = deck.scrollLeft; deck.style.scrollSnapType = 'none'; deck.style.scrollBehavior = 'auto'; });
+  window.addEventListener('pointermove', (e) => { if (dn) deck.scrollLeft = sl - (e.clientX - sx); });
+  window.addEventListener('pointerup', (e) => {
+    if (!dn) return; dn = false; const moved = e.clientX - sx;
+    deck.style.scrollBehavior = 'smooth'; deck.style.scrollSnapType = '';
+    const k = Math.round(sl / deck.clientWidth) + (moved < -50 ? 1 : moved > 50 ? -1 : 0);
+    deck.scrollTo({ left: Math.max(0, Math.min(SPACES.length - 1, k)) * deck.clientWidth });
+    if (Math.abs(moved) > 5) ph.dataset.dragged = '1';
+  });
+}
+
+/* ---------- 3. Thumb scrub ---------- */
+function build3(ph) {
+  const stops = [{ all: true }, ...SPACES.map(sp => ({ sp }))];
+  ph.insertAdjacentHTML('beforeend', `
+    <div class="scope"><div class="k"></div><h2></h2></div><div class="tally"></div>
+    <div class="list">${AGENTS.slice().sort((x, y) => ORDER.indexOf(x.s) - ORDER.indexOf(y.s)).map(a => { const sp = space(a.sp);
+      return `<div class="it" data-sp="${a.sp}" data-open><div class="bar" style="background:${COLOR[a.s]}"></div><div style="min-width:0;flex:1"><div class="n">${a.n}</div><div class="l">${a.l}</div><div class="w">${mark(sp)}${sp.name} / ${a.tab}${prog(a.p)}</div></div><div class="st" style="color:${COLOR[a.s]}">${WORD[a.s].toLowerCase()}</div></div>`; }).join('')}</div>
+    <div class="scrub"><div class="lab"><span>Drag your thumb along to change scope</span><span>${icon('plus')}</span></div>
+      <div class="track">${stops.map((s, k) => {
+        if (s.all) return `<div class="seg all on" data-k="0">All</div>`;
+        const m = mach(s.sp.m); const first = SPACES.find(x => x.m === s.sp.m) === s.sp;
+        const w = AGENTS.some(a => a.sp === s.sp.id && a.s === 'blocked');
+        return `<div class="seg ${m.online ? '' : 'off'}" data-k="${k}" style="background:${s.sp.color}">${first ? `<span class="mlab">${m.id}</span>` : ''}${s.sp.name[0].toUpperCase()}${w ? '<span class="bd"></span>' : ''}</div>`; }).join('')}</div>
+      <div class="hint">Lift to stay here. Tap a row to open it.</div></div>`);
+  const segs = [...ph.querySelectorAll('.seg')];
+  const k$ = ph.querySelector('.scope .k'), h = ph.querySelector('.scope h2'), tally = ph.querySelector('.tally');
+  let cur = -1;
+  const pick = (k) => {
+    if (k === cur) return; cur = k;
+    segs.forEach((s, i) => s.classList.toggle('on', i === k));
+    const st = stops[k];
+    const vis = st.all ? AGENTS : AGENTS.filter(a => a.sp === st.sp.id);
+    if (st.all) { k$.innerHTML = 'Every machine'; h.textContent = 'Everything'; h.style.color = ''; }
+    else { const m = mach(st.sp.m); k$.innerHTML = `${icon(m.kind)}${m.id}${m.online ? '' : ', offline since ' + m.seen}`; h.textContent = st.sp.name; h.style.color = st.sp.color; }
+    tally.innerHTML = ORDER.map(s => `<span><b style="color:${COLOR[s]}">${vis.filter(a => a.s === s).length}</b>${WORD[s].toLowerCase()}</span>`).join('');
+    ph.querySelectorAll('.it').forEach(el => { const show = st.all || el.dataset.sp === st.sp.id; el.classList.toggle('hide', !show); el.style.display = show ? '' : 'none'; });
+  };
+  const track = ph.querySelector('.track');
+  const at = (x) => { const r = segs.map(s => s.getBoundingClientRect()); const i = r.findIndex(b => x >= b.left - 3 && x <= b.right + 3); return i < 0 ? (x < r[0].left ? 0 : segs.length - 1) : i; };
+  let dn = false;
+  track.addEventListener('pointerdown', (e) => { dn = true; track.setPointerCapture(e.pointerId); pick(at(e.clientX)); });
+  track.addEventListener('pointermove', (e) => { if (dn) pick(at(e.clientX)); });
+  track.addEventListener('pointerup', () => { dn = false; });
+  pick(0);
+}
+
+/* ---------- 4. Map ---------- */
+function build4(ph) {
+  // world layout in px (390 x 800 world)
+  const R = { studio: [16, 110, 358, 300], 'linux-box': [16, 440, 220, 250], laptop: [252, 440, 122, 120] };
+  const B = { mc: [14, 26, 200, 258], uw: [226, 26, 118, 140], mcl: [14, 26, 120, 210], hl: [144, 26, 62, 110], nt: [14, 26, 94, 80] };
+  ph.insertAdjacentHTML('beforeend', `<div class="viewport"><div class="world">${MACHINES.map(m => {
+    const [x, y, w, hgt] = R[m.id];
+    return `<div class="region ${m.online ? '' : 'off'}" data-zoom="${m.id}" style="left:${x}px;top:${y}px;width:${w}px;height:${hgt}px"><span class="rl">${icon(m.kind)}${m.id}${m.online ? '' : ' · offline'}</span>
+      ${SPACES.filter(s => s.m === m.id).map(sp => { const [bx, by, bw, bh] = B[sp.id];
+        const tabs = sp.tabs.map((t, i) => { const ags = AGENTS.filter(a => a.sp === sp.id && a.tab === t);
+          return `<div class="tb" style="top:${40 + i * ((bh - 50) / sp.tabs.length)}px;height:${(bh - 56) / sp.tabs.length}px"><b>${t}</b>${ags.map(a => `<div class="a" data-open><i style="background:${COLOR[a.s]}"></i>${a.n}</div>`).join('')}</div>`; }).join('');
+        const pins = AGENTS.filter(a => a.sp === sp.id).map((a, i) => `<span class="pin ${a.s}" style="background:${COLOR[a.s]};right:${8 + i * 16}px;top:10px"></span>`).join('');
+        return `<div class="blk" data-zoom="${sp.id}" style="left:${bx}px;top:${by}px;width:${bw}px;height:${bh}px;background:${m.online ? sp.color : '#cfd8dc'}"><div class="bn">${sp.name}</div>${pins}${tabs}</div>`; }).join('')}</div>`;
+  }).join('')}</div></div>
+  <div class="crumbs"></div>
+  <div class="legend"><span><i style="background:var(--blocked)"></i>2</span><span><i style="background:var(--working)"></i>4</span><span><i style="background:var(--done)"></i>1</span><div class="go" data-next>Next waiting</div></div>`);
+  const world = ph.querySelector('.world'), crumbs = ph.querySelector('.crumbs');
+  const zoomTo = (id) => {
+    let t = 'none', path = [];
+    if (id && R[id]) { const [x, y, w, h] = R[id]; const s = Math.min(358 / w, 560 / h); t = `translate(${16 - x * s}px, ${110 - y * s}px) scale(${s})`; path = [id]; }
+    else if (id && B[id]) { const sp = space(id); const [rx, ry] = R[sp.m]; const [bx, by, bw, bh] = B[id]; const x = rx + bx, y = ry + by; const s = Math.min(358 / bw, 560 / bh); t = `translate(${16 - x * s}px, ${110 - y * s}px) scale(${s})`; path = [sp.m, id]; }
+    world.style.transform = t;
+    crumbs.innerHTML = `<div data-zoom="">All machines</div>` + path.map(p => R[p] ? `<div data-zoom="${p}">${icon(mach(p).kind)}${p}</div>` : `<div data-zoom="${p}">${mark(space(p))}${space(p).name}</div>`).join('');
+  };
+  let nextI = 0;
+  ph.addEventListener('click', (e) => {
+    if (e.target.closest('[data-open]') && world.style.transform.includes('scale(')) return;
+    if (e.target.closest('[data-next]')) { const w = AGENTS.filter(a => a.s === 'blocked'); zoomTo(w[nextI++ % w.length].sp); return; }
+    const z = e.target.closest('[data-zoom]'); if (z) { e.stopPropagation(); zoomTo(z.dataset.zoom || null); }
+  }, true);
+  zoomTo(null);
+}
+
+const VARIANTS = [
+  { v: 1, b: build1, name: '1. Next up', note: 'You open the app to whatever needs you, one question at a time, in the colour of its space. Swipe right to allow, left to deny, or use the big buttons. When the stack is empty you see what is running.', try: 'Try it by dragging the top card sideways.' },
+  { v: 2, b: build2, name: '2. Space deck', note: 'Every space fills the screen in its own colour, so you know where you are without reading. Swipe sideways between spaces. The rail at the bottom jumps straight to one and marks spaces where something needs you. Offline machines go grey.', try: 'Try dragging the page sideways or tapping the coloured blocks.' },
+  { v: 3, b: build3, name: '3. Thumb scrub', note: 'One list of everything, with a strip under your thumb that holds every space, grouped by machine. Slide along it and the whole screen re-scopes live, so one drag gets you from everything to a single space.', try: 'Try dragging along the coloured strip at the bottom.' },
+  { v: 4, b: build4, name: '4. Map', note: 'Your machines laid out as a map, with spaces as coloured blocks, tabs inside them and a pin for each agent. Tap to zoom from all machines into one machine and then one space. Next waiting flies you to the next agent that needs you.', try: 'Try tapping a machine, then a space, then Next waiting.' },
+];
+const grid = document.getElementById('grid');
+VARIANTS.forEach(({ v, b, name, note, try: t }) => {
+  const col = document.createElement('div'); col.className = 'col';
+  col.innerHTML = `<div class="cap"><b>${name}</b><span>${note}</span><i>${t}</i></div><div class="phone v${v}"><div class="sbar"><span>9:41</span><span>5G</span></div></div>`;
+  grid.appendChild(col);
+  const ph = col.querySelector('.phone');
+  b(ph);
+  ph.insertAdjacentHTML('beforeend', `<div class="scrim" data-close></div><div class="chat">${chatHTML()}</div>`);
+  ph.addEventListener('click', (e) => {
+    if (e.target.closest('[data-close]')) { ph.classList.remove('open'); return; }
+    if (ph.dataset.dragged) { delete ph.dataset.dragged; return; }
+    if (v !== 1 && e.target.closest('[data-open]')) ph.classList.add('open');
+    if (v === 1 && e.target.closest('.run')) ph.classList.add('open');
+  });
+});
+</script>
+</body>
+</html>

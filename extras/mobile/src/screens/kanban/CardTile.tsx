@@ -1,81 +1,68 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
 
-import { Icon, StatusMark, Tag, colors, radii, spacing, typography } from '../../ui/index';
-import type { Status } from '../../ui/index';
-import { priorityLabel, priorityTone } from './model.ts';
+import { fontFamilies, rd } from '../../ui/index';
+import type { CardAgent } from './agent.ts';
+import { priorityLabel } from './model.ts';
+import { StatusDot } from './StatusDot';
 import type { CardSummary } from './types.ts';
 
-interface CardTileProps {
+export interface CardTileProps {
   card: CardSummary;
-  /** Shown in place of the priority, where the cards are already grouped by it. */
-  column?: string;
-  waiting: string | null;
-  agentName: string | null;
-  agentStatus: Status | null;
-  agentLive: boolean;
-  agentEnded: boolean;
-  disabled: boolean;
+  /** The column colour for the dot before the card number. */
+  color: string;
+  agent: CardAgent | null;
+  waiting: string[];
+  /** False in a Done column, where the mock leaves the agent off. */
+  showAgent?: boolean;
   onPress: (card: CardSummary) => void;
-  onLongPress: (card: CardSummary) => void;
 }
 
 export const CardTile = memo(function CardTile({
   card,
-  column,
+  color,
+  agent,
   waiting,
-  agentName,
-  agentStatus,
-  agentLive,
-  agentEnded,
-  disabled,
+  showAgent = true,
   onPress,
-  onLongPress,
 }: CardTileProps) {
+  const priority = card.priority ? priorityLabel(card.priority) : null;
   return (
     <Pressable
-      style={({ pressed }) => [styles.card, pressed && !disabled ? styles.cardPressed : null]}
+      style={styles.card}
       onPress={() => onPress(card)}
-      onLongPress={() => onLongPress(card)}
-      delayLongPress={350}
-      disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={`${card.id} ${card.title}`}
-      accessibilityState={{ disabled }}
     >
-      <View style={styles.cardMeta}>
-        <Text style={styles.cardId}>{card.id}</Text>
-        {column ? (
-          <Text style={styles.cardId} numberOfLines={1}>
-            {column}
-          </Text>
-        ) : card.priority ? (
-          <Tag label={priorityLabel(card.priority)} tone={priorityTone(card.priority)} />
-        ) : null}
+      <Text style={styles.title}>{card.title}</Text>
+      <View style={styles.metaRow}>
+        <View style={[styles.metaDot, { backgroundColor: color }]} />
+        <Text style={styles.meta} numberOfLines={1}>
+          {card.id}
+          {priority ? (
+            <Text>
+              {' · '}
+              <Text style={card.priority === 'urgent' ? styles.urgent : null}>{priority}</Text>
+            </Text>
+          ) : null}
+        </Text>
       </View>
-      <Text style={styles.cardTitle} numberOfLines={3}>
-        {card.title}
-      </Text>
-      {waiting || agentLive || agentEnded ? (
-        <View style={styles.cardFoot}>
-          {waiting ? (
-            <View style={styles.footItem}>
-              <Icon name="clock" size={16} color={colors.dim} />
-              <Text style={styles.footText} numberOfLines={1}>
-                {waiting}
-              </Text>
-            </View>
-          ) : null}
-          {agentLive && agentStatus && agentName ? (
-            <View style={styles.footItem}>
-              <StatusMark status={agentStatus} />
-              <Text style={styles.footText} numberOfLines={1}>
-                {agentName}
-              </Text>
-            </View>
-          ) : agentEnded ? (
-            <Text style={[styles.footText, styles.footEnded]}>agent ended</Text>
-          ) : null}
+      {showAgent && agent ? (
+        <View style={styles.agentRow}>
+          <StatusDot status={agent.status} />
+          <Text style={styles.agentText} numberOfLines={1}>
+            {agent.title}
+          </Text>
+        </View>
+      ) : null}
+      {waiting.length ? (
+        <View style={styles.waitRow}>
+          <Svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke={rd.dim} strokeWidth={2}>
+            <Circle cx={12} cy={12} r={8} />
+            <Path d="M12 8v4l3 2" />
+          </Svg>
+          <Text style={styles.waitText}>{`Waiting on ${waiting.join(', ')}`}</Text>
         </View>
       ) : null}
     </Pressable>
@@ -84,52 +71,63 @@ export const CardTile = memo(function CardTile({
 
 const styles = StyleSheet.create({
   card: {
-    marginBottom: 10,
-    padding: 14,
-    borderRadius: radii.card,
-    backgroundColor: colors.panel,
-    borderWidth: 1,
-    borderColor: colors.panelBorder,
+    paddingVertical: 13,
+    paddingHorizontal: 15,
+    borderRadius: 12,
+    backgroundColor: rd.card,
   },
-  cardPressed: {
-    opacity: 0.75,
+  title: {
+    fontFamily: fontFamilies.medium,
+    fontSize: 15,
+    lineHeight: 20,
+    color: rd.text,
   },
-  cardMeta: {
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.x8,
-    marginBottom: 5,
+    marginTop: 4,
   },
-  cardId: {
-    ...typography.small,
-    color: colors.dim,
+  metaDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    marginRight: 7,
   },
-  cardTitle: {
-    fontFamily: typography.medium.fontFamily,
-    fontSize: 16,
-    lineHeight: 22,
-    color: colors.text,
-  },
-  cardFoot: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: spacing.x8,
-    marginTop: 10,
-  },
-  footItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x4,
+  meta: {
     flexShrink: 1,
-    maxWidth: '100%',
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.faint,
   },
-  footText: {
-    ...typography.small,
-    color: colors.muted,
+  urgent: {
+    fontFamily: fontFamilies.semiBold,
+    color: rd.text,
+  },
+  agentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginTop: 6,
+  },
+  agentText: {
     flexShrink: 1,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.muted,
   },
-  footEnded: {
-    color: colors.dim,
+  waitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 5,
+  },
+  waitText: {
+    flexShrink: 1,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.dim,
   },
 });

@@ -9,6 +9,7 @@ export * from "./outbox.ts";
 export * from "./chats.ts";
 export * from "./usage.ts";
 export * from "./kanban.ts";
+export * from "./callouts.ts";
 export * from "./terminals.ts";
 export * from "./pairing.ts";
 export * from "./core.ts";

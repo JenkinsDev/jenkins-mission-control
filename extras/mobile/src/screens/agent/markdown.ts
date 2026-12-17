@@ -317,3 +317,26 @@ export function parseMarkdown(source: string): Block[] {
 
   return blocks;
 }
+
+const PARSED_LIMIT = 400;
+const parsed = new Map<string, Block[]>();
+
+/**
+ * parseMarkdown, remembered for the most recent texts. List rows are unmounted when they
+ * scroll out of the window, so without this every message is parsed again on the way back.
+ */
+export function parseMarkdownCached(source: string): Block[] {
+  const hit = parsed.get(source);
+  if (hit) {
+    parsed.delete(source);
+    parsed.set(source, hit);
+    return hit;
+  }
+  const blocks = parseMarkdown(source);
+  parsed.set(source, blocks);
+  if (parsed.size > PARSED_LIMIT) {
+    const oldest = parsed.keys().next().value;
+    if (oldest !== undefined) parsed.delete(oldest);
+  }
+  return blocks;
+}

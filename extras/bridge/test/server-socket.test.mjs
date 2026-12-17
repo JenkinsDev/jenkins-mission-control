@@ -295,6 +295,7 @@ test('socket methods forward, refuse unknown methods, and stream terminals as bi
     assert.equal(hello.environment.version, '0.1.0');
     assert.ok(Array.isArray(hello.features));
     assert.ok(hello.features.includes('chat'));
+    assert.ok(hello.features.includes('space.create'));
 
     await assert.rejects(client.request('not.a.method', {}), (err) => err.code === 'unsupported');
 

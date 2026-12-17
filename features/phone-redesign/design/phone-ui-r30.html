@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone UI r30: agent chat</title>
+<style>
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-SemiBold.ttf"); font-weight: 600; }
+:root { --needs: #f0849a; --stalled: #e8b06a; --read: #86aaf0; --running: #72d0c2; --idle: #7d7b93; --text: #f1eff8; --muted: #c9c7da; --dim: #a3a1b8; --faint: #8a889f; --card: rgba(17,18,30,.96); --spring: cubic-bezier(.34,1.3,.5,1); --ease: cubic-bezier(.2,.7,.2,1); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #05060b; color: var(--text); font-family: Geist, system-ui, sans-serif; padding: 28px 24px 60px; }
+h1 { font-size: 20px; font-weight: 600; }
+.intro { margin-top: 6px; max-width: 980px; font-size: 14px; line-height: 20px; color: var(--dim); }
+.row { display: flex; gap: 34px; flex-wrap: wrap; margin-top: 26px; }
+.col { width: 360px; }
+.label { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+.sub { font-size: 13px; line-height: 18px; color: var(--dim); margin-bottom: 14px; min-height: 54px; }
+.phone { width: 360px; height: 760px; border-radius: 42px; overflow: hidden; position: relative; background: #0b0c14; box-shadow: 0 0 0 9px #101015, 0 0 0 10px #2c2c36; display: flex; flex-direction: column; }
+.glow { position: absolute; inset: 0 0 auto 0; height: 300px; background: radial-gradient(120% 80% at 30% -10%, rgba(111,149,236,.28), transparent 60%), radial-gradient(90% 60% at 90% 0%, rgba(168,70,94,.18), transparent 60%); pointer-events: none; }
+.status { height: 30px; flex: none; }
+
+/* Header, shared */
+.hd { position: relative; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 6px 14px 10px; flex: none; }
+.back { width: 38px; height: 38px; border-radius: 12px; background: var(--card); display: grid; place-items: center; flex: none; }
+.who { flex: 1; min-width: 0; }
+.who .n { display: flex; align-items: center; gap: 7px; font-size: 16px; font-weight: 600; }
+.who .w { margin-top: 2px; font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dot.running { background: var(--running); box-shadow: 0 0 0 0 rgba(114,208,194,.6); animation: pulse 1.8s var(--ease) infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(114,208,194,.55); } 100% { box-shadow: 0 0 0 7px rgba(114,208,194,0); } }
+.more { width: 38px; height: 38px; border-radius: 12px; background: var(--card); display: grid; place-items: center; flex: none; }
+.logo { width: 18px; height: 18px; border-radius: 5px; background: #d97757; display: grid; place-items: center; font-size: 10px; font-weight: 600; color: #1b0e08; }
+
+.list { position: relative; z-index: 1; flex: 1; min-height: 0; overflow-y: auto; padding: 6px 16px 12px; scrollbar-width: none; }
+.list::-webkit-scrollbar { display: none; }
+
+/* Composer, shared */
+.comp { position: relative; z-index: 2; flex: none; padding: 8px 12px 22px; }
+.box { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 24px; background: rgba(28,29,44,.92); border: 1px solid rgba(255,255,255,.08); }
+.box .in { flex: 1; min-height: 36px; padding: 8px 0; font-size: 15px; line-height: 20px; color: var(--faint); }
+.ib { width: 36px; height: 36px; border-radius: 18px; display: grid; place-items: center; flex: none; background: rgba(255,255,255,.07); }
+.sendb { background: #e9e7f3; }
+.stopb { background: rgba(240,132,154,.16); }
+svg { display: block; }
+
+/* Text */
+.md { font-size: 15px; line-height: 22px; color: var(--text); }
+.md p + p { margin-top: 8px; }
+.md code { font: 13px ui-monospace, Menlo, monospace; background: rgba(255,255,255,.08); padding: 1px 5px; border-radius: 5px; color: #e4e1f2; }
+.time { font-size: 11.5px; color: var(--faint); }
+
+/* ---------- 1. Transcript ---------- */
+.v1 .u { display: flex; justify-content: flex-end; margin: 14px 0 4px; }
+.v1 .u .b { max-width: 82%; padding: 10px 14px; border-radius: 20px 20px 6px 20px; background: #2a2c45; font-size: 15px; line-height: 21px; }
+.v1 .u.sending .b { opacity: .7; }
+.v1 .u-meta { text-align: right; margin-bottom: 10px; }
+.v1 .a { margin: 10px 0; }
+.v1 .think { display: inline-flex; align-items: center; gap: 7px; margin: 8px 0 2px; font-size: 13px; color: var(--faint); }
+.v1 .tools { margin: 8px 0; border-left: 2px solid rgba(255,255,255,.08); padding-left: 12px; }
+.v1 .t { display: flex; align-items: center; gap: 9px; padding: 5px 0; font-size: 13.5px; line-height: 18px; color: var(--muted); }
+.v1 .t .k { font-size: 12px; color: var(--faint); width: 34px; flex: none; }
+.v1 .t .x { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v1 .sum { font-size: 13px; color: var(--dim); padding: 4px 0; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.v1 .q { margin: 12px 0; padding: 14px; border-radius: 16px; background: var(--card); border: 1px solid rgba(240,132,154,.25); }
+.v1 .q .e { font-size: 12px; font-weight: 600; color: var(--needs); }
+.v1 .q .qt { margin-top: 5px; font-size: 15px; line-height: 21px; font-weight: 600; }
+.v1 .q .o { margin-top: 8px; padding: 11px 12px; border-radius: 11px; background: rgba(255,255,255,.05); font-size: 14px; }
+
+/* ---------- 2. Turn cards ---------- */
+.v2 .u { display: flex; justify-content: flex-end; margin: 16px 0 10px; }
+.v2 .u .b { max-width: 82%; padding: 10px 14px; border-radius: 18px; background: rgba(134,170,240,.16); border: 1px solid rgba(134,170,240,.22); font-size: 15px; line-height: 21px; }
+.v2 .turn { border-radius: 18px; background: var(--card); border: 1px solid rgba(255,255,255,.06); padding: 12px 14px; margin-bottom: 10px; }
+.v2 .turn .th { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--faint); margin-bottom: 8px; }
+.v2 .act { margin: 10px -14px; border-top: 1px solid rgba(255,255,255,.06); border-bottom: 1px solid rgba(255,255,255,.06); }
+.v2 .t { display: flex; align-items: center; gap: 10px; padding: 9px 14px; font-size: 13.5px; color: var(--muted); }
+.v2 .t + .t { border-top: 1px solid rgba(255,255,255,.04); }
+.v2 .t .x { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v2 .q .o { margin-top: 8px; padding: 11px 12px; border-radius: 11px; background: rgba(255,255,255,.05); font-size: 14px; }
+.v2 .q .e { font-size: 12.5px; font-weight: 600; color: var(--needs); margin-bottom: 4px; }
+
+/* ---------- 3. Rail ---------- */
+.v3 .ev { display: grid; grid-template-columns: 22px 1fr; column-gap: 10px; }
+.v3 .tr { position: relative; }
+.v3 .tr::before { content: ""; position: absolute; left: 10px; top: 0; bottom: 0; width: 1.5px; background: rgba(255,255,255,.09); }
+.v3 .ev.first .tr::before { top: 15px; }
+.v3 .tr i { position: absolute; left: 6px; top: 10px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #0b0c14; background: var(--idle); }
+.v3 .tr i.say { background: var(--read); }
+.v3 .tr i.run { background: var(--running); }
+.v3 .tr i.ask { background: var(--needs); }
+.v3 .tr i.you { background: #e9e7f3; }
+.v3 .body { padding: 5px 0 12px; min-width: 0; }
+.v3 .me { padding: 10px 13px; border-radius: 14px; background: rgba(255,255,255,.07); font-size: 15px; line-height: 21px; }
+.v3 .meta { font-size: 11.5px; color: var(--faint); margin-bottom: 5px; }
+.v3 .tl { font-size: 13.5px; color: var(--muted); line-height: 19px; }
+.v3 .tl .x { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v3 .q { padding: 13px; border-radius: 14px; background: var(--card); border: 1px solid rgba(240,132,154,.22); }
+.v3 .q .qt { font-size: 15px; line-height: 21px; font-weight: 600; }
+.v3 .q .o { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.05); font-size: 14px; }
+
+/* ---------- 4. Focus ---------- */
+.v4 .u { margin: 18px 0 10px; font-size: 13px; color: var(--faint); }
+.v4 .u .b { margin-top: 5px; font-size: 17px; line-height: 24px; color: var(--text); font-weight: 500; }
+.v4 .a .md { font-size: 15.5px; line-height: 23px; color: var(--muted); }
+.v4 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.v4 .chip { padding: 6px 10px; border-radius: 9px; background: rgba(255,255,255,.06); font-size: 12.5px; color: var(--dim); }
+.v4 .live { margin: 0 12px; padding: 10px 12px; border-radius: 14px; background: rgba(114,208,194,.10); border: 1px solid rgba(114,208,194,.22); display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--text); }
+.v4 .live .x { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v4 .q { margin: 14px 0; }
+.v4 .q .qt { font-size: 17px; line-height: 24px; font-weight: 600; }
+.v4 .q .o { margin-top: 8px; padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,.06); font-size: 15px; }
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(114,208,194,.25); border-top-color: var(--running); animation: spin .9s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ok { color: var(--running); }
+.typing { display: inline-flex; gap: 4px; padding: 6px 0; }
+.typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); animation: blink 1.2s infinite; }
+.typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes blink { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
+.hidden { display: none; }
+</style>
+</head>
+<body>
+<h1>Round 30: the agent chat</h1>
+<p class="intro">Four directions for the chat screen, in the redesign's look. Each shows the same piece of a real conversation with t94: your message, its thinking, the commands it ran, its reply, an open question and a message still sending. Tap a tool summary to open it.</p>
+
+<div class="row">
+
+<!-- 1 -->
+<div class="col">
+  <div class="label">1. Transcript</div>
+  <div class="sub">The agent's words sit straight on the page with no bubble, like reading a document. Your messages are the only bubbles. Commands are a thin indented list under a one-line summary.</div>
+  <div class="phone v1">
+    <div class="glow"></div><div class="status"></div>
+    <div class="hd">
+      <div class="back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f1eff8" stroke-width="2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg></div>
+      <div class="who"><div class="n"><span class="logo">C</span>t94<span class="dot running"></span></div><div class="w">Mission Control · David’s MacBook Pro</div></div>
+      <div class="more"><svg width="18" height="18" viewBox="0 0 24 24" fill="#f1eff8"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg></div>
+    </div>
+    <div class="list">
+      <div class="u"><div class="b">Context menu is super squashed, clean it up</div></div>
+      <div class="u-meta time">10:41</div>
+      <div class="think"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8a889f" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Thought for 6s</div>
+      <div class="tools">
+        <div class="sum" onclick="this.nextElementSibling.classList.toggle('hidden')">Ran 2 commands <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a3a1b8" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></div>
+        <div class="hidden">
+          <div class="t"><span class="k">Ran</span><span class="x">Read the Kanban menus' layout and styles</span><span class="ok">✓</span></div>
+          <div class="t"><span class="k">Ran</span><span class="x">Read the board and more menus' markup</span><span class="ok">✓</span></div>
+        </div>
+      </div>
+      <div class="a md"><p>The menus' rows are 7dp of padding around 19dp text, about 33dp tall with almost no space between them.</p><p>I'll give the rows proper touch height and spacing, put a divider between machines, and let a long board list scroll.</p></div>
+      <div class="tools">
+        <div class="t"><span class="k">Ran</span><span class="x">Give the Kanban menus room: taller rows, spacing, dividers and scrolling</span><span class="ok">✓</span></div>
+        <div class="t"><span class="k">Ran</span><span class="x">Add the imports, re-indent and type check</span><span class="spin"></span></div>
+      </div>
+      <div class="q"><div class="e">Asking you</div><div class="qt">Should the desktop chat view get the same fresh look in this piece of work?</div><div class="o">Phone only now</div><div class="o">Both</div></div>
+      <div class="u sending"><div class="b">Clean up the shader still a bit more. perfection.</div></div>
+      <div class="u-meta time">Sending…</div>
+    </div>
+    <div class="comp"><div class="box"><div class="in">Message t94</div><div class="ib"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f1eff8" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><div class="ib stopb"><svg width="14" height="14" viewBox="0 0 24 24" fill="#f0849a"><rect x="5" y="5" width="14" height="14" rx="3"/></svg></div></div></div>
+  </div>
+</div>
+
+<!-- 2 -->
+<div class="col">
+  <div class="label">2. Turn cards</div>
+  <div class="sub">Everything the agent does between two of your messages is one card: thinking, commands and reply together. It's easy to see where one answer stops and the next starts.</div>
+  <div class="phone v2">
+    <div class="glow"></div><div class="status"></div>
+    <div class="hd">
+      <div class="back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f1eff8" stroke-width="2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg></div>
+      <div class="who"><div class="n"><span class="logo">C</span>t94<span class="dot running"></span></div><div class="w">Mission Control · David’s MacBook Pro</div></div>
+      <div class="more"><svg width="18" height="18" viewBox="0 0 24 24" fill="#f1eff8"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg></div>
+    </div>
+    <div class="list">
+      <div class="u"><div class="b">Context menu is super squashed, clean it up</div></div>
+      <div class="turn">
+        <div class="th"><span class="logo">C</span>Claude · thought for 6s · 10:41</div>
+        <div class="md"><p>The menus' rows are 7dp of padding around 19dp text, about 33dp tall with almost no space between them.</p><p>I'll give the rows proper touch height and spacing, put a divider between machines, and let a long board list scroll.</p></div>
+        <div class="act">
+          <div class="t"><span class="ok">✓</span><span class="x">Read the Kanban menus' layout and styles</span></div>
+          <div class="t"><span class="ok">✓</span><span class="x">Read the board and more menus' markup</span></div>
+          <div class="t"><span class="ok">✓</span><span class="x">Give the Kanban menus room: taller rows, spacing, dividers and scrolling</span></div>
+          <div class="t"><span class="spin"></span><span class="x">Add the imports, re-indent and type check</span></div>
+        </div>
+        <div class="q"><div class="e">Asking you</div><div class="md" style="font-weight:600">Should the desktop chat view get the same fresh look in this piece of work?</div><div class="o">Phone only now</div><div class="o">Both</div></div>
+      </div>
+      <div class="u" style="opacity:.7"><div class="b">Clean up the shader still a bit more. perfection.</div></div>
+    </div>
+    <div class="comp"><div class="box"><div class="in">Message t94</div><div class="ib"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f1eff8" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><div class="ib stopb"><svg width="14" height="14" viewBox="0 0 24 24" fill="#f0849a"><rect x="5" y="5" width="14" height="14" rx="3"/></svg></div></div></div>
+  </div>
+</div>
+
+<!-- 3 -->
+<div class="col">
+  <div class="label">3. Rail</div>
+  <div class="sub">The same track as the card notes timeline. Every event is a dot on one line, coloured by what it is: you, the agent speaking, a command, a question.</div>
+  <div class="phone v3">
+    <div class="glow"></div><div class="status"></div>
+    <div class="hd">
+      <div class="back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f1eff8" stroke-width="2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg></div>
+      <div class="who"><div class="n"><span class="logo">C</span>t94<span class="dot running"></span></div><div class="w">Mission Control · David’s MacBook Pro</div></div>
+      <div class="more"><svg width="18" height="18" viewBox="0 0 24 24" fill="#f1eff8"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg></div>
+    </div>
+    <div class="list">
+      <div class="ev first"><div class="tr"><i class="you"></i></div><div class="body"><div class="meta">You · 10:41</div><div class="me">Context menu is super squashed, clean it up</div></div></div>
+      <div class="ev"><div class="tr"><i class="run"></i></div><div class="body"><div class="meta" onclick="this.nextElementSibling.classList.toggle('hidden')" style="cursor:pointer">Ran 2 commands ▾</div><div class="tl hidden"><span class="x">Read the Kanban menus' layout and styles</span><span class="x">Read the board and more menus' markup</span></div></div></div>
+      <div class="ev"><div class="tr"><i class="say"></i></div><div class="body"><div class="meta">t94 · thought for 6s</div><div class="md"><p>The menus' rows are 7dp of padding around 19dp text, about 33dp tall with almost no space between them.</p><p>I'll give the rows proper touch height and spacing, put a divider between machines, and let a long board list scroll.</p></div></div></div>
+      <div class="ev"><div class="tr"><i class="run"></i></div><div class="body"><div class="meta">Running</div><div class="tl"><span class="x">✓ Give the Kanban menus room: taller rows, spacing…</span><span class="x" style="display:flex;gap:7px;align-items:center"><span class="spin"></span>Add the imports, re-indent and type check</span></div></div></div>
+      <div class="ev"><div class="tr"><i class="ask"></i></div><div class="body"><div class="q"><div class="qt">Should the desktop chat view get the same fresh look in this piece of work?</div><div class="o">Phone only now</div><div class="o">Both</div></div></div></div>
+      <div class="ev"><div class="tr"><i class="you" style="opacity:.5"></i></div><div class="body"><div class="meta">You · sending…</div><div class="me" style="opacity:.7">Clean up the shader still a bit more. perfection.</div></div></div>
+    </div>
+    <div class="comp"><div class="box"><div class="in">Message t94</div><div class="ib"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f1eff8" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><div class="ib stopb"><svg width="14" height="14" viewBox="0 0 24 24" fill="#f0849a"><rect x="5" y="5" width="14" height="14" rx="3"/></svg></div></div></div>
+  </div>
+</div>
+
+<!-- 4 -->
+<div class="col">
+  <div class="label">4. Focus</div>
+  <div class="sub">The conversation in large type, with finished commands shrunk to small chips. What's running now sits in a live strip above the message box, so it never scrolls away.</div>
+  <div class="phone v4">
+    <div class="glow"></div><div class="status"></div>
+    <div class="hd">
+      <div class="back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f1eff8" stroke-width="2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg></div>
+      <div class="who"><div class="n"><span class="logo">C</span>t94<span class="dot running"></span></div><div class="w">Mission Control · David’s MacBook Pro</div></div>
+      <div class="more"><svg width="18" height="18" viewBox="0 0 24 24" fill="#f1eff8"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg></div>
+    </div>
+    <div class="list">
+      <div class="u">You · 10:41<div class="b">Context menu is super squashed, clean it up</div></div>
+      <div class="chips"><span class="chip">Thought 6s</span><span class="chip">Read the Kanban menus' layout…</span><span class="chip">Read the board and more menus…</span></div>
+      <div class="a"><div class="md"><p>The menus' rows are 7dp of padding around 19dp text, about 33dp tall with almost no space between them.</p><p>I'll give the rows proper touch height and spacing, put a divider between machines, and let a long board list scroll.</p></div></div>
+      <div class="chips"><span class="chip">Give the Kanban menus room…</span></div>
+      <div class="q"><div class="qt">Should the desktop chat view get the same fresh look in this piece of work?</div><div class="o">Phone only now</div><div class="o">Both</div></div>
+      <div class="u" style="opacity:.7">You · sending…<div class="b">Clean up the shader still a bit more. perfection.</div></div>
+    </div>
+    <div class="live"><span class="spin"></span><span class="x">Add the imports, re-indent and type check</span></div>
+    <div class="comp"><div class="box"><div class="in">Message t94</div><div class="ib"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f1eff8" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><div class="ib stopb"><svg width="14" height="14" viewBox="0 0 24 24" fill="#f0849a"><rect x="5" y="5" width="14" height="14" rx="3"/></svg></div></div></div>
+  </div>
+</div>
+
+</div>
+</body>
+</html>

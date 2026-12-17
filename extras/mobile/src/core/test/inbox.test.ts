@@ -83,6 +83,12 @@ test("inbox sections follow status, newest first, with helpers under their lead"
       since: 70,
     }),
     makeTerminal({
+      address: "lead-error",
+      name: "Broken task",
+      status: "error",
+      since: 40,
+    }),
+    makeTerminal({
       address: "shell",
       program: "fish",
       status: null,
@@ -104,6 +110,7 @@ test("inbox sections follow status, newest first, with helpers under their lead"
       ["done", "Finished"],
       ["working", "Working"],
       ["idle", "Idle"],
+      ["stalled", "Stalled"],
     ],
   );
   const byKey = new Map(
@@ -113,6 +120,10 @@ test("inbox sections follow status, newest first, with helpers under their lead"
   assert.deepEqual(byKey.get("done"), ["lead-done"]);
   assert.deepEqual(byKey.get("working"), ["lead-working"]);
   assert.deepEqual(byKey.get("idle"), ["lead-idle"]);
+  assert.deepEqual(byKey.get("stalled"), ["lead-error"]);
+  const stalled = snapshot.sections[4].cards[0];
+  assert.equal(stalled.status, "stalled");
+  assert.equal(stalled.terminalStatus, "error");
 
   const working = snapshot.sections[2].cards[0];
   assert.equal(working.name, "Fix the bug");
@@ -135,6 +146,36 @@ test("inbox sections follow status, newest first, with helpers under their lead"
   assert.equal(blocked.tabName, "Scratch");
   assert.equal(blocked.subs[0].status, "working");
   assert.equal(blocked.offline, false);
+  inbox.dispose();
+});
+
+test("an errored helper marks its lead stalled, not blocked", () => {
+  const env: EnvironmentInfo = { id: "mac", name: "Mac" };
+  const connection = createFakeConnection("mac", {
+    environment: env,
+    state: stateWith(env, [
+      makeTerminal({ address: "lead", name: "Lead", status: "working", since: 20 }),
+      makeTerminal({
+        address: "helper",
+        parent: "lead",
+        name: "Helper",
+        status: "error",
+        since: 10,
+      }),
+    ]),
+  });
+  const inbox = createInbox([connection]);
+  const snapshot = inbox.getSnapshot();
+  assert.deepEqual(
+    snapshot.sections.find((section) => section.key === "stalled")?.cards.map((card) => card.address),
+    ["lead"],
+  );
+  assert.equal(
+    snapshot.sections.find((section) => section.key === "blocked")?.cards.length,
+    0,
+  );
+  const lead = snapshot.sections.find((section) => section.key === "stalled")?.cards[0];
+  assert.equal(lead?.subs[0].status, "stalled");
   inbox.dispose();
 });
 

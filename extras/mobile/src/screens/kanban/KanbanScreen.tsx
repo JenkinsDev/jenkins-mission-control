@@ -1,33 +1,30 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { StyleSheet, View, ScrollView } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SheetPortal } from '../../ui/SheetHost';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { useCallback, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
 
-import { useNav } from '../../app/routes';
+import { useNav, type CardParams } from '../../app/routes';
 import {
-  Chips,
   Confirm,
   Empty,
-  IconButton,
-  Screen,
-  Segments,
-  TitleBar,
-  colors,
-  spacing,
-  type ChipItem,
-  type SegmentOption,
-  usePageInsets,
+  Icon,
+  fontFamilies,
+  rd,
 } from '../../ui/index';
+import type { CardAgent } from './agent.ts';
 import { ArchivedSheet } from './ArchivedSheet';
+import { columnColor } from './board.ts';
+import { BoardMenu, MoreMenu } from './BoardMenu';
+import { CardOverlay } from './CardOverlay';
 import { ChoiceSheet } from './ChoiceSheet';
 import { ColumnsSheet } from './ColumnsSheet';
-import { DependenciesView } from './DependenciesView';
-import { Lanes, type Lane } from './Lanes';
-import { cardModel, cardDeleteNote, prioritySections, projectDeleteNote } from './model';
+import { cardModel, cardsByPriority, cardDeleteNote, projectDeleteNote } from './model';
 import { NameSheet } from './NameSheet';
-import { NewCardSheet } from './NewCardSheet';
 import { ProjectSheet } from './ProjectSheet';
-import { useSlide } from './slide';
+import { SearchOverlay } from './SearchOverlay';
+import { Lanes, type LaneColumn } from './Lanes';
 import {
   ErrorBanner,
   LoadError,
@@ -36,11 +33,10 @@ import {
   OfflineState,
   RetryBanner,
 } from './states';
-import type { BoardColumn, CardSummary } from './types';
+import type { CardSummary, ProjectWithCount } from './types';
 import { useBoardData } from './useBoardData';
 import { useNow } from './useNow';
 
-type ViewMode = 'board' | 'priority' | 'dependencies';
 type SheetName =
   | 'projects'
   | 'project-actions'
@@ -52,8 +48,6 @@ type SheetName =
   | 'column-new'
   | 'column-delete-target'
   | 'archived'
-  | 'new-card'
-  | 'move'
   | null;
 
 type ConfirmState =
@@ -62,127 +56,113 @@ type ConfirmState =
   | { kind: 'card-delete'; card: CardSummary; keepSheet: boolean }
   | null;
 
-const VIEW_OPTIONS: readonly SegmentOption[] = [
-  { value: 'board', label: 'Board' },
-  { value: 'priority', label: 'Priority' },
-  { value: 'dependencies', label: 'Dependencies' },
-];
+function SearchGlyph({ size }: { size: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx={11} cy={11} r={6.5} stroke={rd.text} strokeWidth={2} />
+      <Path d="M16 16l4 4" stroke={rd.text} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
 
-const viewIndex = (view: ViewMode) => VIEW_OPTIONS.findIndex((option) => option.value === view);
+function ChevronGlyph() {
+  return (
+    <Svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke={rd.dim} strokeWidth={2}>
+      <Path d="M6 9l6 6 6-6" />
+    </Svg>
+  );
+}
 
 export function KanbanScreen() {
   const nav = useNav();
   const now = useNow();
   const data = useBoardData();
   const {
-    board,
-    projects,
-    archivedProjects,
+    boards,
+    lists,
+    activeMachineId,
+    boardMachineId,
     selectedProjectId,
-    busy,
-    terminals,
+    boardProjectId,
+    inboxMachines: machines,
+    envId,
     online,
     needsPairing,
     envName,
     seenAt,
     snapshotAvailable,
-    requestOffline,
-    loadError,
+    terminals,
+    projects,
+    archivedProjects,
+    board,
     loading,
-    envId,
-    machines,
+    loadError,
+    requestOffline,
+    busy,
+    retry,
+    selectBoard,
+    selectProject,
+    createProject,
+    moveCard,
+    setPriority: setCardPriority,
+    createColumn,
+    renameColumn,
+    moveColumn,
+    setColumnDone,
+    deleteColumn,
+    renameProject,
+    setProjectFolder,
+    archiveProject,
+    restoreProject,
+    deleteProject,
+    restoreCard,
+    deleteCard,
   } = data;
 
-  const [view, setView] = useState<ViewMode>('board');
-  const [selectedColumnId, setSelectedColumnId] = useState<number | null>(null);
-  const [selectedRank, setSelectedRank] = useState<number | null>(null);
   const [sheet, setSheet] = useState<SheetName>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [projectTargetId, setProjectTargetId] = useState<string | null>(null);
   const [columnTargetId, setColumnTargetId] = useState<number | null>(null);
-  const [movingCard, setMovingCard] = useState<CardSummary | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState>(null);
+  const [menu, setMenu] = useState<'boards' | 'actions' | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchOrigin, setSearchOrigin] = useState({ x: 0, y: 0 });
+  const insets = useSafeAreaInsets();
+  const [sheetCardId, setSheetCardId] = useState<string | null>(null);
+  const searchBtnRef = useRef<ComponentRef<typeof Pressable>>(null);
+
+  const model = useMemo(() => (board ? cardModel(board) : null), [board]);
+  const columns = useMemo<LaneColumn[]>(() => {
+    if (!board) return [];
+    return board.columns.map((column, index) => ({
+      id: column.id,
+      name: column.name,
+      done: column.done,
+      color: columnColor(column, index),
+      cards: cardsByPriority(column.cards),
+    }));
+  }, [board]);
+  const cardTotal = columns.reduce((total, column) => total + column.cards.length, 0);
+
+  const sheetCard = useMemo(() => {
+    if (!board || !sheetCardId) return null;
+    for (const column of board.columns) {
+      const found = column.cards.find((card) => card.id === sheetCardId);
+      if (found) return found;
+    }
+    return null;
+  }, [board, sheetCardId]);
 
   const projectTarget =
     [...projects, ...archivedProjects].find((project) => project.id === projectTargetId) ?? null;
   const columnTarget = board?.columns.find((column) => column.id === columnTargetId) ?? null;
-  const movingColumnId =
-    movingCard && board
-      ? (board.columns.find((column) => column.cards.some((card) => card.id === movingCard.id))?.id ??
-        movingCard.column_id)
-      : null;
-
-  useEffect(() => {
-    if (!board) {
-      setSelectedColumnId(null);
-      return;
-    }
-    setSelectedColumnId((previous) =>
-      previous !== null && board.columns.some((column) => column.id === previous)
-        ? previous
-        : (board.columns[0]?.id ?? null),
-    );
-  }, [board]);
-
-  const model = useMemo(() => (board ? cardModel(board) : null), [board]);
-  const effectiveColumnId =
-    board && selectedColumnId !== null && board.columns.some((column) => column.id === selectedColumnId)
-      ? selectedColumnId
-      : (board?.columns[0]?.id ?? null);
-  const lanes = useMemo<Lane[]>(() => {
-    if (!board || !model) return [];
-    if (view === 'board') {
-      return board.columns.map((column) => ({
-        key: String(column.id),
-        label: column.name,
-        cards: column.cards,
-      }));
-    }
-    return prioritySections(model).map((section) => ({
-      key: String(section.rank),
-      label: section.label,
-      cards: section.cards,
-    }));
-  }, [board, model, view]);
-  const laneKey = String(view === 'board' ? effectiveColumnId : selectedRank);
-  const laneIndex = Math.max(0, lanes.findIndex((lane) => lane.key === laneKey));
-  const onLane = (index: number) => {
-    const lane = lanes[index];
-    if (!lane) return;
-    if (view === 'board') setSelectedColumnId(Number(lane.key));
-    else setSelectedRank(Number(lane.key));
-  };
-  const chips: ChipItem[] = lanes.map((lane) => ({
-    value: lane.key,
-    label: lane.label,
-    count: lane.cards.length,
-  }));
-
-  // The header floats over the views. The columns push it up as they scroll.
-  const safe = useSafeAreaInsets();
-  const [headerHeight, setHeaderHeight] = useState(0);
-  const [chipsHeight, setChipsHeight] = useState(0);
-  const hidden = useSharedValue(0);
-  const headerStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -hidden.value }] }));
-  const slide = useSlide(view);
-  const changeView = (next: ViewMode) => {
-    if (next === view) return;
-    slide.leave(viewIndex(next) > viewIndex(view) ? 1 : -1);
-    hidden.value = withTiming(0, { duration: 200 });
-    setView(next);
-  };
-  const title =
-    board?.project.name ??
-    projects.find((project) => project.id === selectedProjectId)?.name ??
-    'Kanban';
 
   const clearSheetState = useCallback(() => {
     setSheet(null);
     setSheetError(null);
     setProjectTargetId(null);
     setColumnTargetId(null);
-    setMovingCard(null);
   }, []);
 
   const closeSheet = useCallback(() => {
@@ -190,20 +170,46 @@ export function KanbanScreen() {
     clearSheetState();
   }, [busy, clearSheetState]);
 
-  const openSheet = useCallback(
-    (name: SheetName) => {
-      setSheetError(null);
-      setActionError(null);
-      setSheet(name);
-    },
-    [],
-  );
+  const openSheet = useCallback((name: SheetName) => {
+    setSheetError(null);
+    setActionError(null);
+    setSheet(name);
+  }, []);
 
-  const openCard = useCallback(
-    (card: CardSummary) => {
-      nav.card({ card: card.id });
+  const navigateToCard = useCallback(
+    (card: { id: string }, machineId: string | null) => {
+      if (!machineId) {
+        nav.card({ card: card.id });
+        return;
+      }
+      const params = { card: card.id, environment: machineId };
+      nav.card(params as CardParams);
     },
     [nav],
+  );
+
+  const openCardSheet = useCallback((card: CardSummary) => {
+    setMenu(null);
+    setSheetCardId(card.id);
+  }, []);
+
+  const openSearch = useCallback(() => {
+    searchBtnRef.current?.measureInWindow((x, y, width, height) => {
+      // Search draws in the full-screen layer, which counts from the top of the screen too.
+      setSearchOrigin({ x: x + width / 2, y: y + height / 2 });
+      setMenu(null);
+      setSearchOpen(true);
+    });
+  }, []);
+
+  const onSelectBoard = useCallback(
+    (machineId: string, projectId: string) => {
+      setMenu(null);
+      setSearchOpen(false);
+      setSheetCardId(null);
+      selectBoard(machineId, projectId);
+    },
+    [selectBoard],
   );
 
   const onSelectProject = useCallback(
@@ -212,15 +218,17 @@ export function KanbanScreen() {
       setSheetError(null);
       setActionError(null);
       if (id === selectedProjectId) return;
-      data.selectProject(id);
+      setSearchOpen(false);
+      setSheetCardId(null);
+      selectProject(id);
     },
-    [data, selectedProjectId],
+    [selectProject, selectedProjectId],
   );
 
   const onCreateProject = useCallback(
     (name: string) => {
       setSheetError(null);
-      void data.createProject(name).then((error) => {
+      void createProject(name).then((error) => {
         if (error) setSheetError(error);
         else {
           setActionError(null);
@@ -228,60 +236,52 @@ export function KanbanScreen() {
         }
       });
     },
-    [data],
+    [createProject],
   );
 
-  const onCreateCard = useCallback(
-    (cardTitle: string, columnId: number) => {
-      setSheetError(null);
-      void data.createCard(cardTitle, columnId).then((error) => {
-        if (error) setSheetError(error);
-        else {
-          setActionError(null);
-          setSheet(null);
-        }
-      });
-    },
-    [data],
-  );
-
-  const onMoveCard = useCallback(
+  const onMoveCardFromSheet = useCallback(
     (card: CardSummary, columnId: number) => {
-      setSheetError(null);
-      void data.moveCard(card, columnId).then((error) => {
-        if (error) setSheetError(error);
-        else {
-          setActionError(null);
-          setSheet(null);
-          setMovingCard(null);
-        }
+      setActionError(null);
+      void moveCard(card, columnId).then((error) => {
+        if (error) setActionError(error);
       });
     },
-    [data],
+    [moveCard],
   );
 
-  const openMoveCard = useCallback(
-    (card: CardSummary) => {
-      if (!online) return;
-      setMovingCard(card);
-      openSheet('move');
+  const onPriorityFromSheet = useCallback(
+    (card: CardSummary, priority: CardSummary['priority']) => {
+      if (!priority) return;
+      setActionError(null);
+      void setCardPriority(card, priority).then((error) => {
+        if (error) setActionError(error);
+      });
     },
-    [online, openSheet],
+    [setCardPriority],
   );
 
-  const openColumnsFrom = useCallback(
-    (columnId?: number) => {
-      if (!online || !board) return;
-      if (columnId !== undefined) {
-        setColumnTargetId(columnId);
-        setSheet('column-actions');
-        setSheetError(null);
-        setActionError(null);
-      } else {
-        openSheet('columns');
+  const onOpenDependency = useCallback(
+    (id: string) => {
+      if (!board) return;
+      for (const column of board.columns) {
+        const found = column.cards.find((card) => card.id === id);
+        if (found) {
+          setSheetCardId(found.id);
+          return;
+        }
       }
     },
-    [board, online, openSheet],
+    [board],
+  );
+
+  const onOpenAgentFromSheet = useCallback(
+    (card: CardSummary, agent: CardAgent) => {
+      const machineId = boardMachineId ?? activeMachineId;
+      if (!agent.live || !machineId) return;
+      // The card stays open underneath, so Back from the agent returns to it.
+      nav.agent({ environment: machineId, terminal: agent.address });
+    },
+    [activeMachineId, boardMachineId, nav],
   );
 
   const onPickColumnAction = useCallback(
@@ -307,7 +307,7 @@ export function KanbanScreen() {
         return;
       }
       if (value === 'left') {
-        void data.moveColumn(columnTarget.id, index - 1).then((error) => {
+        void moveColumn(columnTarget.id, index - 1).then((error) => {
           if (error) setSheetError(error);
           else {
             setActionError(null);
@@ -317,7 +317,7 @@ export function KanbanScreen() {
         return;
       }
       if (value === 'right') {
-        void data.moveColumn(columnTarget.id, index + 1).then((error) => {
+        void moveColumn(columnTarget.id, index + 1).then((error) => {
           if (error) setSheetError(error);
           else {
             setActionError(null);
@@ -327,7 +327,7 @@ export function KanbanScreen() {
         return;
       }
       if (value === 'done') {
-        void data.setColumnDone(columnTarget.id, !columnTarget.done).then((error) => {
+        void setColumnDone(columnTarget.id, !columnTarget.done).then((error) => {
           if (error) setSheetError(error);
           else {
             setActionError(null);
@@ -336,7 +336,7 @@ export function KanbanScreen() {
         });
       }
     },
-    [board, columnTarget, data],
+    [board, columnTarget, moveColumn, setColumnDone],
   );
 
   const onPickProjectAction = useCallback(
@@ -362,7 +362,7 @@ export function KanbanScreen() {
         return;
       }
       if (value === 'archive') {
-        void data.archiveProject(projectTarget.id).then((error) => {
+        void archiveProject(projectTarget.id).then((error) => {
           if (error) setSheetError(error);
           else {
             setActionError(null);
@@ -371,7 +371,7 @@ export function KanbanScreen() {
         });
       }
     },
-    [clearSheetState, data, projectTarget],
+    [archiveProject, clearSheetState, projectTarget],
   );
 
   const onConfirm = useCallback(() => {
@@ -379,7 +379,7 @@ export function KanbanScreen() {
     const current = confirm;
     setConfirm(null);
     if (current.kind === 'project-delete') {
-      void data.deleteProject(current.projectId).then((error) => {
+      void deleteProject(current.projectId).then((error) => {
         if (error) {
           setSheetError(null);
           setSheet(null);
@@ -395,7 +395,7 @@ export function KanbanScreen() {
       return;
     }
     if (current.kind === 'column-delete') {
-      void data.deleteColumn(current.columnId).then((error) => {
+      void deleteColumn(current.columnId).then((error) => {
         if (error) {
           setSheet(null);
           setActionError(error);
@@ -406,7 +406,7 @@ export function KanbanScreen() {
       });
       return;
     }
-    void data.deleteCard(current.card.id).then((error) => {
+    void deleteCard(current.card.id).then((error) => {
       if (error) {
         if (current.keepSheet) {
           setSheet('archived');
@@ -422,129 +422,103 @@ export function KanbanScreen() {
         else clearSheetState();
       }
     });
-  }, [clearSheetState, confirm, data]);
+  }, [clearSheetState, confirm, deleteCard, deleteColumn, deleteProject]);
 
   const columnTargetIndex =
     board && columnTarget
       ? board.columns.findIndex((column) => column.id === columnTarget.id)
       : -1;
-
   const archivedCount = (board?.archived?.length ?? 0) + archivedProjects.length;
   const sheetBusy = busy;
-  const insets = usePageInsets();
 
-  const titleBar = (
-    <>
-        <TitleBar
-          title={title}
-          actions={
-            <>
-              <IconButton
-                icon="D"
-                label="Projects"
-                color={online ? colors.white : colors.dim}
-                onPress={() => openSheet('projects')}
-                disabled={!online}
-              />
-              <IconButton
-                icon="plus"
-                label="New card"
-                color={online ? colors.white : colors.dim}
-                onPress={() => {
-                  if (!online || !board || board.columns.length === 0) return;
-                  openSheet('new-card');
-                }}
-                disabled={!online || !board || board.columns.length === 0}
-              />
-            </>
-          }
-        />
-        {actionError ? <ErrorBanner message={actionError} /> : null}
-    </>
+  const openingFromMore = useCallback(
+    (name: SheetName) => {
+      setMenu(null);
+      if (!online || !board) return;
+      openSheet(name);
+    },
+    [board, online, openSheet],
   );
 
   const connecting = !envId && machines.some((machine) => machine.status === 'connecting');
   const waiting =
     !board && !loadError && (connecting || (Boolean(envId) && online && (loading || projects.length > 0)));
-  const ownsHeader = Boolean(board && model) || waiting;
+
   let body: ReactNode;
-  if (ownsHeader) {
-    const showChips = view !== 'dependencies' && lanes.length > 0;
-    body = (
-      <View style={styles.root}>
-        {headerHeight > 0 && !(board && model) ? (
-          <View style={{ paddingTop: headerHeight }}>
-            <LoadingBoard />
-          </View>
-        ) : headerHeight > 0 && board && model ? (
-          <Animated.View style={[styles.root, slide.style]}>
-            {view === 'dependencies' ? (
-              <DependenciesView
-                key={board.project.id}
-                top={headerHeight}
-                model={model}
-                canEdit={online}
-                onOpenCard={openCard}
-              />
-            ) : (
-              <Lanes
-                key={`${view}:${board.project.id}`}
-                lanes={lanes}
-                index={laneIndex}
-                onIndex={onLane}
-                top={headerHeight + (showChips ? chipsHeight : 0)}
-                hidden={hidden}
-                hideBy={headerHeight + (showChips ? chipsHeight : 0) - safe.top}
-                model={model}
-                showColumn={view === 'priority'}
-                emptyText={view === 'board' ? 'No columns' : 'No cards'}
-                terminals={terminals}
-                canEdit={online}
-                onOpenCard={openCard}
-                onMoveCard={openMoveCard}
-              />
-            )}
-          </Animated.View>
+  if (board && model) {
+    const banners = (
+      <>
+        {!snapshotAvailable || needsPairing ? (
+          <OfflineBanner
+            name={envName}
+            needsPairing={needsPairing}
+            seenAt={seenAt}
+            now={now}
+            onPair={() => nav.pair()}
+          />
         ) : null}
-        <Animated.View style={[styles.header, headerStyle]} pointerEvents="box-none">
-          <View
-            style={{ paddingTop: safe.top }}
-            onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
-            pointerEvents="box-none"
-          >
-            {titleBar}
-            {board && (!snapshotAvailable || needsPairing) ? (
-              <OfflineBanner
-                name={envName}
-                needsPairing={needsPairing}
-                seenAt={seenAt}
-                now={now}
-                onPair={() => nav.pair()}
-              />
-            ) : null}
-            {requestOffline && snapshotAvailable ? (
-              <RetryBanner message="The kanban server didn't answer." onRetry={data.retry} />
-            ) : null}
-            {loadError ? <RetryBanner message={loadError} onRetry={data.retry} /> : null}
-            <Segments
-              options={VIEW_OPTIONS}
-              value={view}
-              onChange={(value) => changeView(value as ViewMode)}
-              style={styles.segments}
-            />
+        {requestOffline && snapshotAvailable ? (
+          <RetryBanner message="The kanban server didn't answer." onRetry={retry} />
+        ) : null}
+        {loadError ? <RetryBanner message={loadError} onRetry={retry} /> : null}
+        {actionError ? <ErrorBanner message={actionError} /> : null}
+      </>
+    );
+    body = (
+      <View style={styles.page}>
+        <View style={styles.header}>
+          <View style={styles.headerLeft}>
+            <Pressable
+              style={styles.chip}
+              onPress={() => setMenu((current) => (current === 'boards' ? null : 'boards'))}
+              accessibilityRole="button"
+              accessibilityLabel={`${board.project.name}, switch board`}
+            >
+              <View style={styles.kid}>
+                <Text style={styles.kidText}>{board.project.id}</Text>
+              </View>
+              <Text style={styles.chipName} numberOfLines={1}>
+                {board.project.name}
+              </Text>
+              <ChevronGlyph />
+            </Pressable>
+            <Pressable
+              style={styles.iconButton}
+              onPress={() => setMenu((current) => (current === 'actions' ? null : 'actions'))}
+              accessibilityRole="button"
+              accessibilityLabel="More actions"
+            >
+              <Icon name="dots" size={20} color={rd.text} />
+            </Pressable>
           </View>
-          {showChips ? (
-            <View onLayout={(event) => setChipsHeight(event.nativeEvent.layout.height)}>
-              <Chips
-                key={view}
-                items={chips}
-                value={lanes[laneIndex]?.key ?? ''}
-                onChange={(value) => onLane(lanes.findIndex((lane) => lane.key === value))}
-                onLongPress={view === 'board' ? (value) => openColumnsFrom(Number(value)) : undefined}
-              />
-            </View>
-          ) : null}
-        </Animated.View>
+          <Pressable
+            ref={searchBtnRef}
+            style={styles.iconButton}
+            onPress={openSearch}
+            accessibilityRole="button"
+            accessibilityLabel="Search cards"
+          >
+            <SearchGlyph size={19} />
+          </Pressable>
+        </View>
+        {banners}
+        {cardTotal === 0 ? (
+          <Text style={styles.boardEmpty}>No cards on this board yet.</Text>
+        ) : (
+          <Lanes
+            key={`${boardMachineId ?? activeMachineId ?? ''}:${board.project.id}`}
+            columns={columns}
+            model={model}
+            terminals={terminals}
+            onOpenCard={openCardSheet}
+          />
+        )}
+      </View>
+    );
+  } else if (waiting) {
+    body = (
+      <View style={styles.loadingWrap}>
+        <LoadingBoard />
       </View>
     );
   } else if (loadError) {
@@ -552,7 +526,7 @@ export function KanbanScreen() {
       <LoadError
         title="Couldn't load the board"
         message={loadError}
-        onRetry={data.retry}
+        onRetry={retry}
       />
     );
   } else if (envId && !online) {
@@ -564,7 +538,7 @@ export function KanbanScreen() {
             title="Couldn't load the board"
             message="The kanban server didn't answer."
             actionLabel="Try again"
-            onAction={data.retry}
+            onAction={retry}
           />
         </View>
       ) : (
@@ -615,9 +589,19 @@ export function KanbanScreen() {
           title="Kanban isn't available"
           message="No paired machine is reporting a kanban board. Check that the kanban server is running on the machine that keeps it."
           actionLabel="Try again"
-          onAction={data.retry}
+          onAction={retry}
         />
       </View>
+    );
+  } else if (!online) {
+    body = (
+      <OfflineState
+        name={envName}
+        needsPairing={needsPairing}
+        seenAt={seenAt}
+        now={now}
+        onPair={() => nav.pair()}
+      />
     );
   } else {
     body = (
@@ -636,303 +620,339 @@ export function KanbanScreen() {
   }
 
   return (
-    <Screen>
-      <View style={styles.root}>
-        {ownsHeader ? (
-          body
-        ) : (
-          <ScrollView contentContainerStyle={[styles.grow, insets]}>
-            {titleBar}
-            {body}
-          </ScrollView>
-        )}
-        {sheet === 'projects' ? (
-          <ProjectSheet
-            projects={projects}
-            selectedId={selectedProjectId}
-            archivedCount={archivedCount}
-            canColumns={Boolean(board)}
-            onSelect={onSelectProject}
-            onCreate={onCreateProject}
-            onActions={(project) => {
-              setSheetError(null);
-              setProjectTargetId(project.id);
-              setSheet('project-actions');
-            }}
-            onColumns={() => openSheet('columns')}
-            onArchived={() => openSheet('archived')}
-            onClose={closeSheet}
-            busy={sheetBusy}
-            error={sheetError}
-          />
-        ) : null}
-        {sheet === 'project-actions' && projectTarget ? (
-          <ChoiceSheet
-            title={projectTarget.name}
-            options={[
-              { value: 'rename', label: 'Rename' },
-              { value: 'folder', label: 'Set folder' },
-              { value: 'archive', label: 'Archive' },
-              { value: 'delete', label: 'Delete', danger: true },
-            ]}
-            value={null}
-            onPick={onPickProjectAction}
-            onClose={closeSheet}
-            busy={sheetBusy}
-            error={sheetError}
-            cancelLabel="Cancel"
-          />
-        ) : null}
-        {sheet === 'project-rename' && projectTarget ? (
-          <NameSheet
-            title="Rename project"
-            label="Project name"
-            initialValue={projectTarget.name}
-            confirmLabel="Rename"
-            onSubmit={(value) => {
-              setSheetError(null);
-              void data.renameProject(projectTarget.id, value).then((error) => {
-                if (error) setSheetError(error);
-                else {
-                  setActionError(null);
-                  clearSheetState();
-                }
-              });
-            }}
-            onClose={closeSheet}
-            busy={sheetBusy}
-            error={sheetError}
-          />
-        ) : null}
-        {sheet === 'project-folder' && projectTarget ? (
-          <NameSheet
-            title="Set folder"
-            label="Folder"
-            initialValue={projectTarget.folder ?? ''}
-            placeholder="/Users/you/Code/project"
-            confirmLabel="Set folder"
-            hint="Absolute path, starting with /."
-            onSubmit={(value) => {
-              if (!value.startsWith('/')) {
-                setSheetError('Folder must start with /.');
-                return;
+    <View style={styles.root}>
+      {board && model ? (
+        <View style={styles.screen}>
+          <View style={styles.content}>{body}</View>
+          {/* Drawn in the full-screen layer, so the dim reaches every edge. The menus sit
+              under the status bar's height, below the board chip as on the page. */}
+          <SheetPortal>
+            {menu ? (
+              <Animated.View
+                style={styles.menuBackdrop}
+                entering={FadeIn.duration(180)}
+                exiting={FadeOut.duration(140)}
+              >
+                <Pressable
+                  style={StyleSheet.absoluteFill}
+                  onPress={() => setMenu(null)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close menu"
+                />
+              </Animated.View>
+            ) : null}
+            <View style={[styles.menuLayer, { top: insets.top }]} pointerEvents="box-none">
+              {menu === 'boards' ? (
+                <BoardMenu
+                  machines={boards}
+                  lists={lists}
+                  activeMachineId={boardMachineId ?? activeMachineId}
+                  activeProjectId={boardProjectId ?? selectedProjectId}
+                  onSelect={onSelectBoard}
+                />
+              ) : null}
+              {menu === 'actions' ? (
+                <MoreMenu
+                  canManage={Boolean(board) && online}
+                  onColumns={() => openingFromMore('columns')}
+                  onArchived={() => openingFromMore('archived')}
+                  onBoards={() => openingFromMore('projects')}
+                />
+              ) : null}
+            </View>
+          </SheetPortal>
+          <SheetPortal>
+            <SearchOverlay
+              open={searchOpen}
+              origin={searchOrigin}
+              boardName={board.project.name}
+              columns={columns}
+              model={model}
+              terminals={terminals}
+              onOpenCard={openCardSheet}
+              onClose={() => setSearchOpen(false)}
+            />
+          </SheetPortal>
+          {sheetCard && boardMachineId ? (
+            <SheetPortal>
+              <CardOverlay
+                key={sheetCard.id}
+                card={sheetCard}
+                board={board}
+                machineId={boardMachineId}
+                model={model}
+                terminals={terminals}
+                online={online}
+                busy={busy}
+                onClose={() => setSheetCardId(null)}
+                onOpenDependency={onOpenDependency}
+                onMove={onMoveCardFromSheet}
+                onPriority={onPriorityFromSheet}
+                onOpenAgent={onOpenAgentFromSheet}
+              />
+            </SheetPortal>
+          ) : null}
+        </View>
+      ) : (
+        body
+      )}
+      {sheet === 'projects' ? (
+        <ProjectSheet
+          projects={projects}
+          selectedId={selectedProjectId}
+          archivedCount={archivedCount}
+          canColumns={Boolean(board)}
+          onSelect={onSelectProject}
+          onCreate={onCreateProject}
+          onActions={(project) => {
+            setSheetError(null);
+            setProjectTargetId(project.id);
+            setSheet('project-actions');
+          }}
+          onColumns={() => openSheet('columns')}
+          onArchived={() => openSheet('archived')}
+          onClose={closeSheet}
+          busy={sheetBusy}
+          error={sheetError}
+        />
+      ) : null}
+      {sheet === 'project-actions' && projectTarget ? (
+        <ChoiceSheet
+          title={projectTarget.name}
+          options={[
+            { value: 'rename', label: 'Rename' },
+            { value: 'folder', label: 'Set folder' },
+            { value: 'archive', label: 'Archive' },
+            { value: 'delete', label: 'Delete', danger: true },
+          ]}
+          value={null}
+          onPick={onPickProjectAction}
+          onClose={closeSheet}
+          busy={sheetBusy}
+          error={sheetError}
+          cancelLabel="Cancel"
+        />
+      ) : null}
+      {sheet === 'project-rename' && projectTarget ? (
+        <NameSheet
+          title="Rename project"
+          label="Project name"
+          initialValue={projectTarget.name}
+          confirmLabel="Rename"
+          onSubmit={(value) => {
+            setSheetError(null);
+            void renameProject(projectTarget.id, value).then((error) => {
+              if (error) setSheetError(error);
+              else {
+                setActionError(null);
+                clearSheetState();
               }
-              setSheetError(null);
-              void data.setProjectFolder(projectTarget.id, value).then((error) => {
-                if (error) setSheetError(error);
-                else {
-                  setActionError(null);
-                  clearSheetState();
-                }
-              });
-            }}
-            onClose={closeSheet}
-            busy={sheetBusy}
-            error={sheetError}
-          />
-        ) : null}
-        {sheet === 'columns' && board ? (
-          <ColumnsSheet
-            columns={board.columns}
-            onSelect={(column) => {
-              setSheetError(null);
-              setColumnTargetId(column.id);
-              setSheet('column-actions');
-            }}
-            onAdd={() => {
-              setSheetError(null);
-              setSheet('column-new');
-            }}
-            onClose={closeSheet}
-          />
-        ) : null}
-        {sheet === 'column-actions' && board && columnTarget ? (
-          <ChoiceSheet
-            title={columnTarget.name}
-            options={[
-              { value: 'rename', label: 'Rename' },
-              ...(columnTargetIndex > 0 ? [{ value: 'left', label: 'Move left' }] : []),
-              ...(columnTargetIndex < board.columns.length - 1
-                ? [{ value: 'right', label: 'Move right' }]
-                : []),
-              {
-                value: 'done',
-                label: columnTarget.done ? "Don't count as done" : 'Count as done',
-              },
-              ...(board.columns.length > 1
-                ? [{ value: 'delete', label: 'Delete', danger: true }]
-                : []),
-            ]}
-            value={null}
-            onPick={onPickColumnAction}
-            onClose={closeSheet}
-            busy={sheetBusy}
-            error={sheetError}
-            cancelLabel="Cancel"
-          />
-        ) : null}
-        {sheet === 'column-rename' && columnTarget ? (
-          <NameSheet
-            title="Rename column"
-            label="Column name"
-            initialValue={columnTarget.name}
-            confirmLabel="Rename"
-            onSubmit={(value) => {
-              setSheetError(null);
-              void data.renameColumn(columnTarget.id, value).then((error) => {
-                if (error) setSheetError(error);
-                else {
-                  setActionError(null);
-                  clearSheetState();
-                }
-              });
-            }}
-            onClose={closeSheet}
-            busy={sheetBusy}
-            error={sheetError}
-          />
-        ) : null}
-        {sheet === 'column-new' ? (
-          <NameSheet
-            title="New column"
-            label="Column name"
-            placeholder="Name"
-            confirmLabel="Add column"
-            onSubmit={(value) => {
-              setSheetError(null);
-              void data.createColumn(value).then((error) => {
-                if (error) setSheetError(error);
-                else {
-                  setActionError(null);
-                  clearSheetState();
-                }
-              });
-            }}
-            onClose={closeSheet}
-            busy={sheetBusy}
-            error={sheetError}
-          />
-        ) : null}
-        {sheet === 'column-delete-target' && board && columnTarget ? (
-          <ChoiceSheet
-            title={`Delete ${columnTarget.name}?`}
-            note="Its cards move to the column you pick."
-            options={board.columns
-              .filter((column) => column.id !== columnTarget.id)
-              .map((column) => ({
-                value: String(column.id),
-                label: `Move cards to ${column.name}`,
-                danger: true,
-              }))}
-            value={null}
-            onPick={(value) => {
-              setSheetError(null);
-              void data.deleteColumn(columnTarget.id, Number(value)).then((error) => {
-                if (error) setSheetError(error);
-                else {
-                  setActionError(null);
-                  clearSheetState();
-                }
-              });
-            }}
-            onClose={closeSheet}
-            busy={sheetBusy}
-            error={sheetError}
-            cancelLabel="Cancel"
-          />
-        ) : null}
-        {sheet === 'archived' ? (
-          <ArchivedSheet
-            cards={board?.archived ?? []}
-            projects={archivedProjects}
-            busy={sheetBusy}
-            error={sheetError}
-            onOpenCard={(card) => {
-              setSheet(null);
-              setSheetError(null);
-              openCard(card);
-            }}
-            onRestoreCard={(card) => {
-              setSheetError(null);
-              void data.restoreCard(card.id).then((error) => {
-                if (error) setSheetError(error);
-                else setActionError(null);
-              });
-            }}
-            onDeleteCard={(card) =>
-              setConfirm({ kind: 'card-delete', card, keepSheet: true })
+            });
+          }}
+          onClose={closeSheet}
+          busy={sheetBusy}
+          error={sheetError}
+        />
+      ) : null}
+      {sheet === 'project-folder' && projectTarget ? (
+        <NameSheet
+          title="Set folder"
+          label="Folder"
+          initialValue={projectTarget.folder ?? ''}
+          placeholder="/Users/you/Code/project"
+          confirmLabel="Set folder"
+          hint="Absolute path, starting with /."
+          onSubmit={(value) => {
+            if (!value.startsWith('/')) {
+              setSheetError('Folder must start with /.');
+              return;
             }
-            onRestoreProject={(project) => {
-              setSheetError(null);
-              void data.restoreProject(project.id).then((error) => {
-                if (error) setSheetError(error);
-                else setActionError(null);
-              });
-            }}
-            onDeleteProject={(project) =>
-              setConfirm({
-                kind: 'project-delete',
-                projectId: project.id,
-                projectName: project.name,
-                cards: project.cards,
-                keepSheet: true,
-              })
-            }
-            onClose={closeSheet}
-          />
-        ) : null}
-        {sheet === 'new-card' && board ? (
-          <NewCardSheet
-            columns={board.columns}
-            initialColumnId={effectiveColumnId}
-            onSubmit={onCreateCard}
-            onClose={closeSheet}
-            busy={sheetBusy}
-            error={sheetError}
-          />
-        ) : null}
-        {sheet === 'move' && movingCard && board ? (
-          <ChoiceSheet
-            title={`Move ${movingCard.id}`}
-            options={board.columns.map((column) => ({
+            setSheetError(null);
+            void setProjectFolder(projectTarget.id, value).then((error) => {
+              if (error) setSheetError(error);
+              else {
+                setActionError(null);
+                clearSheetState();
+              }
+            });
+          }}
+          onClose={closeSheet}
+          busy={sheetBusy}
+          error={sheetError}
+        />
+      ) : null}
+      {sheet === 'columns' && board ? (
+        <ColumnsSheet
+          columns={board.columns}
+          onSelect={(column) => {
+            setSheetError(null);
+            setColumnTargetId(column.id);
+            setSheet('column-actions');
+          }}
+          onAdd={() => {
+            setSheetError(null);
+            setSheet('column-new');
+          }}
+          onClose={closeSheet}
+        />
+      ) : null}
+      {sheet === 'column-actions' && board && columnTarget ? (
+        <ChoiceSheet
+          title={columnTarget.name}
+          options={[
+            { value: 'rename', label: 'Rename' },
+            ...(columnTargetIndex > 0 ? [{ value: 'left', label: 'Move left' }] : []),
+            ...(columnTargetIndex < board.columns.length - 1
+              ? [{ value: 'right', label: 'Move right' }]
+              : []),
+            {
+              value: 'done',
+              label: columnTarget.done ? "Don't count as done" : 'Count as done',
+            },
+            ...(board.columns.length > 1
+              ? [{ value: 'delete', label: 'Delete', danger: true }]
+              : []),
+          ]}
+          value={null}
+          onPick={onPickColumnAction}
+          onClose={closeSheet}
+          busy={sheetBusy}
+          error={sheetError}
+          cancelLabel="Cancel"
+        />
+      ) : null}
+      {sheet === 'column-rename' && columnTarget ? (
+        <NameSheet
+          title="Rename column"
+          label="Column name"
+          initialValue={columnTarget.name}
+          confirmLabel="Rename"
+          onSubmit={(value) => {
+            setSheetError(null);
+            void renameColumn(columnTarget.id, value).then((error) => {
+              if (error) setSheetError(error);
+              else {
+                setActionError(null);
+                clearSheetState();
+              }
+            });
+          }}
+          onClose={closeSheet}
+          busy={sheetBusy}
+          error={sheetError}
+        />
+      ) : null}
+      {sheet === 'column-new' ? (
+        <NameSheet
+          title="New column"
+          label="Column name"
+          placeholder="Name"
+          confirmLabel="Add column"
+          onSubmit={(value) => {
+            setSheetError(null);
+            void createColumn(value).then((error) => {
+              if (error) setSheetError(error);
+              else {
+                setActionError(null);
+                clearSheetState();
+              }
+            });
+          }}
+          onClose={closeSheet}
+          busy={sheetBusy}
+          error={sheetError}
+        />
+      ) : null}
+      {sheet === 'column-delete-target' && board && columnTarget ? (
+        <ChoiceSheet
+          title={`Delete ${columnTarget.name}?`}
+          note="Its cards move to the column you pick."
+          options={board.columns
+            .filter((column) => column.id !== columnTarget.id)
+            .map((column) => ({
               value: String(column.id),
-              label: column.name,
-              detail: column.id === movingColumnId ? 'Current column' : undefined,
+              label: `Move cards to ${column.name}`,
+              danger: true,
             }))}
-            value={movingColumnId === null ? null : String(movingColumnId)}
-            onPick={(value) => {
-              const id = Number(value);
-              if (id === movingColumnId) closeSheet();
-              else onMoveCard(movingCard, id);
-            }}
-            onClose={closeSheet}
-            busy={sheetBusy}
-            error={sheetError}
-          />
-        ) : null}
-        {confirm ? (
-          <Confirm
-            title={
-              confirm.kind === 'project-delete'
-                ? `Delete ${confirm.projectName}?`
-                : confirm.kind === 'column-delete'
-                  ? `Delete ${confirm.columnName}?`
-                  : `Delete ${confirm.card.id}?`
-            }
-            message={
-              confirm.kind === 'project-delete'
-                ? projectDeleteNote(confirm.cards)
-                : confirm.kind === 'column-delete'
-                  ? "This can't be undone."
-                  : cardDeleteNote()
-            }
-            confirmLabel="Delete"
-            onConfirm={onConfirm}
-            onCancel={() => setConfirm(null)}
-          />
-        ) : null}
-      </View>
-    </Screen>
+          value={null}
+          onPick={(value) => {
+            setSheetError(null);
+            void deleteColumn(columnTarget.id, Number(value)).then((error) => {
+              if (error) setSheetError(error);
+              else {
+                setActionError(null);
+                clearSheetState();
+              }
+            });
+          }}
+          onClose={closeSheet}
+          busy={sheetBusy}
+          error={sheetError}
+          cancelLabel="Cancel"
+        />
+      ) : null}
+      {sheet === 'archived' ? (
+        <ArchivedSheet
+          cards={board?.archived ?? []}
+          projects={archivedProjects}
+          busy={sheetBusy}
+          error={sheetError}
+          onOpenCard={(card) => {
+            setSheet(null);
+            setSheetError(null);
+            navigateToCard(card, boardMachineId ?? activeMachineId);
+          }}
+          onRestoreCard={(card) => {
+            setSheetError(null);
+            void restoreCard(card.id).then((error) => {
+              if (error) setSheetError(error);
+              else setActionError(null);
+            });
+          }}
+          onDeleteCard={(card) =>
+            setConfirm({ kind: 'card-delete', card, keepSheet: true })
+          }
+          onRestoreProject={(project) => {
+            setSheetError(null);
+            void restoreProject(project.id).then((error) => {
+              if (error) setSheetError(error);
+              else setActionError(null);
+            });
+          }}
+          onDeleteProject={(project) =>
+            setConfirm({
+              kind: 'project-delete',
+              projectId: project.id,
+              projectName: project.name,
+              cards: project.cards,
+              keepSheet: true,
+            })
+          }
+          onClose={closeSheet}
+        />
+      ) : null}
+      {confirm ? (
+        <Confirm
+          title={
+            confirm.kind === 'project-delete'
+              ? `Delete ${confirm.projectName}?`
+              : confirm.kind === 'column-delete'
+                ? `Delete ${confirm.columnName}?`
+                : `Delete ${confirm.card.id}?`
+          }
+          message={
+            confirm.kind === 'project-delete'
+              ? projectDeleteNote(confirm.cards)
+              : confirm.kind === 'column-delete'
+                ? "This can't be undone."
+                : cardDeleteNote()
+          }
+          confirmLabel="Delete"
+          onConfirm={onConfirm}
+          onCancel={() => setConfirm(null)}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -940,23 +960,108 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  grow: {
-    flexGrow: 1,
+  screen: {
+    flex: 1,
+  },
+  content: {
+    flex: 1,
+    // The mock's 34 included 30 dp for a status bar; the page now starts below the real one.
+    paddingTop: 4,
+  },
+  page: {
+    flex: 1,
+    minHeight: 0,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+  },
+  headerLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    height: 46,
+    paddingLeft: 7,
+    paddingRight: 10,
+    borderRadius: 12,
+    backgroundColor: rd.card,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  kid: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  kidText: {
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 12,
+    lineHeight: 16,
+    color: rd.text,
+  },
+  chipName: {
+    flexShrink: 1,
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 15,
+    lineHeight: 19,
+    color: rd.text,
+  },
+  iconButton: {
+    width: 46,
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: rd.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  boardEmpty: {
+    marginTop: 18,
+    marginHorizontal: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: rd.card,
+    fontFamily: fontFamilies.regular,
+    fontSize: 14,
+    lineHeight: 18,
+    color: rd.dim,
+  },
+  menuLayer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 9,
+  },
+  menuBackdrop: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 8,
+    // Dims the board so the open menu stands out.
+    backgroundColor: 'rgba(5,6,12,0.45)',
+  },
+  loadingWrap: {
+    flex: 1,
+    // The mock's 34 included 30 dp for a status bar; the page now starts below the real one.
+    paddingTop: 4,
   },
   center: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: spacing.x24,
-  },
-  header: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-  },
-  segments: {
-    marginHorizontal: spacing.screenEdge,
-    marginBottom: spacing.x12,
+    paddingHorizontal: 24,
   },
 });

@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone UI r31: Agents</title>
+<style>
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-SemiBold.ttf"); font-weight: 600; }
+:root { --needs: #f0849a; --stalled: #e8b06a; --read: #86aaf0; --running: #72d0c2; --idle: #7d7b93; --text: #f1eff8; --muted: #c9c7da; --dim: #a3a1b8; --faint: #8a889f; --card: rgba(17,18,30,.96); --spring: cubic-bezier(.34,1.3,.5,1); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #05060b; color: var(--text); font-family: Geist, system-ui, sans-serif; padding: 28px 24px 60px; }
+h1 { font-size: 20px; font-weight: 600; }
+.intro { margin-top: 6px; max-width: 980px; font-size: 14px; line-height: 20px; color: var(--dim); }
+.row { display: flex; gap: 34px; flex-wrap: wrap; margin-top: 26px; }
+.col { width: 360px; }
+.label { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+.sub { font-size: 13px; line-height: 18px; color: var(--dim); margin-bottom: 14px; min-height: 72px; }
+.phone { width: 360px; height: 760px; border-radius: 42px; overflow: hidden; position: relative; background: #0b0c14; box-shadow: 0 0 0 9px #101015, 0 0 0 10px #2c2c36; display: flex; flex-direction: column; }
+.glow { position: absolute; inset: 0 0 auto 0; height: 320px; background: radial-gradient(120% 80% at 30% -10%, rgba(111,149,236,.30), transparent 60%), radial-gradient(90% 60% at 90% 0%, rgba(168,70,94,.20), transparent 60%); pointer-events: none; }
+.status { height: 30px; flex: none; }
+.top { position: relative; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 4px 16px 6px; flex: none; }
+.top .t { flex: 1; font-size: 26px; font-weight: 600; letter-spacing: -.3px; }
+.ib { width: 38px; height: 38px; border-radius: 12px; background: var(--card); display: grid; place-items: center; flex: none; }
+svg { display: block; }
+
+/* Lanes */
+.lanes { position: relative; z-index: 1; flex: 1; min-height: 0; display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 10px 14px 0; scrollbar-width: none; }
+.lanes::-webkit-scrollbar { display: none; }
+.lane { flex: none; width: 302px; scroll-snap-align: start; scroll-margin-left: 14px; display: flex; flex-direction: column; min-height: 0; }
+.lane .body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 110px; scrollbar-width: none; }
+.lane .body::-webkit-scrollbar { display: none; }
+.lh { padding: 6px 2px 9px; margin-bottom: 8px; border-bottom: 2px solid rgba(255,255,255,.06); }
+.lh.on { border-bottom-color: var(--lc); }
+.lh .n { display: flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 600; }
+.lh .n i { width: 9px; height: 9px; border-radius: 50%; background: var(--lc); }
+.lh .c { margin-top: 3px; padding-left: 16px; font-size: 12.5px; color: var(--faint); }
+
+/* Cards */
+.ac { border-radius: 16px; background: var(--card); border: 1px solid rgba(255,255,255,.06); overflow: hidden; margin-bottom: 8px; }
+.ac .band { padding: 6px 14px; font-size: 11.5px; font-weight: 600; color: var(--muted); background: rgba(255,255,255,.05); }
+.ac .in { padding: 11px 14px 12px; }
+.who { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--dim); }
+.logo { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: 10px; font-weight: 600; flex: none; }
+.logo.claude { background: #d97757; color: #1b0e08; }
+.logo.codex { background: #e9e7f3; color: #11121c; }
+.ac .q { margin-top: 6px; font-size: 15px; line-height: 21px; font-weight: 600; }
+.ac .meta { margin-top: 6px; font-size: 12px; color: var(--faint); }
+.ac .kind { font-size: 12px; font-weight: 600; color: var(--lc); margin-bottom: 2px; }
+.ac .go { margin-top: 10px; height: 40px; border-radius: 11px; background: var(--needs); color: #2a0a12; display: grid; place-items: center; font-size: 14px; font-weight: 600; }
+.empty { border-radius: 16px; background: var(--card); border: 1px solid rgba(255,255,255,.06); padding: 14px 16px; font-size: 14px; color: var(--dim); }
+.run { display: flex; align-items: center; gap: 10px; }
+.run .tx { flex: 1; min-width: 0; }
+.run .nm { font-size: 15px; font-weight: 600; }
+.run .st { margin-top: 3px; font-size: 12.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dot.running { background: var(--running); animation: pulse 1.8s ease infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(114,208,194,.55); } 100% { box-shadow: 0 0 0 7px rgba(114,208,194,0); } }
+
+/* B: the colour bar as lane tabs */
+.bar { position: relative; z-index: 2; display: flex; gap: 4px; margin: 6px 16px 4px; height: 10px; flex: none; }
+.bar i { border-radius: 5px; opacity: .45; transition: opacity .3s; cursor: pointer; }
+.bar i.on { opacity: 1; }
+.barl { position: relative; z-index: 2; display: flex; justify-content: space-between; margin: 0 16px; font-size: 12px; color: var(--faint); flex: none; }
+.barl b { color: var(--text); font-weight: 600; }
+.vB .lane .sect { font-size: 22px; font-weight: 600; letter-spacing: -.2px; margin: 8px 2px 10px; display: flex; align-items: baseline; gap: 8px; }
+.vB .lane .sect span { font-size: 13px; font-weight: 500; color: var(--faint); }
+
+/* C: peek lanes */
+.vC .lane { width: 232px; }
+.vC .lh { border-bottom: 0; margin-bottom: 6px; padding: 0; }
+.vC .pill { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 15px; background: color-mix(in srgb, var(--lc) 16%, transparent); color: var(--text); font-size: 13.5px; font-weight: 600; }
+.vC .pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--lc); }
+.vC .pill span { color: var(--dim); font-weight: 500; }
+.vC .ac .q { font-size: 14px; line-height: 19px; }
+
+.dock { position: absolute; z-index: 3; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 2px; padding: 5px; border-radius: 22px; background: rgba(22,23,36,.94); border: 1px solid rgba(255,255,255,.08); }
+.dock span { padding: 9px 14px; border-radius: 17px; font-size: 13.5px; font-weight: 600; color: var(--faint); }
+.dock span.on { background: rgba(255,255,255,.09); color: var(--text); }
+</style>
+</head>
+<body>
+<h1>Round 31: Agents, laid out like Kanban</h1>
+<p class="intro">Home becomes Agents and swipes sideways between lanes the way the board does: Needs you, Stalled, To read, Running. The cards are real. t102's question is shown as it looked while it was open. Nothing has stalled right now, so that lane shows its empty state. Each lane scrolls on its own, and you can swipe the lanes in this page.</p>
+
+<div class="row">
+
+<!-- A -->
+<div class="col">
+  <div class="label">A. Board twin</div>
+  <div class="sub">Exactly the Kanban layout: each lane has its name, dot, count and underline on top and moves with its cards. The page title replaces the colour bar.</div>
+  <div class="phone">
+    <div class="glow"></div><div class="status"></div>
+    <div class="top"><div class="t">Agents</div><div class="ib"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f1eff8" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div></div>
+    <div class="lanes">
+      <div class="lane" style="--lc:var(--needs)">
+        <div class="lh on"><div class="n"><i></i>Needs you</div><div class="c">1 question</div></div>
+        <div class="body">
+          <div class="ac" style="--lc:var(--needs)"><div class="band">Vega</div><div class="in"><div class="who"><span class="logo codex">X</span>t102</div><div class="q">May I remove the four remaining extra checkouts?</div><div class="meta">Vega post-deploy fleet checks</div><div class="go">Answer</div></div></div>
+        </div>
+      </div>
+      <div class="lane" style="--lc:var(--stalled)">
+        <div class="lh"><div class="n"><i></i>Stalled</div><div class="c">None</div></div>
+        <div class="body"><div class="empty">Nothing has stalled.</div></div>
+      </div>
+      <div class="lane" style="--lc:var(--read)">
+        <div class="lh"><div class="n"><i></i>To read</div><div class="c">4 notes</div></div>
+        <div class="body">
+          <div class="ac" style="--lc:var(--read)"><div class="in"><div class="who"><span class="logo claude">C</span>t94 · Mission Control</div><div class="q">Agent chat: Turn cards built, speed work done without FlashList so far</div></div></div>
+          <div class="ac" style="--lc:var(--read)"><div class="in"><div class="who"><span class="logo codex">X</span>t102 · Vega</div><div class="q">Six workers are active across three P0 tickets</div></div></div>
+          <div class="ac" style="--lc:var(--read)"><div class="in"><div class="who"><span class="logo codex">X</span>t102 · Vega</div><div class="q">Four DeepSeek V4.1 Flash workers are on main</div></div></div>
+          <div class="ac" style="--lc:var(--read)"><div class="in"><div class="who"><span class="logo codex">X</span>t102 · Vega</div><div class="q">The cost report now uses measured counts</div></div></div>
+        </div>
+      </div>
+      <div class="lane" style="--lc:var(--running)">
+        <div class="lh"><div class="n"><i></i>Running</div><div class="c">1 agent</div></div>
+        <div class="body"><div class="ac"><div class="in run"><span class="logo claude">C</span><div class="tx"><div class="nm">t94</div><div class="st">Mission Control / 1 · working</div></div><span class="dot running"></span></div></div></div>
+      </div>
+    </div>
+    <div class="dock"><span class="on">Agents</span><span>Environments</span><span>Kanban</span></div>
+  </div>
+</div>
+
+<!-- B -->
+<div class="col">
+  <div class="label">B. Colour bar as tabs</div>
+  <div class="sub">The colour bar stays at the top as the lane tabs: each segment is a lane, the bright one is where you are, and tapping one swipes there. Each lane has its name in large type inside it.</div>
+  <div class="phone vB">
+    <div class="glow"></div><div class="status"></div>
+    <div class="bar"><i class="on" style="flex:1;background:var(--needs)" onclick="go(this,0)"></i><i style="flex:.5;background:var(--stalled)" onclick="go(this,1)"></i><i style="flex:2;background:var(--read)" onclick="go(this,2)"></i><i style="flex:1;background:var(--running)" onclick="go(this,3)"></i></div>
+    <div class="barl"><span><b>1</b> needs you</span><span><b>4</b> to read</span><span><b>1</b> running</span></div>
+    <div class="lanes">
+      <div class="lane" style="--lc:var(--needs)"><div class="sect">Needs you<span>1</span></div><div class="body">
+        <div class="ac" style="--lc:var(--needs)"><div class="band">Vega</div><div class="in"><div class="who"><span class="logo codex">X</span>t102</div><div class="q">May I remove the four remaining extra checkouts?</div><div class="meta">Vega post-deploy fleet checks</div><div class="go">Answer</div></div></div>
+      </div></div>
+      <div class="lane" style="--lc:var(--stalled)"><div class="sect">Stalled<span>0</span></div><div class="body"><div class="empty">Nothing has stalled.</div></div></div>
+      <div class="lane" style="--lc:var(--read)"><div class="sect">To read<span>4</span></div><div class="body">
+        <div class="ac"><div class="in"><div class="who"><span class="logo claude">C</span>t94 · Mission Control</div><div class="q">Agent chat: Turn cards built, speed work done without FlashList so far</div></div></div>
+        <div class="ac"><div class="in"><div class="who"><span class="logo codex">X</span>t102 · Vega</div><div class="q">Six workers are active across three P0 tickets</div></div></div>
+        <div class="ac"><div class="in"><div class="who"><span class="logo codex">X</span>t102 · Vega</div><div class="q">Four DeepSeek V4.1 Flash workers are on main</div></div></div>
+        <div class="ac"><div class="in"><div class="who"><span class="logo codex">X</span>t102 · Vega</div><div class="q">The cost report now uses measured counts</div></div></div>
+      </div></div>
+      <div class="lane" style="--lc:var(--running)"><div class="sect">Running<span>1</span></div><div class="body"><div class="ac"><div class="in run"><span class="logo claude">C</span><div class="tx"><div class="nm">t94</div><div class="st">Mission Control / 1 · working</div></div><span class="dot running"></span></div></div></div></div>
+    </div>
+    <div class="dock"><span class="on">Agents</span><span>Environments</span><span>Kanban</span></div>
+  </div>
+</div>
+
+<!-- C -->
+<div class="col">
+  <div class="label">C. Two lanes in view</div>
+  <div class="sub">Narrower lanes, so the next lane is half on screen and you see two states at once. Lane names are coloured pills. Cards are more compact to fit.</div>
+  <div class="phone vC">
+    <div class="glow"></div><div class="status"></div>
+    <div class="top"><div class="t">Agents</div><div class="ib"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f1eff8" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div></div>
+    <div class="lanes">
+      <div class="lane" style="--lc:var(--needs)"><div class="lh"><span class="pill"><i></i>Needs you <span>1</span></span></div><div class="body">
+        <div class="ac" style="--lc:var(--needs)"><div class="band">Vega</div><div class="in"><div class="who"><span class="logo codex">X</span>t102</div><div class="q">May I remove the four remaining extra checkouts?</div><div class="go">Answer</div></div></div>
+      </div></div>
+      <div class="lane" style="--lc:var(--read)"><div class="lh"><span class="pill"><i></i>To read <span>4</span></span></div><div class="body">
+        <div class="ac"><div class="in"><div class="who"><span class="logo claude">C</span>t94</div><div class="q">Agent chat: Turn cards built, speed work done without FlashList so far</div></div></div>
+        <div class="ac"><div class="in"><div class="who"><span class="logo codex">X</span>t102</div><div class="q">Six workers are active across three P0 tickets</div></div></div>
+        <div class="ac"><div class="in"><div class="who"><span class="logo codex">X</span>t102</div><div class="q">Four DeepSeek V4.1 Flash workers are on main</div></div></div>
+        <div class="ac"><div class="in"><div class="who"><span class="logo codex">X</span>t102</div><div class="q">The cost report now uses measured counts</div></div></div>
+      </div></div>
+      <div class="lane" style="--lc:var(--running)"><div class="lh"><span class="pill"><i></i>Running <span>1</span></span></div><div class="body"><div class="ac"><div class="in run"><span class="logo claude">C</span><div class="tx"><div class="nm">t94</div><div class="st">Mission Control / 1</div></div><span class="dot running"></span></div></div></div></div>
+      <div class="lane" style="--lc:var(--stalled)"><div class="lh"><span class="pill"><i></i>Stalled <span>0</span></span></div><div class="body"><div class="empty">Nothing has stalled.</div></div></div>
+    </div>
+    <div class="dock"><span class="on">Agents</span><span>Environments</span><span>Kanban</span></div>
+  </div>
+</div>
+
+</div>
+<script>
+// Lane headers and colour-bar segments follow the lane in view.
+document.querySelectorAll('.lanes').forEach((lanes) => {
+  const phone = lanes.closest('.phone');
+  lanes.addEventListener('scroll', () => {
+    const lane = lanes.querySelector('.lane');
+    const step = lane.getBoundingClientRect().width + 14;
+    const i = Math.round(lanes.scrollLeft / step);
+    phone.querySelectorAll('.lh').forEach((h, k) => h.classList.toggle('on', k === i));
+    phone.querySelectorAll('.bar i').forEach((b, k) => b.classList.toggle('on', k === i));
+  }, { passive: true });
+});
+function go(seg, i) {
+  const lanes = seg.closest('.phone').querySelector('.lanes');
+  const lane = lanes.querySelector('.lane');
+  lanes.scrollTo({ left: i * (lane.getBoundingClientRect().width + 14), behavior: 'smooth' });
+}
+</script>
+</body>
+</html>

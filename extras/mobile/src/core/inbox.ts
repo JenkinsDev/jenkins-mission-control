@@ -2,7 +2,7 @@ import type { ConnectionHandle, ConnectionStatus } from "./connection.ts";
 import { terminalKey } from "./protocol.ts";
 import type { EnvironmentInfo, State, Terminal } from "./protocol.ts";
 
-export type InboxStatus = "blocked" | "done" | "working" | "idle";
+export type InboxStatus = "blocked" | "stalled" | "done" | "working" | "idle";
 
 export interface InboxSubCard {
   key: string;
@@ -63,16 +63,18 @@ export interface InboxStore {
   dispose(): void;
 }
 
-const RANK: Record<InboxStatus, number> = { blocked: 3, done: 2, working: 1, idle: 0 };
+const RANK: Record<InboxStatus, number> = { blocked: 4, stalled: 3, done: 2, working: 1, idle: 0 };
 const SECTIONS: [InboxStatus, string][] = [
   ["blocked", "Needs you"],
   ["done", "Finished"],
   ["working", "Working"],
   ["idle", "Idle"],
+  ["stalled", "Stalled"],
 ];
 
 function normalizeStatus(status: Terminal["status"]): InboxStatus {
-  if (status === "blocked" || status === "error") return "blocked";
+  if (status === "error") return "stalled";
+  if (status === "blocked") return "blocked";
   if (status === "done") return "done";
   if (status === "working") return "working";
   return "idle";
@@ -80,7 +82,7 @@ function normalizeStatus(status: Terminal["status"]): InboxStatus {
 
 // Helpers report done when they hand back to their lead: idle here, as on the desktop.
 function helperStatus(terminal: Terminal): InboxStatus {
-  if (terminal.status === "error") return "blocked";
+  if (terminal.status === "error") return "stalled";
   if (terminal.status === "done") return "idle";
   if (terminal.status === "working" || terminal.status === "blocked") return terminal.status;
   return "idle";

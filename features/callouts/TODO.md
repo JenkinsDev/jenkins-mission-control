@@ -47,7 +47,7 @@ Agreed 2026-12-17 (callouts #16 and #19). The contract is already changed.
 - [ ] Card dialog: callouts among the notes (docs: docs/setup/herdr.md)
 
 ## Phone
-- [ ] Callouts in the phone redesign's mocks (features/phone-redesign)
+- [ ] Callouts in the phone redesign's mocks (features/phone-redesign; round 28 matches the desktop answer flow)
 - [x] Record the gap in features/mobile/TODO.md
 - [ ] Build with phone redesign phase 1
 

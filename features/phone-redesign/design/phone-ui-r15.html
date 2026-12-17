@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone UI, round 15: orbs that shrink with the scroll</title>
+<style>
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-SemiBold.ttf"); font-weight: 600; }
+:root { --needs: #f0849a; --stalled: #e8b06a; --read: #86aaf0; --running: #72d0c2; --idle: #7d7b93; --text: #f1eff8; --muted: #c9c7da; --dim: #a3a1b8; --faint: #8a889f; --card: rgba(17,18,30,.96); --spring: cubic-bezier(.34,1.3,.5,1); --ease: cubic-bezier(.2,.7,.2,1); }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; }
+body { background: #050509; color: var(--text); font-family: Geist, system-ui, sans-serif; padding: 28px 24px 80px; }
+h1 { font-size: 22px; font-weight: 600; }
+.lead { color: #a0a0aa; font-size: 14px; line-height: 20px; margin-top: 6px; max-width: 940px; }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+.ctl .lbl { font-size: 13px; color: #a0a0aa; width: 60px; }
+.ctl button { font: 500 13.5px Geist; color: #ddd; background: #1a1a22; border: 1px solid #2a2a34; border-radius: 10px; height: 36px; padding: 0 14px; cursor: pointer; }
+.ctl button .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.row { display: flex; flex-wrap: wrap; gap: 28px; margin-top: 22px; }
+.col { width: 360px; }
+.col > b { display: block; font-size: 15px; font-weight: 600; }
+.col > span { display: block; color: #a0a0aa; font-size: 12.5px; line-height: 18px; margin: 3px 0 12px; min-height: 54px; }
+
+.phone { width: 360px; height: 760px; border-radius: 42px; overflow: hidden; position: relative; background: #0b0c14; box-shadow: 0 0 0 9px #101015, 0 0 0 10px #2c2c36; }
+.phone canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.phone .over { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; padding: 40px 0 60px; }
+.phone .over::-webkit-scrollbar { display: none; }
+svg.i { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+.logo { width: 16px; height: 16px; display: inline-grid; place-items: center; flex: 0 0 auto; }
+.logo img { width: 13px; height: 13px; }
+.dot { width: 8px; height: 8px; border-radius: 4px; flex: 0 0 auto; display: inline-block; }
+.dot.run { background: none !important; border: 1.8px solid; }
+.dot.idl { background: none !important; border: 1.5px solid; opacity: .6; }
+.mark { display: inline-grid; place-items: center; color: #fff; font-weight: 600; flex: 0 0 auto; width: 32px; height: 32px; border-radius: 10px; font-size: 15px; }
+
+.sum { display: flex; justify-content: space-around; padding: 6px 14px 4px; }
+.ring { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ring .r { width: 58px; height: 58px; position: relative; display: grid; place-items: center; }
+.ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.ring .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ring .l { font-size: 12px; font-weight: 500; }
+.bar { position: absolute; left: 12px; right: 12px; top: 10px; height: 44px; border-radius: 22px; background: rgba(17,18,30,.94); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,.07); display: flex; align-items: center; justify-content: space-around; padding: 0 12px; z-index: 3; transform: translateY(-70px); transition: transform .45s var(--spring); }
+.bar.show { transform: none; }
+.scrim { position: absolute; left: 0; right: 0; top: 0; height: 74px; z-index: 2; pointer-events: none; background: linear-gradient(#0b0c14 45%, rgba(11,12,20,0)); opacity: 0; transition: opacity .3s; }
+.bar.show + .scrim { opacity: 1; }
+.bar .it { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.sec { padding: 22px 22px 10px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.card { margin: 0 12px 10px; border-radius: 24px; background: var(--card); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,.06); overflow: hidden; }
+.meta { font-size: 12.5px; color: var(--faint); margin-top: 3px; line-height: 17px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+/* waiting card D: band holds only where it is, details go under the question */
+.qa .band { padding: 10px 16px; font-size: 13px; font-weight: 600; line-height: 18px; }
+.qa .band .tab { font-weight: 500; opacity: .75; }
+.qa .in { padding: 11px 16px 13px; }
+.qa .who { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; color: var(--dim); line-height: 18px; }
+.qa .who .logo { margin-top: 1px; }
+.qa .q { margin-top: 5px; font-size: 15.5px; line-height: 21px; font-weight: 500; }
+
+/* stalled: name on its own line, reason and action under it */
+.st { display: flex; gap: 12px; padding: 13px 14px 13px 16px; }
+.st + .st { border-top: 1px solid rgba(255,255,255,.05); }
+.st .tx { flex: 1; min-width: 0; }
+.st .nm { font-size: 14.5px; font-weight: 500; line-height: 20px; }
+.st .low { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.st .why { flex: 1; font-size: 12.5px; color: var(--stalled); line-height: 17px; }
+.st button { font: 600 13px Geist; color: #241806; background: var(--stalled); border: 0; border-radius: 15px; height: 30px; padding: 0 13px; cursor: pointer; flex: 0 0 auto; }
+
+/* machine card */
+.mh { display: flex; align-items: center; gap: 7px; padding: 14px 16px 4px; font-size: 13px; font-weight: 600; color: var(--dim); }
+.mh .on { width: 6px; height: 6px; border-radius: 3px; background: var(--running); }
+.sp + .sp { border-top: 1px solid rgba(255,255,255,.05); }
+.s { display: flex; gap: 12px; padding: 12px 16px; cursor: pointer; align-items: flex-start; }
+.s .tx { flex: 1; min-width: 0; }
+.s .nm { font-size: 15.5px; font-weight: 500; line-height: 20px; }
+.nums { display: flex; gap: 5px; margin-top: 6px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.nums span { min-width: 24px; height: 22px; padding: 0 6px; border-radius: 7px; display: grid; place-items: center; }
+.quiet { font-size: 12.5px; color: var(--faint); margin-top: 3px; }
+.bodyw { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .45s var(--spring); }
+.x > .bodyw { grid-template-rows: 1fr; }
+.bodyw > div { min-height: 0; overflow: hidden; }
+.panel { margin: 0 10px 10px; border-radius: 16px; background: rgba(255,255,255,.04); padding: 4px 14px 8px; }
+.tl { font-size: 11.5px; color: var(--faint); padding-top: 8px; }
+.al { display: flex; gap: 10px; padding: 8px 0; font-size: 14px; line-height: 19px; align-items: flex-start; }
+.al .dot { margin-top: 6px; }
+.al .tx { flex: 1; min-width: 0; }
+.al.idle .n { color: var(--dim); }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; padding: 10px 16px 12px; border-top: 1px solid rgba(255,255,255,.05); font-size: 11.5px; color: var(--dim); }
+.legend span { display: flex; align-items: center; gap: 5px; }
+
+/* top variants */
+.top1 { margin: 6px 12px 0; padding: 16px 8px 14px; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 12px 0; }
+.tile { border-radius: 20px; padding: 13px 14px 12px; background: var(--card); border: 1px solid rgba(255,255,255,.06); cursor: pointer; transition: transform .3s var(--spring); }
+.tile:active { transform: scale(.96); }
+.tile .v { font-size: 30px; font-weight: 600; line-height: 34px; font-variant-numeric: tabular-nums; }
+.tile .l { font-size: 13px; font-weight: 500; margin-top: 2px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.next { margin: 6px 12px 0; padding: 16px 16px 14px; }
+.next .eyebrow { font-size: 12.5px; font-weight: 600; color: var(--needs); }
+.next .big { font-size: 24px; font-weight: 600; line-height: 29px; margin-top: 4px; letter-spacing: -.3px; }
+.next .sub { font-size: 13.5px; color: var(--dim); margin-top: 4px; line-height: 19px; }
+.next .go { margin-top: 14px; width: 100%; height: 48px; border: 0; border-radius: 16px; background: var(--needs); color: #2a0a12; font: 600 15.5px Geist; cursor: pointer; transition: transform .3s var(--spring); }
+.next .go:active { transform: scale(.97); }
+.next .chips { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+.next .chips span { height: 28px; padding: 0 10px; border-radius: 9px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.next.clear .eyebrow { color: var(--running); }
+/* walk-through sheet */
+.flow { position: absolute; inset: 0; z-index: 5; background: rgba(8,9,15,.6); opacity: 0; pointer-events: none; transition: opacity .3s; }
+.flow.open { opacity: 1; pointer-events: auto; }
+.flow .sheet { position: absolute; left: 0; right: 0; bottom: 0; top: 60px; border-radius: 30px 30px 0 0; background: #12131f; border-top: 1px solid rgba(255,255,255,.08); transform: translateY(100%); transition: transform .45s var(--spring); display: flex; flex-direction: column; }
+.flow.open .sheet { transform: none; }
+.flow .head { display: flex; align-items: center; gap: 10px; padding: 16px 18px 6px; font-size: 13px; color: var(--dim); }
+.flow .head .steps { display: flex; gap: 4px; flex: 1; }
+.flow .head .steps i { height: 4px; flex: 1; border-radius: 2px; background: rgba(255,255,255,.1); transition: background .3s; }
+.flow .head .steps i.done { background: var(--needs); }
+.flow .head button { font: 500 13.5px Geist; color: var(--muted); background: none; border: 0; cursor: pointer; padding: 6px; }
+.flow .body { flex: 1; overflow-y: auto; padding: 6px 18px 18px; }
+.flow .bandf { margin-top: 10px; border-radius: 14px; padding: 9px 12px; font-size: 13px; font-weight: 600; }
+.flow .who { display: flex; gap: 6px; font-size: 13px; color: var(--dim); margin-top: 14px; line-height: 18px; }
+.flow .q { font-size: 21px; line-height: 27px; font-weight: 600; margin-top: 6px; letter-spacing: -.2px; }
+.flow .meta { margin-top: 6px; }
+.flow pre { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: #0a0b12; font: 13px ui-monospace, Menlo, monospace; color: var(--muted); }
+.flow .opt { display: block; width: 100%; text-align: left; margin-top: 10px; padding: 14px 16px; border-radius: 16px; background: rgba(255,255,255,.05); border: 1.5px solid transparent; color: var(--text); font: 500 15px Geist; cursor: pointer; line-height: 20px; transition: border-color .2s, transform .3s var(--spring); }
+.flow .opt small { display: block; font-size: 12.5px; color: var(--faint); font-weight: 400; margin-top: 2px; }
+.flow .opt:active { transform: scale(.98); }
+.flow .opt.on { border-color: var(--needs); background: color-mix(in srgb, var(--needs) 10%, transparent); }
+.flow textarea { width: 100%; margin-top: 10px; min-height: 64px; border-radius: 16px; background: rgba(255,255,255,.05); border: 1.5px solid transparent; color: var(--text); font: 15px Geist; padding: 12px 16px; resize: none; outline: none; }
+.flow .foot { padding: 12px 18px 22px; display: flex; gap: 8px; }
+.flow .foot button { height: 50px; border-radius: 16px; border: 0; font: 600 15.5px Geist; cursor: pointer; }
+.flow .foot .skip { flex: 0 0 96px; background: rgba(255,255,255,.07); color: var(--muted); }
+.flow .foot .send { flex: 1; background: var(--needs); color: #2a0a12; }
+.flow .foot .send:disabled { opacity: .4; }
+.flow .done { flex: 1; display: grid; place-items: center; text-align: center; padding: 30px; }
+.flow .done b { display: block; font-size: 24px; font-weight: 600; }
+.flow .done span { display: block; color: var(--dim); font-size: 14px; margin-top: 6px; line-height: 20px; }
+
+.orb { display: flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; padding: 4px 3px; border-radius: 16px; }
+.orb b { width: 28px; height: 28px; border-radius: 14px; display: grid; place-items: center; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--c); background: color-mix(in srgb, var(--c) 18%, transparent); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--c) 45%, transparent); transition: transform .35s var(--spring), box-shadow .25s, background .25s, color .25s; }
+.orb em { font-style: normal; font-size: 11.5px; font-weight: 500; color: var(--dim); transition: color .25s; }
+.orb.on b { background: var(--c); color: #11121c; transform: scale(1.1); box-shadow: 0 0 14px color-mix(in srgb, var(--c) 55%, transparent); }
+.orb.on em { color: var(--text); }
+.orb:active b { transform: scale(.88); }
+.obar { position: absolute; left: 10px; right: 10px; z-index: 3; height: 52px; border-radius: 26px; background: rgba(17,18,30,.96); border: 1px solid rgba(255,255,255,.08); backdrop-filter: blur(20px); display: flex; justify-content: space-around; align-items: center; padding: 0 6px; }
+.obar.top { top: 10px; justify-content: space-evenly; padding: 0 4px; }
+.obar.top .orb { gap: 5px; padding: 4px 2px; }
+.obar.top .orb b { width: 26px; height: 26px; font-size: 13px; }
+.obar.top .orb em { font-size: 11px; }
+.obar.bottom { bottom: 14px; height: 64px; border-radius: 32px; }
+.obar.bottom .orb { flex-direction: column; gap: 3px; padding: 4px 6px; }
+.obar.fade { opacity: 0; pointer-events: none; transition: opacity .2s; }
+.obar.fade.show { opacity: 1; pointer-events: auto; }
+.topscrim { position: absolute; left: 0; right: 0; top: 0; height: 74px; z-index: 2; pointer-events: none; background: linear-gradient(#0b0c14 45%, rgba(11,12,20,0)); }
+.botscrim { position: absolute; left: 0; right: 0; bottom: 0; height: 100px; z-index: 2; pointer-events: none; background: linear-gradient(rgba(11,12,20,0), #0b0c14 55%); }
+.pinned .over { padding-top: 74px; }
+.bottom .over { padding-bottom: 100px; }
+.bigorbs { margin: 6px 12px 0; padding: 16px 6px 14px; display: grid; grid-template-columns: repeat(4, 1fr); transform-origin: top center; }
+.bigorbs .orb { flex-direction: column; gap: 7px; }
+.bigorbs .orb b { width: 58px; height: 58px; border-radius: 29px; font-size: 23px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 45%, transparent); }
+.bigorbs .orb em { font-size: 12.5px; }
+.sec { transition: color .3s; }
+.sec.hit { color: var(--c); }
+.rd .meta { margin-top: 2px; }
+
+.morph { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.mcard { position: absolute; background: rgba(17,18,30,.96); border: 1px solid rgba(255,255,255,.08); backdrop-filter: blur(20px); }
+.morb { position: absolute; pointer-events: auto; border: 0; padding: 0; cursor: pointer; display: grid; place-items: center; font-family: Geist; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--c); background: color-mix(in srgb, var(--c) 18%, #11121e); transition: background .25s, color .25s, box-shadow .25s; }
+.morb.on { background: var(--c); color: #11121c; box-shadow: 0 0 14px color-mix(in srgb, var(--c) 55%, transparent) !important; }
+.mlbl { position: absolute; font-size: 12.5px; font-weight: 500; color: var(--muted); transform-origin: top center; white-space: nowrap; }
+.phone.single { width: 390px; height: 800px; }
+</style>
+</head>
+<body>
+<h1>Phone UI, round 15: orbs that shrink with the scroll</h1>
+<p class="lead">Scroll slowly inside the phone. The orb card shrinks into the pill at the top, and each orb shrinks and moves into its place, following your scroll frame by frame. Scroll back up and it grows again. The labels shrink away with the orbs, and the small orbs have none. Tap an orb at any size to jump to its section. Once the bar is small, the orb for the section on screen lights up.</p>
+<div class="ctl"><span class="lbl">State</span>
+  <button data-bg="needs" data-color="#6f95ec"><span class="sw" style="background:#6f95ec"></span>Mission Control needs you</button>
+  <button data-bg="calm">Calm</button>
+  <button data-bg="stalled">Something stalled</button>
+</div>
+<div class="row" id="ph"></div>
+
+<script>
+const LOGO = (p) => `../../../extras/mobile/assets/programs/${p}.svg`;
+const PROG = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity' };
+const COL = { needs: '#f0849a', stalled: '#e8b06a', read: '#86aaf0', running: '#72d0c2', idle: '#7d7b93' };
+const LABEL = { needs: 'You', stalled: 'Stalled', read: 'To read', running: 'Running' };
+const COUNTED = ['needs', 'stalled', 'read', 'running'];
+const ORDER = ['needs', 'stalled', 'read', 'running', 'idle'];
+const ICON = { laptop: '<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/>', desktop: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>' };
+const icon = (k) => `<svg class="i" viewBox="0 0 24 24">${ICON[k]}</svg>`;
+// [state, title, minutes, program, question or stalled reason, action]
+const MACH = [
+  { nick: 'MacBook', kind: 'laptop', spaces: [
+    { name: 'Mission Control', color: '#6f95ec', tabs: { phone: [['running', 'Phone UI components redesign', 3, 'claude'], ['stalled', 'Usage chart for Codex', 40, 'antigravity', 'Hit the usage limit', 'Retry']], android: [['read', 'Herdr Android integration over Tailscale', 19, 'claude']], kanban: [['needs', 'Kanban lane drop rule for the phone board', 6, 'codex', 'Where should a dropped card land?'], ['idle', 'Mission control kanban card rules', 60, 'claude']] } },
+    { name: 'Vega Omega', color: '#3bb3a3', tabs: { lead: [['running', 'Resume project ownership', 8, 'claude'], ['read', 'Vega Omega execution safety lead', 35, 'claude']], research: [['needs', 'VO-27, VO-28, VO-29 research baseline', 9, 'claude', 'Use last week\'s baseline or rerun it?'], ['read', 'Vo-baseline research-baseline restart', 35, 'claude']] } },
+    { name: 'Tidy', color: '#d873a3', tabs: { main: [['idle', 'Tidy pricing page', 300, 'claude']] } },
+    { name: 'Notes', color: '#3fae6a', tabs: { main: [['running', 'Weekly notes rollup', 1, 'opencode']] } },
+  ] },
+  { nick: 'Desktop', kind: 'desktop', spaces: [
+    { name: 'mission-control', color: '#9a86ef', tabs: { bridge: [['needs', 'Bridge pid check on Linux', 1, 'claude', 'Run npm test in extras/bridge?'], ['idle', 'Bridge logging tidy-up', 120, 'codex']], docs: [['stalled', 'Docs link checker', 18, 'opencode', 'No new output', 'Look'], ['idle', 'Docs index cleanup', 180, 'claude']] } },
+    { name: 'parkkeeper', color: '#e48a5c', tabs: { motion: [['running', 'Motion handoff checks', 2, 'opencode'], ['read', 'Continue character-motion handoff', 2, 'claude']] } },
+    { name: 'parkkeeper tools and research engine', color: '#d9b45a', tabs: { engine: [['stalled', 'Research Engine Tooling', 12, 'codex', 'Interrupted', 'Continue']] } },
+    { name: 'dotfiles', color: '#5fb3c9', tabs: { main: [] } },
+  ] },
+];
+const ANSWERS = {
+  'Where should a dropped card land?': { opts: [['At the end of the lane', 'Cards keep their order; the new one goes last.'], ['Where I drop it', 'The card goes exactly where your finger lets go.']] },
+  'Use last week\'s baseline or rerun it?': { opts: [['Use last week\'s', 'Faster. The data hasn\'t changed since.'], ['Rerun it', 'About 40 minutes, but it picks up the new fixtures.']] },
+  'Run npm test in extras/bridge?': { cmd: 'npm test', opts: [['Allow', 'Run it once.'], ['Deny', 'Tell the agent not to.']] },
+};
+const ago = (m) => m < 60 ? `${m} min ago` : `${Math.round(m / 60)} hr ago`;
+const all = (s) => Object.values(s.tabs).flat();
+const flat = MACH.flatMap(m => m.spaces.flatMap(s => Object.entries(s.tabs).flatMap(([tab, l]) => l.map(a => ({ a, s, tab, m })))));
+const count = (list, k) => list.filter(x => x[0] === k).length;
+const dotEl = (st) => `<span class="dot ${st === 'running' ? 'run' : st === 'idle' ? 'idl' : ''}" style="background:${COL[st]};border-color:${COL[st]}"></span>`;
+const mark = (s) => `<span class="mark" style="background:${s.color}">${s.name.trim()[0].toUpperCase()}</span>`;
+const nums = (s) => { const c = COUNTED.map(k => [k, count(all(s), k)]).filter(([, n]) => n); if (c.length) return `<div class="nums">${c.map(([k, n]) => `<span style="color:${COL[k]};background:color-mix(in srgb, ${COL[k]} 16%, transparent)">${n}</span>`).join('')}</div>`; return `<div class="quiet">${all(s).length ? 'Idle' : 'No agents yet'}</div>`; };
+const sorted = (l) => [...l].sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
+const legend = `<div class="legend">${COUNTED.map(k => `<span>${dotEl(k)}${LABEL[k]}</span>`).join('')}</div>`;
+
+// three ways to show an agent's details under its name
+const AGENT = {
+  two: { tabs: true, line: ([st, n, m, p]) => `<div class="al ${st}">${dotEl(st)}<div class="tx"><div class="n">${n}</div><div class="meta"><span class="logo"><img src="${LOGO(p)}"></span>${PROG[p]} · ${ago(m)}</div></div></div>` },
+  name: { tabs: true, line: ([st, n]) => `<div class="al ${st}">${dotEl(st)}<div class="tx"><div class="n">${n}</div></div></div>` },
+  tab: { tabs: false, line: ([st, n, m, p], tab) => `<div class="al ${st}">${dotEl(st)}<div class="tx"><div class="n">${n}</div><div class="meta">${tab} · ${ago(m)}</div></div></div>` },
+};
+const agents = (s, v) => { const t = Object.entries(s.tabs).filter(([, l]) => l.length); if (!t.length) return '<div class="al idle"><div class="tx"><div class="n">No agents yet</div></div></div>';
+  if (!AGENT[v].tabs) return sorted(t.flatMap(([k, l]) => l.map(a => [...a, k]))).map(a => AGENT[v].line(a, a[a.length - 1])).join('');
+  return t.map(([k, l]) => `${t.length > 1 ? `<div class="tl">${k}</div>` : ''}${sorted(l).map(a => AGENT[v].line(a, k)).join('')}`).join(''); };
+
+const total = flat.length;
+const rings = `<div class="sum">${COUNTED.map(k => { const n = flat.filter(x => x.a[0] === k).length; const C = 2 * Math.PI * 25; return `<div class="ring"><div class="r"><svg viewBox="0 0 58 58"><circle cx="29" cy="29" r="25" fill="none" stroke="rgba(255,255,255,.09)" stroke-width="5"/><circle cx="29" cy="29" r="25" fill="none" stroke="${COL[k]}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - n / total)}"/></svg><span class="v">${n}</span></div><span class="l" style="color:${COL[k]}">${LABEL[k]}</span></div>`; }).join('')}</div>`;
+const OLBL = { needs: 'You', stalled: 'Stalled', read: 'To read', running: 'Running' };
+const orbs = () => COUNTED.map(k => `<button class="orb" data-jump="${k}" style="--c:${COL[k]}"><b>${flat.filter(x => x.a[0] === k).length}</b><em>${OLBL[k]}</em></button>`).join('');
+const SECFOR = { needs: 'needs', stalled: 'stalled', read: 'read', running: 'spaces' };
+const needs = flat.filter(x => x.a[0] === 'needs');
+const toRead = flat.filter(x => x.a[0] === 'read');
+const stalled = flat.filter(x => x.a[0] === 'stalled');
+const needsCards = needs.map(({ a, s, tab, m }) => `<div class="card qa"><div class="band" style="background:color-mix(in srgb, ${s.color} 30%, transparent)">${s.name} <span class="tab">/ ${tab}</span></div><div class="in"><div class="who"><span class="logo"><img src="${LOGO(a[3])}"></span><span>${a[1]}</span></div><div class="q">${a[4]}</div><div class="meta">${m.nick} · ${ago(a[2])}</div></div></div>`).join('');
+const stalledCard = `<div class="card">${stalled.map(({ a, s }) => `<div class="st">${mark(s)}<div class="tx"><div class="nm">${a[1]}</div><div class="low"><span class="why">${a[4]} · ${ago(a[2])}</span><button>${a[5]}</button></div></div></div>`).join('')}</div>`;
+
+const nCount = (k) => flat.filter(x => x.a[0] === k).length;
+const TOPS = {
+  rings: () => `<div class="card top1">${rings}</div>`,
+  tiles: () => `<div class="tiles">${COUNTED.map(k => `<div class="tile" data-jump="${k}"><div class="v" style="color:${COL[k]}">${nCount(k)}</div><div class="l">${dotEl(k)}${LABEL[k] === 'You' ? 'Need you' : LABEL[k]}</div></div>`).join('')}</div>`,
+  next: () => `<div class="card next" data-next><div class="eyebrow">Next up</div><div class="big">${needs.length} agents are waiting on you</div><div class="sub">The oldest has waited ${ago(Math.max(...needs.map(x => x.a[2])))}.</div><button class="go" data-go>Go through them</button><div class="chips">${['stalled', 'read', 'running'].map(k => `<span style="color:${COL[k]};background:color-mix(in srgb, ${COL[k]} 14%, transparent)">${nCount(k)} ${LABEL[k].toLowerCase()}</span>`).join('')}</div></div>`,
+};
+const readCard = () => `<div class="card">${toRead.map(({ a, s, tab }) => `<div class="st rd">${mark(s)}<div class="tx"><div class="nm">${a[1]}</div><div class="meta">${s.name} / ${tab} · finished ${ago(a[2])}</div></div></div>`).join('')}</div>`;
+const PHONES = [{ v: 'morph', name: 'Big orbs that shrink into the bar', note: 'The card at the top is the bar. Scroll to shrink it.' }];
+const sec = (k, t) => `<div class="sec" data-sec="${k}">${t}</div>`;
+document.getElementById('ph').innerHTML = PHONES.map((P, li) => `<div class="col" style="width:390px"><b>${P.name}</b><span style="min-height:0">${P.note}</span><div class="phone single" data-gl="${li}"><canvas></canvas>
+  <div class="scrim" style="opacity:0;transition:none"></div>
+  <div class="morph"><div class="mcard"></div>${COUNTED.map(k => `<button class="morb" data-jump="${k}" style="--c:${COL[k]}">${flat.filter(x => x.a[0] === k).length}</button><span class="mlbl" data-l="${k}">${OLBL[k]}</span>`).join('')}</div>
+  <div class="over">
+  <div style="height:128px;margin-top:6px"></div>
+  ${sec('needs', 'Needs you')}${needsCards}
+  ${sec('stalled', 'Stalled')}${stalledCard}
+  ${sec('read', 'To read')}${readCard()}
+  ${sec('spaces', 'Spaces')}
+  ${MACH.map((m, mi) => `<div class="card"><div class="mh">${icon(m.kind)}${m.nick}<span class="on"></span></div>${m.spaces.map((s, i) => `<div class="sp"><div class="s" data-row>${mark(s)}<div class="tx"><div class="nm">${s.name}</div>${nums(s)}</div></div><div class="bodyw"><div><div class="panel">${agents(s, 'two')}</div></div></div></div>`).join('')}${legend}</div>`).join('')}
+</div></div></div>`).join('');
+
+// walk-through
+function renderFlow(phone, i, picked) {
+  const sheet = phone.querySelector('.flow .sheet');
+  const steps = needs.map((_, j) => `<i class="${j < i ? 'done' : ''}"></i>`).join('');
+  if (i >= needs.length) { sheet.innerHTML = `<div class="head"><span class="steps">${steps}</span><button data-close>Close</button></div><div class="done"><div><b>All clear</b><span>Your answers are on their way. Every agent that was waiting is working again.</span></div></div>`; return; }
+  const { a, s, tab, m } = needs[i]; const A = ANSWERS[a[4]];
+  sheet.innerHTML = `<div class="head"><span class="steps">${steps}</span><button data-close>Close</button></div>
+  <div class="body"><div style="font-size:12.5px;color:var(--dim)">${i + 1} of ${needs.length}</div>
+  <div class="bandf" style="background:color-mix(in srgb, ${s.color} 30%, transparent)">${s.name} <span style="opacity:.75;font-weight:500">/ ${tab}</span></div>
+  <div class="who"><span class="logo"><img src="${LOGO(a[3])}"></span><span>${a[1]}</span></div>
+  <div class="q">${a[4]}</div><div class="meta">${m.nick} · ${ago(a[2])}</div>
+  ${A.cmd ? `<pre>$ ${A.cmd}</pre>` : ''}
+  ${A.opts.map(([t, d], j) => `<button class="opt ${picked === j ? 'on' : ''}" data-opt="${j}">${t}<small>${d}</small></button>`).join('')}
+  <textarea placeholder="Or answer in your own words" data-own></textarea></div>
+  <div class="foot"><button class="skip" data-skip>Skip</button><button class="send" data-send ${picked == null ? 'disabled' : ''}>${i + 1 < needs.length ? 'Send, next' : 'Send'}</button></div>`;
+}
+document.getElementById('ph').addEventListener('click', (e) => {
+  const phone = e.target.closest('.phone'); if (!phone) return;
+  const flow = phone.querySelector('.flow');
+  if (e.target.closest('[data-go]')) { phone.dataset.i = 0; renderFlow(phone, 0, null); flow.classList.add('open'); return; }
+  if (e.target.closest('[data-close]')) { flow.classList.remove('open'); if (+phone.dataset.i >= needs.length) { const n = phone.querySelector('[data-next]'); n.classList.add('clear'); n.querySelector('.eyebrow').textContent = 'All clear'; n.querySelector('.big').textContent = 'Nothing is waiting on you'; n.querySelector('.sub').textContent = 'Your agents are working. Here is what else is going on.'; n.querySelector('.go').remove(); } return; }
+  const opt = e.target.closest('[data-opt]'); if (opt) { renderFlow(phone, +phone.dataset.i, +opt.dataset.opt); return; }
+  if (e.target.closest('[data-send]') || e.target.closest('[data-skip]')) { phone.dataset.i = +phone.dataset.i + 1; renderFlow(phone, +phone.dataset.i, null); return; }
+  const j = e.target.closest('[data-jump]'); if (j) { const o = phone.querySelector('.over'); const key = SECFOR[j.dataset.jump]; const t = o.querySelector(`[data-sec="${key}"]`);
+    o.scrollTo({ top: t.offsetTop - 66, behavior: 'smooth' });
+    t.style.setProperty('--c', COL[j.dataset.jump]); t.classList.add('hit'); setTimeout(() => t.classList.remove('hit'), 900); }
+});
+document.getElementById('ph').addEventListener('input', (e) => { const t = e.target.closest('[data-own]'); if (t) t.closest('.sheet').querySelector('[data-send]').disabled = !t.value.trim(); });
+document.getElementById('ph').addEventListener('click', (e) => { const r = e.target.closest('[data-row]'); if (r) r.parentElement.classList.toggle('x'); });
+// the morph: every frame, place the card and orbs between their big and small shapes by scroll progress
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = (t) => t * t * (3 - 2 * t);
+const D = 110;
+function spy(phone) {
+  const o = phone.querySelector('.over'); const W = phone.clientWidth; const st = o.scrollTop;
+  const p = ease(Math.min(1, Math.max(0, st / D)));
+  const big = { x: 12, y: 46 - st, w: W - 24, h: 128, r: 24 };
+  const sw = 214; const small = { x: (W - sw) / 2, y: 10, w: sw, h: 46, r: 23 };
+  const c = { x: lerp(big.x, small.x, p), y: lerp(Math.max(big.y, small.y - 40), small.y, p), w: lerp(big.w, small.w, p), h: lerp(big.h, small.h, p), r: lerp(big.r, small.r, p) };
+  const card = phone.querySelector('.mcard'); Object.assign(card.style, { left: c.x + 'px', top: c.y + 'px', width: c.w + 'px', height: c.h + 'px', borderRadius: c.r + 'px' });
+  const size = lerp(58, 32, p), cy = c.y + lerp(16 + 29, 23, p), font = lerp(23, 13.5, p), ring = lerp(2, 1.5, p);
+  let cur = null; o.querySelectorAll('[data-sec]').forEach(sct => { if (sct.offsetTop - 90 <= st) cur = sct.dataset.sec; }); if (!cur) cur = 'needs';
+  phone.querySelectorAll('.morb').forEach((b, i) => { const cx = c.x + c.w * (i + .5) / 4;
+    Object.assign(b.style, { left: (cx - size / 2) + 'px', top: (cy - size / 2) + 'px', width: size + 'px', height: size + 'px', borderRadius: size / 2 + 'px', fontSize: font + 'px', boxShadow: `0 0 0 ${ring}px color-mix(in srgb, ${b.style.getPropertyValue('--c')} 45%, transparent)` });
+    b.classList.toggle('on', p >= 1 && SECFOR[b.dataset.jump] === cur);
+    const l = phone.querySelector(`[data-l="${b.dataset.jump}"]`); const k = size / 58;
+    Object.assign(l.style, { left: cx + 'px', top: (cy + size / 2 + 7 * k) + 'px', transform: `translateX(-50%) scale(${k})`, opacity: Math.max(0, 1 - p * 1.6) }); });
+  phone.querySelector('.scrim').style.opacity = p;
+}
+document.querySelectorAll('.phone').forEach(ph => { let q = 0; ph.querySelector('.over').addEventListener('scroll', () => { if (!q) q = requestAnimationFrame(() => { q = 0; spy(ph); }); }, { passive: true }); spy(ph); });
+
+</script>
+
+<script>
+const VERT = `attribute vec2 p; void main(){ gl_Position = vec4(p,0.,1.); }`;
+const FRAG = `precision highp float; uniform float t; uniform vec2 res; uniform vec3 c1; uniform vec3 c2; uniform vec3 c3; uniform float energy; uniform float pulse; uniform float scroll;
+float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+float fbm(vec2 p){ float v=0., a=.5; for(int i=0;i<5;i++){ v+=a*n(p); p*=2.02; a*=.5; } return v; }
+vec3 grain(vec3 c, vec2 fc){ return c + (h(fc + fract(t)) - .5) * .03; }
+const vec3 BASE = vec3(.043,.047,.078);
+void main(){ vec2 uv = gl_FragCoord.xy/res; vec2 p = uv*vec2(res.x/res.y,1.)*2.2; p.y -= scroll*1.4; p.x += scroll*.3; float sp = .05 + .1*energy;
+ vec2 q = vec2(fbm(p + t*sp), fbm(p + vec2(5.2,1.3) - t*sp));
+ float f = fbm(p + 1.7*q + t*sp*.5);
+ vec3 col = mix(c3, c1, smoothstep(.2,.8,f)); col = mix(col, c2, smoothstep(.5,1.,q.y)*.7);
+ col *= (.55 + .6*f) * (1. - .55*scroll); col += pulse*.3*c1*exp(-abs(uv.y - pulse)*10.);
+ col = mix(col*.8, BASE, smoothstep(.12 - scroll*.1, .62, 1. - uv.y));
+ gl_FragColor = vec4(grain(col, gl_FragCoord.xy),1.); }`;
+const hex = (h) => [1,3,5].map(i => parseInt(h.slice(i,i+2),16)/255);
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const STATES = { calm: { c1: hex('#2f7f8a'), c2: hex('#2a4a9a'), c3: hex('#1b3550'), energy: 0 }, stalled: { c1: hex('#c08a3e'), c2: hex('#3a4a8a'), c3: hex('#2a2a40'), energy: .35 } };
+const target = clone(STATES.calm); let pulseT = -1e9;
+function setState(kind, color) { if (kind === 'needs') { const c = hex(color); Object.assign(target, { c1: c, c2: hex('#a8465e'), c3: c.map(v => v * .45), energy: 1 }); pulseT = performance.now(); } else Object.assign(target, clone(STATES[kind])); }
+setState('needs', '#6f95ec'); const cur = clone(target); pulseT = -1e9;
+const views = [];
+document.querySelectorAll('[data-gl]').forEach(wrap => {
+  const cv = wrap.querySelector('canvas'); const dpr = Math.min(2, devicePixelRatio || 1); cv.width = wrap.clientWidth * dpr; cv.height = wrap.clientHeight * dpr;
+  const gl = cv.getContext('webgl'); if (!gl) return;
+  const mk = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error('SHADER', gl.getShaderInfoLog(o)); return o; };
+  const pr = gl.createProgram(); gl.attachShader(pr, mk(gl.VERTEX_SHADER, VERT)); gl.attachShader(pr, mk(gl.FRAGMENT_SHADER, FRAG)); gl.linkProgram(pr); gl.useProgram(pr);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const U = {}; ['t','res','c1','c2','c3','energy','pulse','scroll'].forEach(k => U[k] = gl.getUniformLocation(pr, k));
+  views.push({ gl, U, cv, over: wrap.querySelector('.over'), scroll: 0 });
+});
+const t0 = performance.now(); let last = t0;
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; const k = 1 - Math.exp(-dt * 2.2);
+  ['c1','c2','c3'].forEach(c => { for (let j = 0; j < 3; j++) cur[c][j] += (target[c][j] - cur[c][j]) * k; });
+  cur.energy += (target.energy - cur.energy) * k;
+  const pulse = Math.max(0, 1 - (now - pulseT) / 1800);
+  views.forEach(v => {
+    const { gl, U } = v; const want = Math.min(1, v.over.scrollTop / 400); v.scroll += (want - v.scroll) * (1 - Math.exp(-dt * 6));
+    gl.viewport(0, 0, v.cv.width, v.cv.height);
+    gl.uniform1f(U.t, (now - t0) / 1000); gl.uniform2f(U.res, v.cv.width, v.cv.height);
+    gl.uniform3fv(U.c1, cur.c1); gl.uniform3fv(U.c2, cur.c2); gl.uniform3fv(U.c3, cur.c3);
+    gl.uniform1f(U.energy, cur.energy); gl.uniform1f(U.pulse, pulse); gl.uniform1f(U.scroll, v.scroll);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  });
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+document.querySelector(".ctl").addEventListener('click', (e) => { const b = e.target.closest('[data-bg]'); if (!b) return; setState(b.dataset.bg, b.dataset.color); });
+</script>
+</body>
+</html>

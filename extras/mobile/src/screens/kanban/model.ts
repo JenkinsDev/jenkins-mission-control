@@ -62,6 +62,37 @@ export function cardModel(board: Board): BoardModel {
   return readBoard(board);
 }
 
+/** The board's display order: most important priority first, then board order. */
+export function cardsByPriority(cards: readonly CardSummary[]): CardSummary[] {
+  return cards
+    .map((card, index) => ({ card, index }))
+    .sort((a, b) => rankOf(a.card) - rankOf(b.card) || a.index - b.index)
+    .map(({ card }) => card);
+}
+
+/** Same fields the mock's kmatch searches: title, card number and agent title. */
+export function cardMatches(
+  card: Pick<CardSummary, 'title' | 'id'>,
+  query: string,
+  agentTitle: string | null,
+): boolean {
+  const words = query.trim().toLowerCase();
+  if (!words) return true;
+  return `${card.title} ${card.id} ${agentTitle ?? ''}`.toLowerCase().includes(words);
+}
+
+/** The unfinished cards this card waits on. */
+export function waitingOn(model: BoardModel, cardId: string): string[] {
+  return model.waiting.get(cardId) ?? [];
+}
+
+/** The unfinished cards that wait on this card. */
+export function holdsUp(model: BoardModel, cardId: string): string[] {
+  return model.cards
+    .filter((card) => (model.waiting.get(card.id) ?? []).includes(cardId))
+    .map((card) => card.id);
+}
+
 export interface PrioritySection {
   rank: number;
   label: string;

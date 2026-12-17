@@ -33,11 +33,11 @@ import type { LinkKind, Note } from './types';
 import { useCardData } from './useCardData';
 import { useNow } from './useNow';
 
-export function CardScreen({ card: cardId }: CardParams) {
+export function CardScreen({ card: cardId, environment }: CardParams & { environment?: string }) {
   const nav = useNav();
   const now = useNow();
   const insets = usePageInsets();
-  const data = useCardData(cardId);
+  const data = useCardData(cardId, environment);
   const {
     card,
     board,
@@ -375,7 +375,8 @@ export function CardScreen({ card: cardId }: CardParams) {
             }}
             onOpenOtherCard={(id) => {
               setLinkWay(null);
-              nav.card({ card: id });
+              const params = environment ? { card: id, environment } : { card: id };
+              nav.card(params as CardParams);
             }}
             onConfirm={() => {
               const kind = confirm;

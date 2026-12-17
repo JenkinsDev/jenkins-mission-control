@@ -37,6 +37,7 @@
 - [x] Links to localhost open in a web view through port 4319 (`web.open`) (docs: docs/setup/mobile.md)
 - [ ] Chat spacing, version 3 (notes/ui.md)
 - [ ] Messages from other agents folded, design 2d (notes/ui.md)
+- [ ] Desktop agent chat: restyle to match the phone's new chat (the phone redesign covers the phone only, agreed 2026-12-17)
 - [ ] Claude chats on a Linux machine: waiting on the procStart check output
 
 ## 4. Notifications
@@ -59,3 +60,4 @@
 - [ ] `install.sh` installs and starts the bridge, on macOS and Linux
 - [ ] Other machines' agents can use the shared Kanban board
 - [x] Docs: docs/setup/mobile.md, index, overview, new machine, README
+- [ ] Voice input in the agent chat composer is phone only (MC-45). The desktop chat has macOS dictation; the user agreed to the gap on 2026-12-17.

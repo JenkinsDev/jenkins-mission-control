@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, StyleSheet, View } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
 import { useConnection, useCore } from '../../app/hooks';
 import { useNav, type WebParams } from '../../app/routes';
 import type { WebOpenResult } from '../../core/index.ts';
 import {
-  Empty,
-  IconButton,
+  Icon,
   Screen,
   Skeleton,
-  TitleBar,
-  colors,
-  spacing,
+  fontFamilies,
+  rd,
   usePageInsets,
 } from '../../ui';
 
@@ -24,6 +22,85 @@ function messageOf(err: unknown): string {
     if (typeof message === 'string' && message) return message;
   }
   return 'Request failed';
+}
+
+function WebHeader({
+  title,
+  subtitle,
+  onBack,
+  onReload,
+  reloadDisabled,
+  topInset,
+}: {
+  title: string;
+  subtitle: string;
+  onBack: () => void;
+  onReload: () => void;
+  reloadDisabled: boolean;
+  topInset: number;
+}) {
+  return (
+    <View style={[styles.header, { paddingTop: 6 + topInset }]}>
+      <Pressable
+        style={styles.headerButton}
+        onPress={onBack}
+        accessibilityRole="button"
+        accessibilityLabel="Back"
+        hitSlop={6}
+      >
+        <Icon name="back" size={18} color={rd.text} />
+      </Pressable>
+      <View style={styles.who}>
+        <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text style={styles.subtitle} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+      <Pressable
+        style={[styles.headerButton, reloadDisabled ? styles.disabled : null]}
+        onPress={onReload}
+        disabled={reloadDisabled}
+        accessibilityRole="button"
+        accessibilityLabel="Reload"
+        accessibilityState={{ disabled: reloadDisabled }}
+        hitSlop={6}
+      >
+        <Icon name="reload" size={18} color={rd.text} />
+      </Pressable>
+    </View>
+  );
+}
+
+function StateMessage({
+  title,
+  message,
+  actionLabel,
+  onAction,
+}: {
+  title: string;
+  message: string;
+  actionLabel: string;
+  onAction: () => void;
+}) {
+  return (
+    <View style={styles.state}>
+      <Text style={styles.stateTitle}>{title}</Text>
+      <Text style={styles.stateMessage}>{message}</Text>
+      <Pressable
+        style={styles.stateButton}
+        onPress={onAction}
+        accessibilityRole="button"
+        accessibilityLabel={actionLabel}
+        hitSlop={6}
+      >
+        <Text style={styles.stateButtonText}>{actionLabel}</Text>
+      </Pressable>
+    </View>
+  );
 }
 
 function LoadingPage() {
@@ -120,21 +197,14 @@ export function WebScreen({ environment, port, path }: WebParams) {
 
   const machineName = connection?.environment.name ?? environment;
   const header = (
-    <View style={{ paddingTop: insets.paddingTop }}>
-      <TitleBar
-        title={`localhost:${port}`}
-        subtitle={machineName}
-        onBack={() => nav.back()}
-        actions={
-          <IconButton
-            icon="reload"
-            label="Reload"
-            onPress={reload}
-            disabled={loading}
-          />
-        }
-      />
-    </View>
+    <WebHeader
+      title={`localhost:${port}`}
+      subtitle={machineName}
+      onBack={() => nav.back()}
+      onReload={reload}
+      reloadDisabled={loading}
+      topInset={insets.paddingTop}
+    />
   );
 
   let body;
@@ -143,7 +213,7 @@ export function WebScreen({ environment, port, path }: WebParams) {
   } else if (requestError) {
     body = (
       <View style={styles.center}>
-        <Empty
+        <StateMessage
           title="Couldn't open the page"
           message={requestError}
           actionLabel="Try again"
@@ -154,7 +224,7 @@ export function WebScreen({ environment, port, path }: WebParams) {
   } else if (webError) {
     body = (
       <View style={styles.center}>
-        <Empty
+        <StateMessage
           title="Couldn't load the page"
           message={webError}
           actionLabel="Try again"
@@ -205,7 +275,7 @@ export function WebScreen({ environment, port, path }: WebParams) {
   }
 
   return (
-    <Screen>
+    <Screen backdrop={false} scrim={false} style={styles.root}>
       <View style={styles.root}>
         {header}
         {body}
@@ -217,31 +287,102 @@ export function WebScreen({ environment, port, path }: WebParams) {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    backgroundColor: rd.phone,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingBottom: 10,
+    paddingHorizontal: 14,
+    backgroundColor: 'rgba(11,12,20,0.94)',
+  },
+  headerButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: rd.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  disabled: {
+    opacity: 0.4,
+  },
+  who: {
+    flex: 1,
+    minWidth: 0,
+  },
+  title: {
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 16,
+    lineHeight: 21,
+    color: rd.text,
+  },
+  subtitle: {
+    marginTop: 2,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12,
+    lineHeight: 16,
+    color: rd.faint,
   },
   loading: {
-    paddingHorizontal: spacing.screenEdge,
-    paddingTop: spacing.x16,
-    gap: spacing.x12,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    gap: 12,
   },
   center: {
     flex: 1,
     justifyContent: 'center',
-    paddingHorizontal: spacing.screenEdge,
+    paddingHorizontal: 16,
+  },
+  state: {
+    alignItems: 'center',
+    padding: 24,
+    gap: 8,
+  },
+  stateTitle: {
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 16,
+    lineHeight: 21,
+    color: rd.text,
+    textAlign: 'center',
+  },
+  stateMessage: {
+    fontFamily: fontFamilies.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: rd.dim,
+    textAlign: 'center',
+  },
+  stateButton: {
+    marginTop: 4,
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: 9,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stateButtonText: {
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 13.5,
+    lineHeight: 17,
+    color: rd.text,
   },
   web: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: rd.phone,
   },
   progressTrack: {
     height: 2,
-    backgroundColor: colors.barTrack,
+    backgroundColor: 'rgba(255,255,255,0.08)',
   },
   progressFill: {
     height: 2,
-    backgroundColor: colors.accent,
+    backgroundColor: rd.text,
   },
   webview: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: rd.phone,
   },
 });

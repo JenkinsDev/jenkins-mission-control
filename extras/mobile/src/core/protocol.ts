@@ -317,6 +317,19 @@ export interface RenameParams {
   name: string;
 }
 
+export interface SpaceCreateParams {
+  name?: string;
+  folder?: string;
+}
+
+export interface SpaceCreateResult {
+  space: string;
+  tab: string;
+  terminal: string;
+  /** False when Herdr had not taken the space in yet, so the name and folder were not written. */
+  named: boolean;
+}
+
 export interface FolderInfo {
   path: string;
   name: string;

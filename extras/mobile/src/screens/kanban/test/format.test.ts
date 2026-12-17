@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ago, authorLabel, lastSeen, noteAge,
+import { ago, authorLabel, clockTime, lastSeen, noteAge,
   authorProgram,
 } from '../format.ts';
 import { editOf, isDirty, refreshEdit, withDescription, withTitle } from '../edit.ts';
@@ -14,6 +14,14 @@ test('ages read like the desktop and say yesterday for the previous day', () => 
   assert.equal(ago(now - 3 * 86400_000, now), '3d');
   assert.equal(ago(null, now), '');
   assert.equal(noteAge(now - 60 * 60_000, now), '1h');
+});
+
+test('note clock time is zero-padded hours and minutes', () => {
+  const morning = new Date(2026, 11, 17, 10, 26).getTime();
+  const early = new Date(2026, 11, 17, 9, 5).getTime();
+  assert.equal(clockTime(morning), '10:26');
+  assert.equal(clockTime(early), '09:05');
+  assert.equal(clockTime(null), '');
 });
 
 test('note authors and last seen lines', () => {

@@ -1,4 +1,6 @@
 import type { SocketFactory } from "./client.ts";
+import { createCallouts } from "./callouts.ts";
+import type { CalloutsStore } from "./callouts.ts";
 import { createChats } from "./chats.ts";
 import type { ChatsStore } from "./chats.ts";
 import { systemClock } from "./clock.ts";
@@ -48,6 +50,7 @@ export interface Core {
   readonly chats: ChatsStore;
   readonly usage: UsageStore;
   readonly kanban: KanbanStore;
+  readonly callouts: CalloutsStore;
   readonly pairing: CorePairing;
   connection(id: string): Connection | null;
   openTerminal(environmentId: string, options: OpenTerminalOptions): TerminalHandle;
@@ -106,6 +109,7 @@ export function createCore(options: CoreOptions): Core {
   const chats = createChats(connectionList);
   const usage = createUsage(connectionList);
   const kanban = createKanban(connectionList);
+  const callouts = createCallouts(kanban);
 
   function syncConnections(): void {
     if (disposed) return;
@@ -211,6 +215,7 @@ export function createCore(options: CoreOptions): Core {
     outbox.dispose();
     chats.dispose();
     usage.dispose();
+    callouts.dispose();
     kanban.dispose();
     for (const connection of connections.values()) connection.dispose();
     connections.clear();
@@ -224,6 +229,7 @@ export function createCore(options: CoreOptions): Core {
     chats,
     usage,
     kanban,
+    callouts,
     pairing,
     connection,
     openTerminal: openTerminalFor,

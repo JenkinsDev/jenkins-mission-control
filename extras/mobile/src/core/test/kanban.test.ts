@@ -89,3 +89,44 @@ test("kanban availability follows state events and board changes", () => {
   assert.equal(kanban.getSnapshot().available, true);
   kanban.dispose();
 });
+
+test("each machine's board is listed and can be called by name", async () => {
+  const linux = createFakeConnection("linux", {
+    environment: LINUX,
+    state: emptyState(LINUX, { kanban: { available: true } }),
+  });
+  const mac = createFakeConnection("mac", {
+    environment: MAC,
+    state: emptyState(MAC, { kanban: { available: true } }),
+  });
+  linux.setRequestHandler((_method, params) => ({ status: 200, body: { from: "linux", params } }));
+  mac.setRequestHandler(() => {
+    throw new Error("mac must not be called");
+  });
+
+  const kanban = createKanban([mac, linux]);
+  assert.deepEqual(kanban.getSnapshot().boards, [
+    { id: "mac", name: "Mac", online: true, rev: null },
+    { id: "linux", name: "Linux", online: true, rev: null },
+  ]);
+
+  const response = await kanban.requestOn("linux", "GET", "/callouts?limit=50");
+  assert.deepEqual(response, {
+    status: 200,
+    body: { from: "linux", params: { method: "GET", path: "/callouts?limit=50" } },
+  });
+
+  linux.emit("kanban", { rev: 7 });
+  assert.equal(kanban.getSnapshot().boards[1].rev, 7);
+  mac.emit("kanban", { rev: 7 });
+  assert.equal(kanban.getSnapshot().boards[0].rev, 7);
+
+  linux.setStatus("offline");
+  assert.equal(kanban.getSnapshot().boards[1].online, false);
+  await assert.rejects(kanban.requestOn("linux", "GET", "/callouts"), (err: unknown) => {
+    assert.ok(err instanceof RpcError);
+    assert.equal(err.code, "unavailable");
+    return true;
+  });
+  await assert.rejects(kanban.requestOn("nowhere", "GET", "/callouts"));
+});

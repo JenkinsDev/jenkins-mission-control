@@ -49,11 +49,11 @@ test("consecutive tool items are grouped and the summary counts them", () => {
   const entries = buildEntries(items, [], "mac", "t1");
   assert.deepEqual(
     entries.map((entry) => (entry.type === "item" ? entry.item.id : entry.type)),
-    ["u1", "tools", "a1", "4"],
+    ["u1", "head", "tools", "a1", "4"],
   );
   assert.deepEqual(
     entries.map((entry) => entry.key),
-    ["i:u1", "t:1", "i:a1", "i:4"],
+    ["i:u1", "h:1", "t:1", "i:a1", "i:4"],
   );
 });
 
@@ -89,7 +89,7 @@ test("outbox items for this agent follow the chat in createdAt order", () => {
     },
   ];
   const entries = buildEntries(items, outbox, "mac", "t1");
-  assert.deepEqual(entries.map((entry) => entry.key), ["i:a1", "o:first", "o:later"]);
+  assert.deepEqual(entries.map((entry) => entry.key), ["h:a1", "i:a1", "o:first", "o:later"]);
 });
 
 test("countHelpers counts every descendant and ignores other terminals", () => {
@@ -131,5 +131,45 @@ test("an open question closes once the user has said something", () => {
   assert.equal(
     answerText([{ question: "a?", label: "Yes" }, { question: "b?", label: "No" }]),
     "a?\nYes\n\nb?\nNo",
+  );
+});
+
+test("the agent's work between two messages to it is one card, opened by a head row", () => {
+  const items: ChatItem[] = [
+    { id: "u1", at: 1, kind: "user", text: "Context menu is super squashed, clean it up" },
+    { id: "th", at: 2, kind: "thinking", text: "Reading the menus" },
+    tool("r1", "Read the Kanban menus' layout and styles", "bash"),
+    tool("r2", "Read the board and more menus' markup", "bash"),
+    { id: "a1", at: 3, kind: "assistant", text: "The rows are cramped." },
+    { id: "u2", at: 4, kind: "user", text: "Clean up the shader" },
+    { id: "ag", at: 5, kind: "agent", text: "Report", from: "t2" },
+    { id: "a2", at: 6, kind: "assistant", text: "Done." },
+  ];
+  const entries = buildEntries(items, [], "mac", "t1");
+  const shape = entries.map((entry) => {
+    if (entry.type === "head") return entry.key;
+    if (entry.type === "outbox") return entry.key;
+    return `${entry.key}${entry.card ? (entry.end ? " end" : " card") : ""}`;
+  });
+  assert.deepEqual(shape, [
+    "i:u1",
+    "h:th",
+    "i:th card",
+    "t:r1 card",
+    "i:a1 end",
+    "i:u2",
+    "i:ag",
+    "h:a2",
+    "i:a2 end",
+  ]);
+  const head = entries[1];
+  assert.equal(head.type === "head" ? head.at : null, 2);
+});
+
+test("a turn that is only a lone tool still closes its card", () => {
+  const entries = buildEntries([tool("x", "Ran npm test", "bash")], [], "mac", "t1");
+  assert.deepEqual(
+    entries.map((entry) => (entry.type === "item" ? `${entry.key} ${entry.end}` : entry.key)),
+    ["h:x", "i:x true"],
   );
 });

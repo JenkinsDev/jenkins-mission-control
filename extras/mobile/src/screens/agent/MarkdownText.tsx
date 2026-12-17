@@ -7,10 +7,10 @@ import {
   View,
 } from "react-native";
 
-import { colors, fontFamilies, radii, typography } from "../../ui";
+import { colors, fontFamilies, radii, rd, typography } from "../../ui";
 import {
   parseInline,
-  parseMarkdown,
+  parseMarkdownCached,
   parseTable,
   type Block,
   type Inline,
@@ -217,7 +217,7 @@ export function MarkdownText({
   onLink?: (url: string) => void;
   compact?: boolean;
 }) {
-  const blocks = useMemo(() => parseMarkdown(text), [text]);
+  const blocks = useMemo(() => parseMarkdownCached(text), [text]);
   return (
     <View>
       {blocks.map((block, index) => (
@@ -240,8 +240,8 @@ export function MarkdownText({
 const styles = StyleSheet.create({
   paragraph: {
     ...typography.body,
-    lineHeight: 23,
-    color: colors.text,
+    lineHeight: 22,
+    color: rd.text,
   },
   paragraphCompact: {
     fontSize: 13.5,
@@ -271,14 +271,14 @@ const styles = StyleSheet.create({
     fontStyle: "italic",
   },
   link: {
-    color: colors.accent,
+    color: rd.read,
     textDecorationLine: "underline",
   },
   codeBlock: {
-    backgroundColor: colors.terminal,
-    borderRadius: radii.chip,
+    backgroundColor: "#0b0c14",
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: colors.divider,
+    borderColor: "rgba(255,255,255,0.06)",
     padding: 10,
   },
   codeText: {
@@ -327,8 +327,8 @@ const styles = StyleSheet.create({
   },
   listMarker: {
     ...typography.body,
-    lineHeight: 23,
-    color: colors.muted,
+    lineHeight: 22,
+    color: rd.dim,
     minWidth: 14,
   },
   listNumber: {
@@ -336,9 +336,9 @@ const styles = StyleSheet.create({
   },
   listText: {
     ...typography.body,
-    lineHeight: 23,
+    lineHeight: 22,
     flex: 1,
     minWidth: 0,
-    color: colors.text,
+    color: rd.text,
   },
 });

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  Animated,
-  Dimensions,
+import { Dimensions, StyleSheet, View } from "react-native";
+import Animated, {
   Easing,
-  Keyboard,
-  StyleSheet,
-  View,
-} from "react-native";
+  useAnimatedKeyboard,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -25,16 +25,16 @@ import {
   type TailInfo,
 } from "../../terminal";
 import {
-  IconButton,
-  TitleBar,
   Confirm,
   Empty,
   Screen,
   Skeleton,
-  colors,
+  rd,
   spacing,
 } from "../../ui";
 import { AgentMenu } from "./AgentMenu";
+import { ChatGlow } from "./ChatGlow";
+import { ChatHeader } from "./ChatHeader";
 import { ChatList } from "./ChatList";
 import { Composer } from "./Composer";
 import { ConnectionBanner } from "./ConnectionBanner";
@@ -85,9 +85,9 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
   const screenHeight = Dimensions.get("screen").height;
 
   const [rootHeight, setRootHeight] = useState(0);
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-  const headerY = useRef(new Animated.Value(0)).current;
-  const hiddenRef = useRef(false);
+  // The keyboard's height, frame by frame on the UI thread, so the message box rises with it.
+  const keyboard = useAnimatedKeyboard();
+  const headerHidden = useSharedValue(0);
   const [headerHeight, setHeaderHeight] = useState(insets.top + 56);
   const [fullTerminal, setFullTerminal] = useState(false);
   const [chatAttempt, setChatAttempt] = useState(0);
@@ -161,16 +161,6 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
     [terminals, terminalAddress],
   );
 
-  useEffect(() => {
-    const show = Keyboard.addListener("keyboardDidShow", (event) => {
-      setKeyboardHeight(event.endCoordinates.height);
-    });
-    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardHeight(0));
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
 
   useEffect(() => {
     const existing = getAgentDraft(environment, terminalAddress);
@@ -408,11 +398,24 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
     );
   }, []);
 
+  // When the window itself shrinks for the keyboard, lift only by what it didn't cover.
   const resizedBy = Math.max(0, screenHeight - rootHeight);
-  const bottomPad =
-    keyboardHeight > 0
-      ? Math.max(insets.bottom, keyboardHeight + insets.bottom - resizedBy)
-      : insets.bottom;
+  const resized = useSharedValue(0);
+  useEffect(() => {
+    resized.value = resizedBy;
+  }, [resized, resizedBy]);
+  const insetBottom = insets.bottom;
+  const dockStyle = useAnimatedStyle(() => ({
+    paddingBottom: Math.max(insetBottom, keyboard.height.value + insetBottom - resized.value),
+  }));
+  const fullStyle = useAnimatedStyle(
+    () => ({
+      paddingBottom: showFull
+        ? Math.max(insetBottom, keyboard.height.value + insetBottom - resized.value)
+        : 0,
+    }),
+    [showFull],
+  );
 
   const composer = (
     <Composer
@@ -454,22 +457,23 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
   const chatShown = Boolean(
     connection && state && terminal && !terminalOnly && !(shouldOpenChat && !chat && !isOnline),
   );
-  const hideHeader = useCallback(
-    (hide: boolean) => {
-      if (hiddenRef.current === hide) return;
-      hiddenRef.current = hide;
-      Animated.timing(headerY, {
-        toValue: hide ? insets.top - headerHeight : 0,
-        duration: 180,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start();
-    },
-    [headerHeight, headerY, insets.top],
-  );
   useEffect(() => {
-    if (!chatShown || showFull) hideHeader(false);
-  }, [chatShown, showFull, hideHeader]);
+    if (!chatShown || showFull) headerHidden.value = 0;
+  }, [chatShown, headerHidden, showFull]);
+  const hiddenHeaderY = insets.top - headerHeight;
+  const headerStyle = useAnimatedStyle(
+    () => ({
+      transform: [
+        {
+          translateY: withTiming(headerHidden.value ? hiddenHeaderY : 0, {
+            duration: 180,
+            easing: Easing.out(Easing.cubic),
+          }),
+        },
+      ],
+    }),
+    [hiddenHeaderY],
+  );
 
   let main: ReactNode = null;
   let bottom: ReactNode = null;
@@ -544,9 +548,11 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
       <View style={styles.chatPanel}>
         <ChatList
           topSpace={headerHeight}
-          onHideHeader={hideHeader}
+          headerHidden={headerHidden}
           entries={entries}
           chatKey={key}
+          program={terminal?.program ?? chat?.source?.program ?? ""}
+          title={title}
           online={isOnline}
           loading={chatLoading}
           waiting={chat?.status === "waiting"}
@@ -623,28 +629,24 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
 
   const normalView = (
     <View style={styles.flex}>
+      <ChatGlow />
       <View style={[styles.flex, chatShown ? null : { paddingTop: headerHeight }]}>{main}</View>
       {bottom ? (
-        <View style={[styles.dock, { paddingBottom: bottomPad }]}>{bottom}</View>
+        <Animated.View style={[styles.dock, dockStyle]}>{bottom}</Animated.View>
       ) : null}
       <Animated.View
-        style={[styles.header, { paddingTop: insets.top, transform: [{ translateY: headerY }] }]}
+        style={[styles.header, { paddingTop: insets.top }, headerStyle]}
         onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
       >
-        <TitleBar
+        <ChatHeader
           title={title}
           subtitle={subtitle}
+          terminal={terminal}
           onBack={nav.back}
-          actions={
-            <IconButton
-              icon="dots"
-              label="More actions"
-              onPress={() => {
-                setCloseError(null);
-                setMenuOpen(true);
-              }}
-            />
-          }
+          onMore={() => {
+            setCloseError(null);
+            setMenuOpen(true);
+          }}
         />
         {connection ? (
           <ConnectionBanner
@@ -664,14 +666,8 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
         style={styles.root}
         onLayout={(event) => setRootHeight(event.nativeEvent.layout.height)}
       >
-        <View
-          style={[
-            styles.content,
-            {
-              paddingTop: showFull ? insets.top : 0,
-              paddingBottom: showFull ? bottomPad : 0,
-            },
-          ]}
+        <Animated.View
+          style={[styles.content, { paddingTop: showFull ? insets.top : 0 }, fullStyle]}
         >
           {showFull && terminal ? (
             <FullTerminal
@@ -689,7 +685,7 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
           ) : (
             normalView
           )}
-        </View>
+        </Animated.View>
 
         {menuOpen && !showFull && terminal ? (
           <AgentMenu
@@ -737,7 +733,7 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    backgroundColor: "rgba(11,15,33,0.82)",
+    backgroundColor: rd.phone,
   },
   flex: {
     flex: 1,
@@ -760,26 +756,22 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
   },
+  // The header floats over the list and slides away while you read back.
   header: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
-    backgroundColor: colors.dock,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.panelBorder,
+    backgroundColor: "rgba(11,12,20,0.94)",
   },
   statusCover: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
-    backgroundColor: colors.dock,
+    backgroundColor: "rgba(11,12,20,0.94)",
   },
   dock: {
-    backgroundColor: colors.dock,
-    borderTopWidth: 1,
-    borderTopColor: colors.panelBorder,
-    paddingTop: spacing.x8,
+    paddingTop: 4,
   },
 });

@@ -13,6 +13,7 @@ import {
 import { ensureServer } from "./start.js";
 import { button, mark, inputField, linkLine, priorityColor, priorityName } from "./ui.js";
 import { readBoard, rankOf, PRIORITIES } from "./graph.js";
+import { searchBoard } from "./search.js";
 import { priorityView } from "./priority.js";
 import { dependenciesView } from "./dependencies.js";
 import { renderArchived } from "./archived.js";
@@ -26,6 +27,7 @@ const VIEWS = [["board", "Board"], ["priority", "Priority"], ["dependencies", "D
 // How solid a column is over the sky behind it (hex alpha).
 const WELL = "c4";
 const more = () => svg("mods/hd-kanban/more.svg").size(18);
+const searchIcon = () => svg("mods/hd-kanban/search.svg").size(14);
 // The place a dragged card or column will land: an empty outline of its size.
 const slot = (t, height) => div().flex_none().rounded(8).border(1).border_dashed().border_color(t.accent + "99").bg(t.accent + "14")
   .when(height !== undefined, (el) => el.w_full().h(height));
@@ -94,6 +96,8 @@ export class Board {
     this.cardBusy = false;
     this.nameFocused = false;
     this.cardFocused = false;
+    this.searching = false;
+    this.searchFocused = false;
     this.handle = cx.focus_handle();
     const last = lastShown();
     if (last && last.board.project?.id === this.projectId) {
@@ -111,6 +115,11 @@ export class Board {
     this.cardState.on("focus", (_e, cx) => { this.cardFocused = true; cx.notify(); });
     this.cardState.on("blur", (_e, cx) => { this.cardFocused = false; cx.notify(); });
     this.cardState.on("submit", (_e, cx) => this.submitCard(cx));
+
+    this.searchState = InputState.new({ placeholder: "Search cards" });
+    this.searchState.on("focus", (_e, cx) => { this.searchFocused = true; cx.notify(); });
+    this.searchState.on("blur", (_e, cx) => { this.searchFocused = false; cx.notify(); });
+    this.searchState.on("change", (_e, cx) => cx.notify());
 
     if (checking()) return;
     cx.spawn(async (cx) => this.loop(cx));
@@ -225,6 +234,9 @@ export class Board {
     this.addingCard = null;
     this.press = null;
     this.drag = null;
+    this.searching = false;
+    this.searchState.set_value("");
+    this.searchState.blur();
     cx.notify();
     const seq = this.seq;
     cx.spawn(async (cx) => {
@@ -703,6 +715,9 @@ export class Board {
     this.showArchived = false;
     this.hovered = null;
     this.addingCard = null;
+    this.searching = false;
+    this.searchState.set_value("");
+    this.searchState.blur();
     if (this.inline?.kind.startsWith("column")) this.inline = null;
     cx.notify();
   }
@@ -734,11 +749,29 @@ export class Board {
     return { card, toCol, at };
   }
 
+  // ---- search ----
+
+  openSearch(cx) {
+    this.searching = true;
+    this.searchState.set_value("");
+    cx.notify();
+    cx.timer.after(50, () => { if (this.searching) this.searchState.focus(); });
+  }
+
+  closeSearch(cx) {
+    this.searching = false;
+    this.searchState.set_value("");
+    this.searchState.blur();
+    this.handle.focus();
+    cx.notify();
+  }
+
   // ---- keyboard (Esc closes the top inline thing) ----
 
   key(e, cx) {
     if (e.key !== "escape") return;
-    if (this.inline) { cx.stop_propagation(); this.closeInline(cx); }
+    if (this.searching) { cx.stop_propagation(); this.closeSearch(cx); }
+    else if (this.inline) { cx.stop_propagation(); this.closeInline(cx); }
     else if (this.addingCard !== null) { cx.stop_propagation(); this.closeAddCard(cx); }
   }
 
@@ -787,6 +820,7 @@ export class Board {
     }
 
     if (this.board) right.push(this.viewSwitch(t));
+    if (this.board) right.push(button(t, "kanban-search", searchIcon(), (cx) => this.openSearch(cx), "ghost"));
 
     return h_flex().id("project-row").h(48).flex_none().px(24).gap(8).items_center()
       .child(h_flex().flex_1().min_w(0).gap(8).items_center().overflow_x_scrollbar().children(items))
@@ -1140,6 +1174,51 @@ export class Board {
       .child(this.renderAddColumn(t, cx));
   }
 
+  // ---- search: the field and the matching cards grouped by column ----
+
+  searchRow(t, cx) {
+    return h_flex().id("kanban-search-row").h(44).flex_none().px(24).gap(8).items_center()
+      .child(inputField(t, this.searchState, this.searchFocused).w(320))
+      .child(button(t, "kanban-search-close", "Cancel", (cx) => this.closeSearch(cx), "text"));
+  }
+
+  searchHint(t, text) {
+    return v_flex().id("kanban-search").w_full().flex_1().min_h(0).px(24).pt(16).pb(20)
+      .child(div().text_size(13).text_color(t.dim).child(text));
+  }
+
+  renderSearchCard(t, card) {
+    return v_flex().id(`search-card-${card.id}`).w_full().flex_none().rounded(8).bg(t.surface).border(1).border_color(t.border).cursor_pointer()
+      .hover((s) => s.border_color(t.dim))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.openCard(card.id); })
+      .child(this.cardBody(t, card));
+  }
+
+  searchGroup(t, column, cards) {
+    return v_flex().id(`search-column-${column.id}`).w(300).h_full().min_h(0).flex_none().rounded(10).overflow_hidden()
+      .bg(t.chrome + WELL).border(1).border_color(t.border)
+      .child(h_flex().h(42).flex_none().pl(12).pr(6).gap(8).items_center().bg(t.surface + "cc").border_b(1).border_color(t.border)
+        .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(column.name))
+        .child(h_flex().h(18).min_w(18).px(6).flex_none().items_center().justify_center().rounded(9)
+          .bg(t.hover).text_size(11).text_color(t.muted).child(String(cards.length))))
+      .child(v_flex().id(`search-cards-${column.id}`).w_full().flex_1().min_h(0).gap(8).p(8).overflow_y_scrollbar()
+        .children(cards.map((card) => this.renderSearchCard(t, card))));
+  }
+
+  searchView(t) {
+    const query = (this.searchState.value() ?? "").trim();
+    const name = this.board?.project?.name ?? "";
+    if (!query) return this.searchHint(t, `Search ${name} by title, card number or agent.`);
+    const groups = searchBoard(this.board.columns, query, (card) => {
+      const term = card.agent ? liveTerminal(card.agent) : null;
+      return term ? (term.name || card.agent) : "";
+    });
+    if (!groups.length) return this.searchHint(t, `No cards match \u201c${query}\u201d.`);
+    return h_flex().id("kanban-search").w_full().flex_1().min_h(0).items_stretch().gap(16)
+      .px(24).pt(16).pb(20).overflow_x_scrollbar()
+      .children(groups.map(({ column, cards }) => this.searchGroup(t, column, cards)));
+  }
+
   // The columns in order. While one is dragged it is left out and a slot of
   // its width stands where it will land.
   boardColumns(t, cx) {
@@ -1179,7 +1258,8 @@ export class Board {
     if (this.error) {
       parts.push(div().flex_none().px(24).pb(6).text_size(12).text_color(t.blocked).child(this.error));
     }
-    parts.push(this.showArchived ? renderArchived(this, t, cx) : this.boardView(t, cx));
+    if (this.searching && this.board) parts.push(this.searchRow(t, cx), this.searchView(t));
+    else parts.push(this.showArchived ? renderArchived(this, t, cx) : this.boardView(t, cx));
     const ghost = this.ghost(t);
     if (ghost) parts.push(ghost);
     return shell.children(parts);

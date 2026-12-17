@@ -347,3 +347,72 @@ test("agent.start puts chat prompts on the command line without starting a real 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("space.create starts a login shell in a new space, then writes the name and folder once Herdr has it", async () => {
+  const calls = [];
+  let doc = { value: { spaces: [{ id: "old", name: "Keep", folder: "/x", tabs: [] }] }, version: 3 };
+  const client = {
+    request: async (method, params) => {
+      calls.push({ method, params });
+      if (method === "terminal.run") return { address: "t7" };
+      if (method === "doc.get") return structuredClone(doc);
+      if (method === "doc.set") {
+        doc = { value: structuredClone(params.value), version: params.version + 1 };
+        return {};
+      }
+      throw new Error(`unexpected ${method}`);
+    },
+  };
+  const listeners = new Set();
+  const onState = (fn) => {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  };
+  const folder = fs.mkdtempSync("/tmp/mchc-space-");
+  try {
+    const actions = createActions({ client, log: () => {}, onState, adoptWaitMs: 2000 });
+
+    const plain = await actions.spaceCreate({});
+    const run = calls.find((c) => c.method === "terminal.run").params;
+    assert.deepEqual(run.argv, [process.env.SHELL || "/bin/sh", "-l"]);
+    assert.equal(run.cwd, (process.env.HOME || "").replace(/\/+$/, ""));
+    assert.equal(run.keep, true);
+    assert.deepEqual(run.labels, { "herdr.space": plain.space, "herdr.tab": plain.tab });
+    assert.equal(plain.space.startsWith("sp"), true);
+    assert.equal(plain.tab.startsWith("tb"), true);
+    assert.deepEqual({ terminal: plain.terminal, named: plain.named }, { terminal: "t7", named: true });
+    assert.equal(calls.some((c) => c.method === "doc.set"), false);
+
+    await assert.rejects(() => actions.spaceCreate({ folder: "relative/path" }), (err) => err.code === "invalid");
+    await assert.rejects(() => actions.spaceCreate({ folder: path.join(folder, "missing") }), (err) => err.code === "invalid");
+
+    const pending = actions.spaceCreate({ name: "  Work  ", folder });
+    await waitFor(() => calls.filter((c) => c.method === "terminal.run").length === 2 && listeners.size === 1);
+    const id = calls.filter((c) => c.method === "terminal.run").at(-1).params.labels["herdr.space"];
+    doc.value.spaces.push({ id, name: "", folder: "/elsewhere", tabs: [{ id: "tbx", name: "", root: {} }] });
+    for (const fn of [...listeners]) fn({ spaces: [{ id: "old" }] });
+    for (const fn of [...listeners]) fn({ spaces: [{ id: "old" }, { id }] });
+    const made = await pending;
+    assert.equal(made.space, id);
+    assert.equal(made.named, true);
+    assert.equal(listeners.size, 0);
+    const written = doc.value.spaces.find((s) => s.id === id);
+    assert.equal(written.name, "Work");
+    assert.equal(written.folder, folder);
+    assert.deepEqual(written.tabs, [{ id: "tbx", name: "", root: {} }]);
+    assert.deepEqual(doc.value.spaces[0], { id: "old", name: "Keep", folder: "/x", tabs: [] });
+
+    const slow = createActions({ client, log: () => {}, onState, adoptWaitMs: 50 });
+    const sets = calls.filter((c) => c.method === "doc.set").length;
+    const late = await slow.spaceCreate({ name: "Later" });
+    assert.equal(late.named, false);
+    assert.equal(late.terminal, "t7");
+    assert.equal(listeners.size, 0);
+    assert.equal(calls.filter((c) => c.method === "doc.set").length, sets);
+
+    const blind = createActions({ client, log: () => {} });
+    assert.equal((await blind.spaceCreate({ name: "No state" })).named, false);
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});

@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
 
 import type {
+  CalloutsSnapshot,
   ChatView,
   ConnectionSnapshot,
   Core,
@@ -64,4 +65,26 @@ export function useUsage(): UsageSnapshot {
 export function useKanban(): KanbanSnapshot {
   const { kanban } = useCore();
   return useSyncExternalStore(kanban.subscribe, kanban.getSnapshot);
+}
+
+export function useCallouts(): CalloutsSnapshot {
+  const { callouts } = useCore();
+  return useSyncExternalStore(callouts.subscribe, callouts.getSnapshot);
+}
+
+export function useCalloutActions(): {
+  answer(machineId: string, id: number, answer: string): Promise<void>;
+  close(machineId: string, id: number): Promise<void>;
+  markRead(machineId: string, id: number): Promise<void>;
+} {
+  const { callouts } = useCore();
+  return useMemo(
+    () => ({
+      answer: (machineId: string, id: number, answer: string) =>
+        callouts.answer(machineId, id, answer),
+      close: (machineId: string, id: number) => callouts.close(machineId, id),
+      markRead: (machineId: string, id: number) => callouts.markRead(machineId, id),
+    }),
+    [callouts],
+  );
 }

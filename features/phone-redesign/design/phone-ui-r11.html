@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone UI, round 11: nothing beside a title</title>
+<style>
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-SemiBold.ttf"); font-weight: 600; }
+:root { --needs: #f0849a; --stalled: #e8b06a; --read: #86aaf0; --running: #72d0c2; --idle: #7d7b93; --text: #f1eff8; --muted: #c9c7da; --dim: #a3a1b8; --faint: #8a889f; --card: rgba(17,18,30,.92); --spring: cubic-bezier(.34,1.3,.5,1); --ease: cubic-bezier(.2,.7,.2,1); }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; }
+body { background: #050509; color: var(--text); font-family: Geist, system-ui, sans-serif; padding: 28px 24px 80px; }
+h1 { font-size: 22px; font-weight: 600; }
+.lead { color: #a0a0aa; font-size: 14px; line-height: 20px; margin-top: 6px; max-width: 940px; }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+.ctl .lbl { font-size: 13px; color: #a0a0aa; width: 60px; }
+.ctl button { font: 500 13.5px Geist; color: #ddd; background: #1a1a22; border: 1px solid #2a2a34; border-radius: 10px; height: 36px; padding: 0 14px; cursor: pointer; }
+.ctl button .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.row { display: flex; flex-wrap: wrap; gap: 28px; margin-top: 22px; }
+.col { width: 360px; }
+.col > b { display: block; font-size: 15px; font-weight: 600; }
+.col > span { display: block; color: #a0a0aa; font-size: 12.5px; line-height: 18px; margin: 3px 0 12px; min-height: 54px; }
+
+.phone { width: 360px; height: 760px; border-radius: 42px; overflow: hidden; position: relative; background: #0b0c14; box-shadow: 0 0 0 9px #101015, 0 0 0 10px #2c2c36; }
+.phone canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.phone .over { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; padding: 40px 0 60px; }
+.phone .over::-webkit-scrollbar { display: none; }
+svg.i { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+.logo { width: 16px; height: 16px; display: inline-grid; place-items: center; flex: 0 0 auto; }
+.logo img { width: 13px; height: 13px; }
+.dot { width: 8px; height: 8px; border-radius: 4px; flex: 0 0 auto; display: inline-block; }
+.dot.run { background: none !important; border: 1.8px solid; }
+.dot.idl { background: none !important; border: 1.5px solid; opacity: .6; }
+.mark { display: inline-grid; place-items: center; color: #fff; font-weight: 600; flex: 0 0 auto; width: 32px; height: 32px; border-radius: 10px; font-size: 15px; }
+
+.sum { display: flex; justify-content: space-around; padding: 6px 14px 4px; }
+.ring { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ring .r { width: 58px; height: 58px; position: relative; display: grid; place-items: center; }
+.ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.ring .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ring .l { font-size: 12px; font-weight: 500; }
+.bar { position: absolute; left: 12px; right: 12px; top: 10px; height: 44px; border-radius: 22px; background: rgba(17,18,30,.94); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,.07); display: flex; align-items: center; justify-content: space-around; padding: 0 12px; z-index: 3; transform: translateY(-70px); transition: transform .45s var(--spring); }
+.bar.show { transform: none; }
+.scrim { position: absolute; left: 0; right: 0; top: 0; height: 74px; z-index: 2; pointer-events: none; background: linear-gradient(#0b0c14 45%, rgba(11,12,20,0)); opacity: 0; transition: opacity .3s; }
+.bar.show + .scrim { opacity: 1; }
+.bar .it { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.sec { padding: 22px 22px 10px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.card { margin: 0 12px 10px; border-radius: 24px; background: var(--card); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,.06); overflow: hidden; }
+.meta { font-size: 12.5px; color: var(--faint); margin-top: 3px; line-height: 17px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+/* waiting card D: band holds only where it is, details go under the question */
+.qa .band { padding: 10px 16px; font-size: 13px; font-weight: 600; line-height: 18px; }
+.qa .band .tab { font-weight: 500; opacity: .75; }
+.qa .in { padding: 11px 16px 13px; }
+.qa .who { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; color: var(--dim); line-height: 18px; }
+.qa .who .logo { margin-top: 1px; }
+.qa .q { margin-top: 5px; font-size: 15.5px; line-height: 21px; font-weight: 500; }
+
+/* stalled: name on its own line, reason and action under it */
+.st { display: flex; gap: 12px; padding: 13px 14px 13px 16px; }
+.st + .st { border-top: 1px solid rgba(255,255,255,.05); }
+.st .tx { flex: 1; min-width: 0; }
+.st .nm { font-size: 14.5px; font-weight: 500; line-height: 20px; }
+.st .low { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.st .why { flex: 1; font-size: 12.5px; color: var(--stalled); line-height: 17px; }
+.st button { font: 600 13px Geist; color: #241806; background: var(--stalled); border: 0; border-radius: 15px; height: 30px; padding: 0 13px; cursor: pointer; flex: 0 0 auto; }
+
+/* machine card */
+.mh { display: flex; align-items: center; gap: 7px; padding: 14px 16px 4px; font-size: 13px; font-weight: 600; color: var(--dim); }
+.mh .on { width: 6px; height: 6px; border-radius: 3px; background: var(--running); }
+.sp + .sp { border-top: 1px solid rgba(255,255,255,.05); }
+.s { display: flex; gap: 12px; padding: 12px 16px; cursor: pointer; align-items: flex-start; }
+.s .tx { flex: 1; min-width: 0; }
+.s .nm { font-size: 15.5px; font-weight: 500; line-height: 20px; }
+.nums { display: flex; gap: 5px; margin-top: 6px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.nums span { min-width: 24px; height: 22px; padding: 0 6px; border-radius: 7px; display: grid; place-items: center; }
+.quiet { font-size: 12.5px; color: var(--faint); margin-top: 3px; }
+.bodyw { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .45s var(--spring); }
+.x > .bodyw { grid-template-rows: 1fr; }
+.bodyw > div { min-height: 0; overflow: hidden; }
+.panel { margin: 0 10px 10px; border-radius: 16px; background: rgba(255,255,255,.04); padding: 4px 14px 8px; }
+.tl { font-size: 11.5px; color: var(--faint); padding-top: 8px; }
+.al { display: flex; gap: 10px; padding: 8px 0; font-size: 14px; line-height: 19px; align-items: flex-start; }
+.al .dot { margin-top: 6px; }
+.al .tx { flex: 1; min-width: 0; }
+.al.idle .n { color: var(--dim); }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; padding: 10px 16px 12px; border-top: 1px solid rgba(255,255,255,.05); font-size: 11.5px; color: var(--dim); }
+.legend span { display: flex; align-items: center; gap: 5px; }
+</style>
+</head>
+<body>
+<h1>Phone UI, round 11: nothing beside a title</h1>
+<p class="lead">Rows on a card, with the legend under each machine card. Every name and title now has a line to itself and can wrap, and details go on the line under it: the counts under a space's name, the machine and time under the waiting card's question, and the reason and action under a stalled agent's name. Times are written out. The three phones differ only in how an agent's details show when you open a space. Each opens scrolled to Spaces, so scroll up for the rest. Long names are left in on purpose, so you can see them wrap.</p>
+<div class="ctl"><span class="lbl">State</span>
+  <button data-bg="needs" data-color="#6f95ec"><span class="sw" style="background:#6f95ec"></span>Mission Control needs you</button>
+  <button data-bg="calm">Calm</button>
+  <button data-bg="stalled">Something stalled</button>
+</div>
+<div class="row" id="ph"></div>
+
+<script>
+const LOGO = (p) => `../../../extras/mobile/assets/programs/${p}.svg`;
+const PROG = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity' };
+const COL = { needs: '#f0849a', stalled: '#e8b06a', read: '#86aaf0', running: '#72d0c2', idle: '#7d7b93' };
+const LABEL = { needs: 'You', stalled: 'Stalled', read: 'To read', running: 'Running' };
+const COUNTED = ['needs', 'stalled', 'read', 'running'];
+const ORDER = ['needs', 'stalled', 'read', 'running', 'idle'];
+const ICON = { laptop: '<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/>', desktop: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>' };
+const icon = (k) => `<svg class="i" viewBox="0 0 24 24">${ICON[k]}</svg>`;
+// [state, title, minutes, program, question or stalled reason, action]
+const MACH = [
+  { nick: 'MacBook', kind: 'laptop', spaces: [
+    { name: 'Mission Control', color: '#6f95ec', tabs: { phone: [['running', 'Phone UI components redesign', 3, 'claude'], ['stalled', 'Usage chart for Codex', 40, 'antigravity', 'Hit the usage limit', 'Retry']], android: [['read', 'Herdr Android integration over Tailscale', 19, 'claude']], kanban: [['needs', 'Kanban lane drop rule for the phone board', 6, 'codex', 'Where should a dropped card land?'], ['idle', 'Mission control kanban card rules', 60, 'claude']] } },
+    { name: 'Vega Omega', color: '#3bb3a3', tabs: { lead: [['running', 'Resume project ownership', 8, 'claude'], ['read', 'Vega Omega execution safety lead', 35, 'claude']], research: [['needs', 'VO-27, VO-28, VO-29 research baseline', 9, 'claude', 'Use last week\'s baseline or rerun it?'], ['read', 'Vo-baseline research-baseline restart', 35, 'claude']] } },
+    { name: 'Tidy', color: '#d873a3', tabs: { main: [['idle', 'Tidy pricing page', 300, 'claude']] } },
+    { name: 'Notes', color: '#3fae6a', tabs: { main: [['running', 'Weekly notes rollup', 1, 'opencode']] } },
+  ] },
+  { nick: 'Desktop', kind: 'desktop', spaces: [
+    { name: 'mission-control', color: '#9a86ef', tabs: { bridge: [['needs', 'Bridge pid check on Linux', 1, 'claude', 'Run npm test in extras/bridge?'], ['idle', 'Bridge logging tidy-up', 120, 'codex']], docs: [['stalled', 'Docs link checker', 18, 'opencode', 'No new output', 'Look'], ['idle', 'Docs index cleanup', 180, 'claude']] } },
+    { name: 'parkkeeper', color: '#e48a5c', tabs: { motion: [['running', 'Motion handoff checks', 2, 'opencode'], ['read', 'Continue character-motion handoff', 2, 'claude']] } },
+    { name: 'parkkeeper tools and research engine', color: '#d9b45a', tabs: { engine: [['stalled', 'Research Engine Tooling', 12, 'codex', 'Interrupted', 'Continue']] } },
+    { name: 'dotfiles', color: '#5fb3c9', tabs: { main: [] } },
+  ] },
+];
+const ago = (m) => m < 60 ? `${m} min ago` : `${Math.round(m / 60)} hr ago`;
+const all = (s) => Object.values(s.tabs).flat();
+const flat = MACH.flatMap(m => m.spaces.flatMap(s => Object.entries(s.tabs).flatMap(([tab, l]) => l.map(a => ({ a, s, tab, m })))));
+const count = (list, k) => list.filter(x => x[0] === k).length;
+const dotEl = (st) => `<span class="dot ${st === 'running' ? 'run' : st === 'idle' ? 'idl' : ''}" style="background:${COL[st]};border-color:${COL[st]}"></span>`;
+const mark = (s) => `<span class="mark" style="background:${s.color}">${s.name.trim()[0].toUpperCase()}</span>`;
+const nums = (s) => { const c = COUNTED.map(k => [k, count(all(s), k)]).filter(([, n]) => n); if (c.length) return `<div class="nums">${c.map(([k, n]) => `<span style="color:${COL[k]};background:color-mix(in srgb, ${COL[k]} 16%, transparent)">${n}</span>`).join('')}</div>`; return `<div class="quiet">${all(s).length ? 'Idle' : 'No agents yet'}</div>`; };
+const sorted = (l) => [...l].sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
+const legend = `<div class="legend">${COUNTED.map(k => `<span>${dotEl(k)}${LABEL[k]}</span>`).join('')}</div>`;
+
+// three ways to show an agent's details under its name
+const AGENT = {
+  two: { tabs: true, line: ([st, n, m, p]) => `<div class="al ${st}">${dotEl(st)}<div class="tx"><div class="n">${n}</div><div class="meta"><span class="logo"><img src="${LOGO(p)}"></span>${PROG[p]} · ${ago(m)}</div></div></div>` },
+  name: { tabs: true, line: ([st, n]) => `<div class="al ${st}">${dotEl(st)}<div class="tx"><div class="n">${n}</div></div></div>` },
+  tab: { tabs: false, line: ([st, n, m, p], tab) => `<div class="al ${st}">${dotEl(st)}<div class="tx"><div class="n">${n}</div><div class="meta">${tab} · ${ago(m)}</div></div></div>` },
+};
+const agents = (s, v) => { const t = Object.entries(s.tabs).filter(([, l]) => l.length); if (!t.length) return '<div class="al idle"><div class="tx"><div class="n">No agents yet</div></div></div>';
+  if (!AGENT[v].tabs) return sorted(t.flatMap(([k, l]) => l.map(a => [...a, k]))).map(a => AGENT[v].line(a, a[a.length - 1])).join('');
+  return t.map(([k, l]) => `${t.length > 1 ? `<div class="tl">${k}</div>` : ''}${sorted(l).map(a => AGENT[v].line(a, k)).join('')}`).join(''); };
+
+const total = flat.length;
+const rings = `<div class="sum">${COUNTED.map(k => { const n = flat.filter(x => x.a[0] === k).length; const C = 2 * Math.PI * 25; return `<div class="ring"><div class="r"><svg viewBox="0 0 58 58"><circle cx="29" cy="29" r="25" fill="none" stroke="rgba(255,255,255,.09)" stroke-width="5"/><circle cx="29" cy="29" r="25" fill="none" stroke="${COL[k]}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - n / total)}"/></svg><span class="v">${n}</span></div><span class="l" style="color:${COL[k]}">${LABEL[k]}</span></div>`; }).join('')}</div>`;
+const bar = `<div class="bar">${COUNTED.map(k => `<span class="it">${dotEl(k)}${flat.filter(x => x.a[0] === k).length}</span>`).join('')}</div>`;
+const needs = flat.filter(x => x.a[0] === 'needs');
+const stalled = flat.filter(x => x.a[0] === 'stalled');
+const needsCards = needs.map(({ a, s, tab, m }) => `<div class="card qa"><div class="band" style="background:color-mix(in srgb, ${s.color} 30%, transparent)">${s.name} <span class="tab">/ ${tab}</span></div><div class="in"><div class="who"><span class="logo"><img src="${LOGO(a[3])}"></span><span>${a[1]}</span></div><div class="q">${a[4]}</div><div class="meta">${m.nick} · ${ago(a[2])}</div></div></div>`).join('');
+const stalledCard = `<div class="card">${stalled.map(({ a, s }) => `<div class="st">${mark(s)}<div class="tx"><div class="nm">${a[1]}</div><div class="low"><span class="why">${a[4]} · ${ago(a[2])}</span><button>${a[5]}</button></div></div></div>`).join('')}</div>`;
+
+const PHONES = [
+  { v: 'two', name: '1. Program and time', note: 'Under each agent\'s name: its program\'s logo and name, and how long ago it last changed. Agents are grouped under their tab names.' },
+  { v: 'name', name: '2. Name only', note: 'Just the status dot and the name, grouped under tab names. The program and time show when you open the agent. This is the shortest list.' },
+  { v: 'tab', name: '3. Tab and time', note: 'No tab headings. Under each name: which tab it\'s in and how long ago it changed, with agents sorted by status.' },
+];
+document.getElementById('ph').innerHTML = PHONES.map((P, li) => `<div class="col"><b>${P.name}</b><span>${P.note}</span><div class="phone" data-gl="${li}"><canvas></canvas>${bar}<div class="scrim"></div><div class="over">
+  ${rings}
+  <div class="sec">Needs you</div>${needsCards}
+  <div class="sec">Stalled</div>${stalledCard}
+  <div class="sec">Spaces</div>
+  ${MACH.map((m, mi) => `<div class="card"><div class="mh">${icon(m.kind)}${m.nick}<span class="on"></span></div>${m.spaces.map((s, i) => `<div class="sp ${mi === 0 && i === 0 ? 'x' : ''}"><div class="s" data-row>${mark(s)}<div class="tx"><div class="nm">${s.name}</div>${nums(s)}</div></div><div class="bodyw"><div><div class="panel">${agents(s, P.v)}</div></div></div></div>`).join('')}${legend}</div>`).join('')}
+</div></div></div>`).join('');
+
+document.getElementById('ph').addEventListener('click', (e) => { const r = e.target.closest('[data-row]'); if (r) r.parentElement.classList.toggle('x'); });
+document.querySelectorAll('.phone .over').forEach(o => o.addEventListener('scroll', () => o.parentElement.querySelector('.bar').classList.toggle('show', o.scrollTop > 110)));
+document.querySelectorAll('.phone .bar').forEach(b => b.classList.add('show'));
+document.querySelectorAll('.phone .over').forEach(o => { const sec = [...o.querySelectorAll('.sec')].pop(); o.scrollTop = sec.offsetTop - 60; });
+</script>
+
+<script>
+const VERT = `attribute vec2 p; void main(){ gl_Position = vec4(p,0.,1.); }`;
+const FRAG = `precision highp float; uniform float t; uniform vec2 res; uniform vec3 c1; uniform vec3 c2; uniform vec3 c3; uniform float energy; uniform float pulse; uniform float scroll;
+float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+float fbm(vec2 p){ float v=0., a=.5; for(int i=0;i<5;i++){ v+=a*n(p); p*=2.02; a*=.5; } return v; }
+vec3 grain(vec3 c, vec2 fc){ return c + (h(fc + fract(t)) - .5) * .03; }
+const vec3 BASE = vec3(.043,.047,.078);
+void main(){ vec2 uv = gl_FragCoord.xy/res; vec2 p = uv*vec2(res.x/res.y,1.)*2.2; p.y -= scroll*1.4; p.x += scroll*.3; float sp = .05 + .1*energy;
+ vec2 q = vec2(fbm(p + t*sp), fbm(p + vec2(5.2,1.3) - t*sp));
+ float f = fbm(p + 1.7*q + t*sp*.5);
+ vec3 col = mix(c3, c1, smoothstep(.2,.8,f)); col = mix(col, c2, smoothstep(.5,1.,q.y)*.7);
+ col *= (.55 + .6*f) * (1. - .55*scroll); col += pulse*.3*c1*exp(-abs(uv.y - pulse)*10.);
+ col = mix(col*.8, BASE, smoothstep(.35 - scroll*.2, 1.0, 1. - uv.y));
+ gl_FragColor = vec4(grain(col, gl_FragCoord.xy),1.); }`;
+const hex = (h) => [1,3,5].map(i => parseInt(h.slice(i,i+2),16)/255);
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const STATES = { calm: { c1: hex('#2f7f8a'), c2: hex('#2a4a9a'), c3: hex('#1b3550'), energy: 0 }, stalled: { c1: hex('#c08a3e'), c2: hex('#3a4a8a'), c3: hex('#2a2a40'), energy: .35 } };
+const target = clone(STATES.calm); let pulseT = -1e9;
+function setState(kind, color) { if (kind === 'needs') { const c = hex(color); Object.assign(target, { c1: c, c2: hex('#a8465e'), c3: c.map(v => v * .45), energy: 1 }); pulseT = performance.now(); } else Object.assign(target, clone(STATES[kind])); }
+setState('needs', '#6f95ec'); const cur = clone(target); pulseT = -1e9;
+const views = [];
+document.querySelectorAll('[data-gl]').forEach(wrap => {
+  const cv = wrap.querySelector('canvas'); const dpr = Math.min(2, devicePixelRatio || 1); cv.width = wrap.clientWidth * dpr; cv.height = wrap.clientHeight * dpr;
+  const gl = cv.getContext('webgl'); if (!gl) return;
+  const mk = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error('SHADER', gl.getShaderInfoLog(o)); return o; };
+  const pr = gl.createProgram(); gl.attachShader(pr, mk(gl.VERTEX_SHADER, VERT)); gl.attachShader(pr, mk(gl.FRAGMENT_SHADER, FRAG)); gl.linkProgram(pr); gl.useProgram(pr);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const U = {}; ['t','res','c1','c2','c3','energy','pulse','scroll'].forEach(k => U[k] = gl.getUniformLocation(pr, k));
+  views.push({ gl, U, cv, over: wrap.querySelector('.over'), scroll: 0 });
+});
+const t0 = performance.now(); let last = t0;
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; const k = 1 - Math.exp(-dt * 2.2);
+  ['c1','c2','c3'].forEach(c => { for (let j = 0; j < 3; j++) cur[c][j] += (target[c][j] - cur[c][j]) * k; });
+  cur.energy += (target.energy - cur.energy) * k;
+  const pulse = Math.max(0, 1 - (now - pulseT) / 1800);
+  views.forEach(v => {
+    const { gl, U } = v; const want = Math.min(1, v.over.scrollTop / 400); v.scroll += (want - v.scroll) * (1 - Math.exp(-dt * 6));
+    gl.viewport(0, 0, v.cv.width, v.cv.height);
+    gl.uniform1f(U.t, (now - t0) / 1000); gl.uniform2f(U.res, v.cv.width, v.cv.height);
+    gl.uniform3fv(U.c1, cur.c1); gl.uniform3fv(U.c2, cur.c2); gl.uniform3fv(U.c3, cur.c3);
+    gl.uniform1f(U.energy, cur.energy); gl.uniform1f(U.pulse, pulse); gl.uniform1f(U.scroll, v.scroll);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  });
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+document.querySelector(".ctl").addEventListener('click', (e) => { const b = e.target.closest('[data-bg]'); if (!b) return; setState(b.dataset.bg, b.dataset.color); });
+</script>
+</body>
+</html>

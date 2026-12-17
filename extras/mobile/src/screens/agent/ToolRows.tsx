@@ -1,16 +1,29 @@
 import { memo, useCallback, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { useCore } from "../../app/hooks";
 import type { ChatItem, ToolDetail } from "../../core/protocol.ts";
-import { Icon, colors, fontFamilies, radii, spacing, typography } from "../../ui";
-import { errorMessage, formatAge } from "./text";
+import { Icon, fontFamilies, rd, typography } from "../../ui";
+import { errorMessage } from "./text";
 
 interface ToolRowProps {
   chatKey: string;
   item: ChatItem;
-  inset?: boolean;
+  /** A hairline above the row, between the rows of a tool run. */
   divided?: boolean;
+}
+
+/** Done, still running or failed, at the start of a tool row. */
+function ToolStatus({ status }: { status: "running" | "ok" | "error" }) {
+  if (status === "running") {
+    return <ActivityIndicator size={14} color={rd.running} style={styles.mark} />;
+  }
+  if (status === "error") return <View style={[styles.mark, styles.errorDot]} />;
+  return (
+    <View style={styles.mark}>
+      <Icon name="check" size={14} color={rd.running} />
+    </View>
+  );
 }
 
 function DetailBlock({
@@ -68,7 +81,7 @@ export function ToolDetailView({ detail }: { detail: ToolDetail }) {
   );
 }
 
-export function ToolRow({ chatKey, item, inset = false, divided = false }: ToolRowProps) {
+export function ToolRow({ chatKey, item, divided = false }: ToolRowProps) {
   const core = useCore();
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<ToolDetail | null>(item.tool?.detail ?? null);
@@ -103,34 +116,24 @@ export function ToolRow({ chatKey, item, inset = false, divided = false }: ToolR
   return (
     <View style={divided ? styles.divided : null}>
       <Pressable
-        style={({ pressed }) => [
-          styles.toolRow,
-          inset ? styles.toolRowInset : null,
-          pressed ? styles.pressed : null,
-        ]}
+        style={({ pressed }) => [styles.toolRow, pressed ? styles.pressed : null]}
         onPress={toggle}
         accessibilityRole="button"
         accessibilityLabel={`${tool.title}. ${tool.status}. Show tool detail`}
         accessibilityState={{ expanded: open }}
       >
+        <ToolStatus status={tool.status} />
         <Text
-          style={[
-            styles.toolTitle,
-            tool.status === "error" ? styles.toolError : null,
-          ]}
-          numberOfLines={2}
+          style={[styles.toolTitle, tool.status === "error" ? styles.toolError : null]}
+          numberOfLines={1}
         >
           {tool.title}
         </Text>
-        {tool.added !== undefined ? (
-          <Text style={styles.added}>+{tool.added}</Text>
-        ) : null}
-        {tool.removed !== undefined ? (
-          <Text style={styles.removed}>-{tool.removed}</Text>
-        ) : null}
+        {tool.added !== undefined ? <Text style={styles.added}>+{tool.added}</Text> : null}
+        {tool.removed !== undefined ? <Text style={styles.removed}>-{tool.removed}</Text> : null}
       </Pressable>
       {open ? (
-        <View style={[styles.detail, inset ? styles.detailInset : null]}>
+        <View style={styles.detail}>
           {busy ? <Text style={styles.detailMuted}>Loading…</Text> : null}
           {error ? (
             <View>
@@ -158,11 +161,13 @@ export function ToolRow({ chatKey, item, inset = false, divided = false }: ToolR
 export interface ToolCardProps {
   chatKey: string;
   item: ChatItem;
+  /** The turn card ends here, so its own edge closes the rows. */
+  end?: boolean;
 }
 
-export const ToolCard = memo(function ToolCard({ chatKey, item }: ToolCardProps) {
+export const ToolCard = memo(function ToolCard({ chatKey, item, end = false }: ToolCardProps) {
   return (
-    <View style={styles.card}>
+    <View style={[styles.act, end ? styles.actEnd : null]}>
       <ToolRow chatKey={chatKey} item={item} />
     </View>
   );
@@ -172,6 +177,7 @@ export interface ToolGroupProps {
   chatKey: string;
   items: ChatItem[];
   summary: string;
+  end?: boolean;
 }
 
 function sameTools(previous: ChatItem[], next: ChatItem[]): boolean {
@@ -187,43 +193,31 @@ export const ToolGroup = memo(
     chatKey,
     items,
     summary,
+    end = false,
   }: ToolGroupProps) {
     const anyRunning = items.some((item) => item.tool?.status === "running");
     const [chosen, setChosen] = useState<boolean | null>(null);
+    // A run opens while a step is still going, then folds to its summary.
     const open = chosen ?? anyRunning;
-    const last = items[items.length - 1];
-    const age = last ? formatAge(last.at, Date.now()) : "";
 
     return (
-      <View style={styles.card}>
+      <View style={[styles.act, end ? styles.actEnd : null]}>
         <Pressable
-          style={({ pressed }) => [styles.groupHead, pressed ? styles.pressed : null]}
+          style={({ pressed }) => [styles.toolRow, pressed ? styles.pressed : null]}
           onPress={() => setChosen(!open)}
           accessibilityRole="button"
           accessibilityLabel={`${summary}. ${open ? "Hide" : "Show"} tool steps`}
           accessibilityState={{ expanded: open }}
         >
-          <Icon
-            name="ch"
-            size={16}
-            color={colors.muted}
-            style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }}
-          />
+          <View style={[styles.mark, { transform: [{ rotate: open ? "90deg" : "0deg" }] }]}>
+            <Icon name="ch" size={14} color={rd.dim} />
+          </View>
           <Text style={styles.groupSummary} numberOfLines={1}>
             {summary}
           </Text>
-          {age ? <Text style={styles.groupAge}>{age}</Text> : null}
         </Pressable>
         {open
-          ? items.map((item) => (
-              <ToolRow
-                key={item.id}
-                chatKey={chatKey}
-                item={item}
-                inset
-                divided
-              />
-            ))
+          ? items.map((item) => <ToolRow key={item.id} chatKey={chatKey} item={item} divided />)
           : null}
       </View>
     );
@@ -231,89 +225,103 @@ export const ToolGroup = memo(
   (previous, next) =>
     previous.chatKey === next.chatKey &&
     previous.summary === next.summary &&
+    previous.end === next.end &&
     sameTools(previous.items, next.items),
 );
 
+const HAIRLINE = "rgba(255,255,255,0.06)";
+
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.slotBackground,
-    borderRadius: radii.chip,
-    marginBottom: 14,
-    overflow: "hidden",
+  // A tool or a run of tools inside a turn card, edge to edge between hairlines.
+  act: {
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: HAIRLINE,
   },
-  groupHead: {
-    minHeight: 44,
-    paddingHorizontal: spacing.x12,
+  actEnd: {
+    borderBottomWidth: 0,
+  },
+  divided: {
+    borderTopWidth: 1,
+    borderTopColor: "rgba(255,255,255,0.04)",
+  },
+  toolRow: {
+    minHeight: 38,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
+  },
+  mark: {
+    width: 14,
+    height: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  errorDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginHorizontal: 3,
+    backgroundColor: rd.needs,
+  },
+  toolTitle: {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: fontFamilies.regular,
+    fontSize: 13.5,
+    lineHeight: 18,
+    color: rd.muted,
+  },
+  toolError: {
+    color: rd.needs,
   },
   groupSummary: {
     flex: 1,
     minWidth: 0,
     fontFamily: fontFamilies.regular,
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.muted,
-  },
-  groupAge: {
-    ...typography.small,
-    color: colors.dim,
-  },
-  toolRow: {
-    minHeight: 40,
-    paddingVertical: spacing.x8,
-    paddingHorizontal: spacing.x12,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.x8,
-  },
-  toolRowInset: {
-    paddingLeft: 38,
-  },
-  divided: {},
-  toolTitle: {
-    ...typography.small,
-    flex: 1,
-    minWidth: 0,
-    color: colors.muted,
-  },
-  toolError: {
-    color: colors.blocked,
+    fontSize: 13.5,
+    lineHeight: 18,
+    color: rd.dim,
   },
   added: {
-    ...typography.small,
-    color: colors.added,
+    fontFamily: fontFamilies.medium,
+    fontSize: 12.5,
+    lineHeight: 16,
+    color: rd.running,
   },
   removed: {
-    ...typography.small,
-    color: colors.removed,
+    fontFamily: fontFamilies.medium,
+    fontSize: 12.5,
+    lineHeight: 16,
+    color: rd.needs,
   },
   pressed: {
     opacity: 0.7,
   },
   detail: {
     borderTopWidth: 1,
-    borderTopColor: colors.divider,
-    backgroundColor: colors.terminal,
-    padding: spacing.x12,
-    gap: spacing.x8,
-  },
-  detailInset: {
-    paddingLeft: 38,
+    borderTopColor: "rgba(255,255,255,0.04)",
+    backgroundColor: "rgba(0,0,0,0.22)",
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    gap: 8,
   },
   detailSection: {
-    gap: spacing.x4,
-    marginBottom: spacing.x8,
+    gap: 4,
+    marginBottom: 8,
   },
   detailLabel: {
-    ...typography.smallMedium,
-    color: colors.muted,
+    fontFamily: fontFamilies.medium,
+    fontSize: 12,
+    lineHeight: 16,
+    color: rd.faint,
   },
   detailScroll: {
     maxHeight: 220,
-    backgroundColor: colors.background,
-    borderRadius: radii.chip,
+    backgroundColor: "#0b0c14",
+    borderRadius: 9,
     padding: 8,
   },
   detailText: {
@@ -321,29 +329,37 @@ const styles = StyleSheet.create({
     color: "#d6d6f5",
   },
   diffAdd: {
-    color: colors.added,
+    color: rd.running,
   },
   diffDel: {
-    color: colors.removed,
+    color: rd.needs,
   },
   detailMuted: {
-    ...typography.small,
-    color: colors.dim,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.dim,
   },
   detailError: {
-    ...typography.small,
-    color: colors.blocked,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.needs,
   },
   retry: {
     minHeight: 44,
     justifyContent: "center",
   },
   retryLabel: {
-    ...typography.smallMedium,
-    color: colors.accent,
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 13.5,
+    lineHeight: 18,
+    color: rd.text,
   },
   noDetail: {
-    ...typography.small,
-    color: colors.dim,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.dim,
   },
 });

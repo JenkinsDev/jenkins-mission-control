@@ -1,13 +1,20 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { StatusMark, colors, minTouch, typography } from '../../ui';
+import { StatusMark, colors, minTouch, typography, type Status } from '../../ui';
+import type { InboxStatus } from '../../core/index.ts';
 import {
   sameCardRow,
   sameHelperRow,
   type CardRowModel,
   type HelperRowModel,
 } from './model.ts';
+
+
+// This older screen shows errored agents as blocked, as it did before stalled was split out.
+function oldStatus(status: InboxStatus): Status {
+  return status === 'stalled' ? 'blocked' : status;
+}
 
 export interface AgentCardProps {
   row: CardRowModel;
@@ -36,7 +43,7 @@ const HelperRow = memo(
         accessibilityLabel={`${helper.name}, ${helper.status}`}
         accessibilityHint="Long press for actions"
       >
-        <StatusMark status={helper.status} />
+        <StatusMark status={oldStatus(helper.status)} />
         <Text style={styles.helperName} numberOfLines={2} ellipsizeMode="tail">
           {helper.name}
         </Text>
@@ -73,7 +80,7 @@ function AgentCardBase({
         accessibilityLabel={`${row.name}, ${row.status}`}
         accessibilityHint="Long press for actions"
       >
-        <StatusMark status={row.status} style={styles.dot} />
+        <StatusMark status={oldStatus(row.status)} style={styles.dot} />
         <View style={styles.body}>
           <View style={styles.titleLine}>
             <Text style={styles.title} numberOfLines={2} ellipsizeMode="tail">

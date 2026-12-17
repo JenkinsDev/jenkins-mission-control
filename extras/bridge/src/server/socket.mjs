@@ -50,11 +50,12 @@ const HC_METHODS = {
   'terminal.resize': ['terminal', 'resize'],
   'terminal.close': ['terminal', 'close'],
   'space.rename': ['space', 'rename'],
+  'space.create': ['space', 'create'],
   'tab.rename': ['tab', 'rename'],
   'folders.search': ['folders', 'search'],
 };
 
-const FEATURES = ['state', 'chat', 'agent', 'terminal', 'space', 'tab', 'folders', 'kanban', 'usage', 'file'];
+const FEATURES = ['state', 'chat', 'agent', 'terminal', 'space', 'tab', 'folders', 'kanban', 'usage', 'file', 'space.create'];
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const QUIET_OK_METHODS = new Set(['terminal.input', 'terminal.resize']);
 

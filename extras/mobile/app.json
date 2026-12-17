@@ -30,6 +30,13 @@
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Mission Control to use the microphone so you can speak messages to your agents.",
+          "speechRecognitionPermission": "Allow Mission Control to turn your speech into message text."
+        }
       ]
     ]
   }

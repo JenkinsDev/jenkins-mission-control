@@ -92,3 +92,12 @@ test("drafts survive a screen leaving and are keyed per agent", () => {
   setAgentDraft("mac", "t1", "");
   assert.equal(getAgentDraft("mac", "t1"), "");
 });
+
+test("programLabel names the known programs and nothing else", async () => {
+  const { programLabel } = await import("../text.ts");
+  assert.equal(programLabel("claude-code"), "Claude");
+  assert.equal(programLabel("Codex"), "Codex");
+  assert.equal(programLabel("opencode-go"), "OpenCode");
+  assert.equal(programLabel("fish"), "");
+  assert.equal(programLabel(null), "");
+});

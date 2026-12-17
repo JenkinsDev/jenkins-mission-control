@@ -2,7 +2,13 @@ import { createClient, RpcError } from "./client.ts";
 import type { Client, ClientClose, SocketFactory, SocketLike } from "./client.ts";
 import { systemClock } from "./clock.ts";
 import type { Clock } from "./clock.ts";
-import type { EnvironmentInfo, HelloResult, State } from "./protocol.ts";
+import type {
+  EnvironmentInfo,
+  HelloResult,
+  SpaceCreateParams,
+  SpaceCreateResult,
+  State,
+} from "./protocol.ts";
 import type { Storage } from "./storage.ts";
 
 export type ConnectionStatus = "connecting" | "online" | "offline" | "unauthorised";
@@ -63,6 +69,16 @@ export function connectionHasFeature(
   feature: string,
 ): boolean {
   return connection?.getSnapshot().features.includes(feature) ?? false;
+}
+
+/** Hello lists this when the bridge can make a space. */
+export const SPACE_CREATE_FEATURE = "space.create";
+
+export function createSpace(
+  connection: Pick<ConnectionHandle, "request">,
+  params: SpaceCreateParams,
+): Promise<SpaceCreateResult> {
+  return connection.request<SpaceCreateResult>("space.create", params);
 }
 
 export function clearConnectionState(storage: Storage, id: string): void {

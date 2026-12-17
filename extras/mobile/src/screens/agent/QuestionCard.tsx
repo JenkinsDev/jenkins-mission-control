@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from "react-native";
 
 import type { QuestionInfo, QuestionPrompt } from "../../core/protocol.ts";
-import { Icon, colors, radii, spacing, typography } from "../../ui";
+import { Icon, fontFamilies, rd } from "../../ui";
 import { answerLabels } from "./text";
 
 function answerFor(
@@ -20,9 +20,13 @@ export function QuestionCard({ question }: { question: QuestionInfo }) {
   const prompts = question.questions ?? [];
   const answers = question.answers ?? null;
   if (prompts.length === 0) return null;
+  const answered = answers !== null && Object.keys(answers).length > 0;
 
   return (
     <View style={styles.card}>
+      <Text style={answered ? styles.eyebrowDone : styles.eyebrow}>
+        {answered ? "Answered" : "Asking you"}
+      </Text>
       {prompts.map((prompt) => {
         const selected = answerFor(prompt, answers);
         const optionLabels = new Set(prompt.options.map((option) => option.label));
@@ -40,7 +44,7 @@ export function QuestionCard({ question }: { question: QuestionInfo }) {
                       key={option.label}
                       style={[styles.option, on ? styles.optionSelected : null]}
                     >
-                      {on ? <Icon name="check" size={16} color={colors.accent} /> : null}
+                      {on ? <Icon name="check" size={16} color={rd.text} /> : null}
                       <View style={styles.optionText}>
                         <Text style={[styles.optionLabel, on ? styles.optionLabelOn : null]}>
                           {option.label}
@@ -64,61 +68,83 @@ export function QuestionCard({ question }: { question: QuestionInfo }) {
   );
 }
 
+// A question inside the agent's turn card, as in round 30's turn cards.
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radii.chip,
-    padding: spacing.x12,
-    marginBottom: spacing.x16,
-    gap: spacing.x12,
+    gap: 12,
+    paddingTop: 2,
   },
   prompt: {
-    gap: spacing.x8,
+    gap: 8,
+  },
+  eyebrow: {
+    marginBottom: -6,
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.needs,
+  },
+  eyebrowDone: {
+    marginBottom: -6,
+    fontFamily: fontFamilies.medium,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.faint,
   },
   header: {
-    ...typography.smallMedium,
-    color: colors.accent,
+    fontFamily: fontFamilies.medium,
+    fontSize: 12,
+    lineHeight: 16,
+    color: rd.faint,
   },
   text: {
-    ...typography.body,
-    color: colors.text,
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 15,
+    lineHeight: 21,
+    color: rd.text,
   },
   options: {
-    gap: spacing.x8,
+    gap: 8,
   },
   option: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: spacing.x8,
-    borderRadius: radii.chip,
-    borderWidth: 1,
-    borderColor: colors.divider,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    gap: 8,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: "transparent",
+    backgroundColor: "rgba(255,255,255,0.05)",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   optionSelected: {
-    borderColor: colors.accent,
-    backgroundColor: "rgba(167,139,250,0.14)",
+    borderColor: "rgba(255,255,255,0.55)",
+    backgroundColor: "rgba(255,255,255,0.10)",
   },
   optionText: {
     flex: 1,
     minWidth: 0,
   },
   optionLabel: {
-    ...typography.medium,
-    color: colors.muted,
+    fontFamily: fontFamilies.medium,
+    fontSize: 14,
+    lineHeight: 19,
+    color: rd.muted,
   },
   optionLabelOn: {
-    color: colors.text,
+    color: rd.text,
   },
   optionDescription: {
-    ...typography.small,
-    color: colors.muted,
+    marginTop: 2,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.dim,
   },
   extra: {
-    ...typography.small,
-    color: colors.muted,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.dim,
   },
 });

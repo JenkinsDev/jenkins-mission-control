@@ -10,15 +10,7 @@ import {
 
 import type { ChatItem } from "../../core/protocol.ts";
 import { splitTerminalKey } from "../../core/index.ts";
-import {
-  Icon,
-  ProgramIcon,
-  colors,
-  fontFamilies,
-  radii,
-  spacing,
-  typography,
-} from "../../ui";
+import { Icon, ProgramIcon, fontFamilies, rd } from "../../ui";
 import { MarkdownText } from "./MarkdownText";
 import { QuestionCard } from "./QuestionCard";
 import { ShowAll } from "./ShowAll";
@@ -86,7 +78,7 @@ export function ThinkingItem({ item, chatKey }: { item: ChatItem; chatKey: strin
         <Icon
           name="ch"
           size={16}
-          color={colors.dim}
+          color={rd.faint}
           style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }}
         />
         <Text style={styles.thinkingTitle}>Thinking</Text>
@@ -180,13 +172,13 @@ export function AgentItem({ item, chatKey }: { item: ChatItem; chatKey: string }
           <Icon
             name="up"
             size={12}
-            color={colors.dim}
+            color={rd.dim}
             style={{ transform: [{ rotate: "90deg" }] }}
           />
           <ProgramIcon program={receiver.program ?? ""} size={18} />
           <Text style={styles.agentReceiver} numberOfLines={1}>{receiverName}</Text>
           <Animated.View style={{ transform: [{ rotate }] }}>
-            <Icon name="ch" size={14} color={colors.dim} />
+            <Icon name="ch" size={14} color={rd.dim} />
           </Animated.View>
         </View>
         <DashedLine />
@@ -207,62 +199,67 @@ export function QuestionItem({ item }: { item: ChatItem }) {
 }
 
 const styles = StyleSheet.create({
+  // Your messages are the only bubbles; the agent's side sits in its turn cards.
   userBubble: {
     alignSelf: "flex-end",
-    maxWidth: "86%",
-    backgroundColor: "#3a3468",
-    borderRadius: 12,
-    borderBottomRightRadius: 4,
+    maxWidth: "82%",
+    backgroundColor: "rgba(134,170,240,0.16)",
+    borderWidth: 1,
+    borderColor: "rgba(134,170,240,0.22)",
+    borderRadius: 18,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    marginTop: spacing.x8,
-    marginBottom: 18,
+    marginTop: 10,
+    marginBottom: 10,
   },
   userText: {
-    ...typography.body,
-    color: colors.text,
+    fontFamily: fontFamilies.regular,
+    fontSize: 15,
+    lineHeight: 21,
+    color: rd.text,
   },
-  assistant: {
-    marginBottom: 14,
-  },
+  assistant: {},
   thinking: {
-    backgroundColor: colors.slotBackground,
-    borderRadius: radii.chip,
-    marginBottom: 14,
-    overflow: "hidden",
+    marginHorizontal: -4,
   },
   thinkingHead: {
-    minHeight: 44,
-    paddingHorizontal: spacing.x12,
+    minHeight: 32,
+    paddingHorizontal: 4,
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.x8,
+    gap: 6,
   },
   thinkingTitle: {
-    ...typography.smallMedium,
-    color: colors.muted,
+    fontFamily: fontFamilies.medium,
+    fontSize: 13,
+    lineHeight: 17,
+    color: rd.faint,
   },
   thinkingBody: {
-    paddingHorizontal: spacing.x12,
-    paddingBottom: spacing.x12,
+    paddingHorizontal: 4,
+    paddingBottom: 4,
   },
   thinkingText: {
-    ...typography.small,
+    fontFamily: fontFamilies.regular,
+    fontSize: 13.5,
+    lineHeight: 20,
     fontStyle: "italic",
-    color: colors.muted,
+    color: rd.dim,
   },
   notice: {
     alignItems: "center",
-    marginBottom: 14,
-    paddingHorizontal: spacing.x8,
+    marginVertical: 10,
+    paddingHorizontal: 8,
   },
   noticeText: {
-    ...typography.small,
-    color: colors.dim,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.faint,
     textAlign: "center",
   },
   agentWrap: {
-    marginBottom: 14,
+    marginVertical: 10,
   },
   agentRow: {
     minHeight: 44,
@@ -280,7 +277,7 @@ const styles = StyleSheet.create({
   dash: {
     width: 4,
     height: 1,
-    backgroundColor: colors.asideLine,
+    backgroundColor: "rgba(255,255,255,0.14)",
   },
   dashGap: {
     marginRight: 3,
@@ -290,39 +287,43 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
-    backgroundColor: colors.asidePill,
+    backgroundColor: "rgba(255,255,255,0.06)",
     borderRadius: 999,
-    paddingTop: 5,
-    paddingBottom: 5,
+    paddingVertical: 5,
     paddingLeft: 6,
     paddingRight: 11,
   },
   agentSender: {
-    ...typography.small,
-    fontFamily: fontFamilies.semiBold,
-    color: colors.text,
     flexShrink: 1,
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.text,
   },
   agentReceiver: {
-    ...typography.small,
-    color: colors.asideText,
     flexShrink: 1,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.dim,
   },
   agentCard: {
-    backgroundColor: colors.asideFill,
+    backgroundColor: rd.card,
     borderWidth: 1,
     borderStyle: "dashed",
-    borderColor: colors.asideBorder,
-    borderRadius: radii.chip,
-    padding: spacing.x12,
+    borderColor: "rgba(255,255,255,0.14)",
+    borderRadius: 14,
+    padding: 12,
     marginTop: 10,
   },
   pressed: {
     opacity: 0.7,
   },
   linkError: {
-    ...typography.small,
-    color: colors.blocked,
-    marginTop: spacing.x4,
+    marginTop: 4,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.needs,
   },
 });

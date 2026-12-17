@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useConnection, useCore } from '../../app/hooks';
 import { useNav, type FileParams } from '../../app/routes';
@@ -8,14 +8,11 @@ import { terminalKey, type FileReadResult } from '../../core/index.ts';
 import { MarkdownText } from '../agent/MarkdownText';
 import { useLinks } from '../agent/useLinks';
 import {
-  Empty,
+  Icon,
   Screen,
   Skeleton,
-  TitleBar,
-  colors,
   fontFamilies,
-  spacing,
-  typography,
+  rd,
   usePageInsets,
 } from '../../ui';
 
@@ -50,6 +47,68 @@ function fileErrorMessage(err: unknown): string {
     return err.message || messageOf(err);
   }
   return messageOf(err);
+}
+
+function FileHeader({
+  title,
+  subtitle,
+  onBack,
+}: {
+  title: string;
+  subtitle: string;
+  onBack: () => void;
+}) {
+  return (
+    <View style={styles.header}>
+      <Pressable
+        style={styles.headerButton}
+        onPress={onBack}
+        accessibilityRole="button"
+        accessibilityLabel="Back"
+        hitSlop={6}
+      >
+        <Icon name="back" size={18} color={rd.text} />
+      </Pressable>
+      <View style={styles.who}>
+        <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text style={styles.subtitle} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function StateMessage({
+  title,
+  message,
+  actionLabel,
+  onAction,
+}: {
+  title: string;
+  message: string;
+  actionLabel: string;
+  onAction: () => void;
+}) {
+  return (
+    <View style={styles.state}>
+      <Text style={styles.stateTitle}>{title}</Text>
+      <Text style={styles.stateMessage}>{message}</Text>
+      <Pressable
+        style={styles.stateButton}
+        onPress={onAction}
+        accessibilityRole="button"
+        accessibilityLabel={actionLabel}
+        hitSlop={6}
+      >
+        <Text style={styles.stateButtonText}>{actionLabel}</Text>
+      </Pressable>
+    </View>
+  );
 }
 
 function LoadingLines() {
@@ -129,7 +188,7 @@ export function FileScreen({ environment, terminal, path, line }: FileParams) {
 
   const header = (
     <View onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}>
-      <TitleBar title={title} subtitle={machineName} onBack={() => nav.back()} />
+      <FileHeader title={title} subtitle={machineName} onBack={() => nav.back()} />
     </View>
   );
 
@@ -183,7 +242,7 @@ export function FileScreen({ environment, terminal, path, line }: FileParams) {
 
   if (loading || error || !result) {
     return (
-      <Screen>
+      <Screen backdrop={false} scrim={false} style={styles.root}>
         <ScrollView
           contentContainerStyle={[
             styles.stateContent,
@@ -196,7 +255,7 @@ export function FileScreen({ environment, terminal, path, line }: FileParams) {
             <LoadingLines />
           ) : (
             <View style={styles.stateBody}>
-              <Empty
+              <StateMessage
                 title="Couldn't open this file"
                 message={error ?? 'Request failed'}
                 actionLabel="Try again"
@@ -211,7 +270,7 @@ export function FileScreen({ environment, terminal, path, line }: FileParams) {
 
   if (isMarkdown) {
     return (
-      <Screen>
+      <Screen backdrop={false} scrim={false} style={styles.root}>
         <ScrollView
           contentContainerStyle={[
             styles.scrollContent,
@@ -231,7 +290,7 @@ export function FileScreen({ environment, terminal, path, line }: FileParams) {
   }
 
   return (
-    <Screen>
+    <Screen backdrop={false} scrim={false} style={styles.root}>
       <FlatList
         ref={listRef}
         data={lines}
@@ -260,6 +319,44 @@ export function FileScreen({ environment, terminal, path, line }: FileParams) {
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: rd.phone,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingTop: 6,
+    paddingBottom: 10,
+    paddingHorizontal: 14,
+    backgroundColor: 'rgba(11,12,20,0.94)',
+  },
+  headerButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: rd.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  who: {
+    flex: 1,
+    minWidth: 0,
+  },
+  title: {
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 16,
+    lineHeight: 21,
+    color: rd.text,
+  },
+  subtitle: {
+    marginTop: 2,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12,
+    lineHeight: 16,
+    color: rd.faint,
+  },
   stateContent: {
     flexGrow: 1,
   },
@@ -269,21 +366,57 @@ const styles = StyleSheet.create({
   stateBody: {
     flex: 1,
     justifyContent: 'center',
-    paddingHorizontal: spacing.screenEdge,
+    paddingHorizontal: 16,
+  },
+  state: {
+    alignItems: 'center',
+    padding: 24,
+    gap: 8,
+  },
+  stateTitle: {
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 16,
+    lineHeight: 21,
+    color: rd.text,
+    textAlign: 'center',
+  },
+  stateMessage: {
+    fontFamily: fontFamilies.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: rd.dim,
+    textAlign: 'center',
+  },
+  stateButton: {
+    marginTop: 4,
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: 9,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stateButtonText: {
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 13.5,
+    lineHeight: 17,
+    color: rd.text,
   },
   loading: {
-    paddingHorizontal: spacing.screenEdge,
-    paddingTop: spacing.x16,
-    gap: spacing.x12,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    gap: 12,
   },
   markdownBody: {
-    paddingHorizontal: spacing.screenEdge,
-    paddingBottom: spacing.x24,
+    paddingHorizontal: 16,
+    paddingBottom: 24,
   },
   linkError: {
-    ...typography.small,
-    color: colors.blocked,
-    marginTop: spacing.x8,
+    marginTop: 8,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.needs,
   },
   lineRow: {
     flexDirection: 'row',
@@ -291,34 +424,36 @@ const styles = StyleSheet.create({
     height: LINE_HEIGHT,
   },
   lineHighlight: {
-    backgroundColor: colors.tagBackground,
+    backgroundColor: rd.card,
   },
   lineNumber: {
-    ...typography.small,
     fontFamily: fontFamilies.mono,
+    fontSize: 14,
     lineHeight: LINE_HEIGHT,
-    color: colors.dim,
+    color: rd.faint,
     textAlign: 'right',
-    paddingRight: spacing.x12,
-    paddingLeft: spacing.screenEdge,
+    paddingRight: 12,
+    paddingLeft: 16,
   },
   lineScroll: {
     flex: 1,
   },
   lineScrollContent: {
-    paddingRight: spacing.screenEdge,
+    paddingRight: 16,
   },
   code: {
-    ...typography.small,
     fontFamily: fontFamilies.mono,
+    fontSize: 14,
     lineHeight: LINE_HEIGHT,
-    color: colors.text,
+    color: rd.text,
   },
   truncated: {
-    ...typography.small,
-    color: colors.dim,
-    paddingHorizontal: spacing.screenEdge,
-    paddingTop: spacing.x12,
-    paddingBottom: spacing.x16,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.dim,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 16,
   },
 });
