@@ -44,7 +44,7 @@ bumps the global `rev` in the same transaction.
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
--- rows: schema_version = '4', rev = '0'
+-- rows: schema_version = '5', rev = '0'
 
 CREATE TABLE projects (
   id          TEXT PRIMARY KEY,           -- the key, e.g. 'MC'
@@ -101,7 +101,8 @@ CREATE TABLE callouts (
   read_at    INTEGER,
   closed_at  INTEGER,                      -- decisions only
   answer     TEXT,                         -- the user's answer to a decision
-  options    TEXT                          -- decisions only: a JSON array of the choices, or null
+  options    TEXT,                         -- decisions only: a JSON array of the choices, or null
+  multiple   INTEGER NOT NULL DEFAULT 0    -- 1 when more than one option can be picked
 );
 CREATE INDEX cards_by_column ON cards(column_id, position);
 CREATE INDEX notes_by_card ON notes(card_id, id);
@@ -120,6 +121,10 @@ one transaction. Version 3 adds the `callouts` table and its indexes.
 A version 3 database is copied to `kanban.db.v3-<ms>` and then upgraded in
 one transaction. Version 4 adds the `options` column to `callouts`, null
 on every existing row.
+
+A version 4 database is copied to `kanban.db.v4-<ms>` and then upgraded in
+one transaction. Version 5 adds the `multiple` column to `callouts`, 0 on
+every existing row.
 
 If `schema_version` is higher than this code knows, refuse to start with a
 clear message and leave the file alone. If the file is not a database or
@@ -171,6 +176,10 @@ database that exists.
   `invalid`. The answer stays free text: a view sends the chosen option's
   text as the answer, and the user can still write anything else. The
   body explains the choices; it doesn't need to list them again.
+- A decision with `options` can set `multiple: true`, so the user can pick
+  more than one. A view then sends the chosen options' text joined with
+  `, ` as the answer. `multiple` is set when it is posted and never changes.
+  `multiple: true` without `options`, or on a note, is `invalid`.
 - Only a decision can be closed or answered. Doing either to a note is
   `invalid`. An answer closes the decision. Closing or answering also marks
   it read. A closed decision can't be answered or reopened: an answer is a
@@ -196,6 +205,7 @@ callout body and callout answer, which only lose trailing whitespace.
 | callout body | up to 20000 characters |
 | callout answer | 1 to 20000 characters |
 | callout options | 2 to 6 choices, decisions only; each 1 to 160 characters, no line breaks, unique without case |
+| callout multiple | boolean; `true` only on a decision with options |
 | columns per project | 20 |
 | request body | 256 KiB |
 
@@ -240,9 +250,10 @@ CardSummary { id, column_id, position, title, agent, rev, notes, archived, updat
 Card     CardSummary without `notes` count, plus { project_id, description, created_at,
          links: [Link], notes: [Note], callouts: [Callout] }   (oldest first in both lists)
 Note     { id, author, body, created_at }
-Callout  { id, kind, agent, card, title, body, created_at, read_at, closed_at, answer, options }
+Callout  { id, kind, agent, card, title, body, created_at, read_at, closed_at, answer, options, multiple }
            card is a card id or null; read_at, closed_at and answer are null until set;
-           options is a list of strings on a decision posted with choices, else null
+           options is a list of strings on a decision posted with choices, else null;
+           multiple is a boolean, false unless the decision was posted with multiple: true
 Board    { project: Project, columns: [Column & { cards: [CardSummary] }], links: [Link], rev }
            columns and cards in position order; archived cards left out
            unless ?archived=1, where they come in a top-level `archived: [CardSummary]`
@@ -274,7 +285,7 @@ Board    { project: Project, columns: [Column & { cards: [CardSummary] }], links
 | `PATCH /notes/:id` | `{ body }` | `Note` |
 | `DELETE /notes/:id` | | 204 |
 | `GET /callouts` | | `{ callouts: [Callout], rev }`, newest first. `?agent=<address>` and `?card=<card id>` narrow it, `?pending=1` keeps only pending ones, `?limit=<1 to 500>` caps it (default 100). |
-| `POST /callouts` | `{ kind, agent, title, body?, card?, options? }` | 201 `Callout` |
+| `POST /callouts` | `{ kind, agent, title, body?, card?, options?, multiple? }` | 201 `Callout` |
 | `PATCH /callouts/:id` | `{ read?, closed?, answer? }` | `Callout` |
 | `POST /callouts/read` | `{ agent? }` | `{ read: <how many changed> }`. Marks every unread callout read, or every one from that agent. |
 
@@ -345,7 +356,7 @@ without case, or by numeric id. Cards by id (`MC-12`).
 | `link_cards` | `card`, `kind` (`needs` or `goes_with`), `other` | `MC-3 now needs MC-1.` or `MC-3 now goes with MC-1.` |
 | `unlink_cards` | `card`, `kind`, `other` | `MC-3 no longer needs MC-1.` or `MC-3 no longer goes with MC-1.` |
 | `archive_card` | `card` | `Archived MC-3.` |
-| `post_callout` | `agent`, `kind` (`note` or `decision`), `title`, `body?`, `card?`, `options?` (2 to 6 strings) | `Posted decision #12.` then the agent's open decisions (below). |
+| `post_callout` | `agent`, `kind` (`note` or `decision`), `title`, `body?`, `card?`, `options?` (2 to 6 strings), `multiple?` (boolean) | `Posted decision #12.` then the agent's open decisions (below). |
 | `close_callout` | `callout` (its number) | `Closed #12.` |
 
 There are no tools that delete anything, and none that create, rename or

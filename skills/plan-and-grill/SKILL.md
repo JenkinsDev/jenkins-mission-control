@@ -35,9 +35,10 @@ be agreeable.
 
 ## 4. Go back and forth
 Put the weak points to the user as concrete questions, one real fork at a
-time (use a question tool if the agent has one). Update the plan, re-grill
-if the change was material. Stop when grilling no longer changes what
-would be built; endless grilling is procrastination.
+time. In Herdr, post each one as a decision callout and end the turn (see
+the callouts rule); elsewhere use a question tool if the agent has one.
+Update the plan, re-grill if the change was material. Stop when grilling no
+longer changes what would be built; endless grilling is procrastination.
 
 ## 5. Record it and stop
 Restate the agreed plan with its decisions and rejected alternatives.

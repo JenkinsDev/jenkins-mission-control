@@ -179,6 +179,8 @@ test('tools/list has the eighteen tools, schemas and annotations', async (t) => 
   assert.equal(postCallout.inputSchema.properties.options.type, 'array');
   assert.equal(postCallout.inputSchema.properties.options.items.type, 'string');
   assert.match(postCallout.inputSchema.properties.options.description, /here/);
+  assert.equal(postCallout.inputSchema.properties.multiple.type, 'boolean');
+  assert.match(postCallout.inputSchema.properties.multiple.description, /more than one/);
 });
 
 test('every tool works once', async (t) => {
@@ -796,6 +798,58 @@ test('post_callout accepts decision options and keeps its reply', async (t) => {
       kind: 'decision',
       title: 'Wrong type',
       options: 'A, B',
+    }),
+    /wrong type/,
+  );
+});
+
+test('post_callout accepts multiple on a decision with options', async (t) => {
+  const { base, store } = await startHttp(t);
+
+  const text = assertToolSuccess(
+    await callTool(base, 'post_callout', {
+      agent: 't9',
+      kind: 'decision',
+      title: 'Pick some',
+      options: ['A', 'B', 'C'],
+      multiple: true,
+    }),
+    'post_callout with multiple',
+  );
+  assert.equal(text, 'Posted decision #1.\n\nYour open decisions:\n- #1 Pick some');
+  assert.equal(store.getCallout(1).multiple, true);
+
+  assertToolSuccess(
+    await callTool(base, 'post_callout', {
+      agent: 't9',
+      kind: 'decision',
+      title: 'Pick one',
+      options: ['A', 'B'],
+    }),
+    'post_callout without multiple',
+  );
+  assert.equal(store.getCallout(2).multiple, false);
+
+  assertToolError(
+    await callTool(base, 'post_callout', { agent: 't9', kind: 'note', title: 'Note', multiple: true }),
+    /note cannot allow multiple/,
+  );
+  assertToolError(
+    await callTool(base, 'post_callout', {
+      agent: 't9',
+      kind: 'decision',
+      title: 'Bare',
+      multiple: true,
+    }),
+    /only when it has options/,
+  );
+  assertToolError(
+    await callTool(base, 'post_callout', {
+      agent: 't9',
+      kind: 'decision',
+      title: 'Wrong type',
+      options: ['A', 'B'],
+      multiple: 'yes',
     }),
     /wrong type/,
   );

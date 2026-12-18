@@ -574,6 +574,10 @@ export const TOOLS = [
           items: { type: 'string' },
           description: 'For a decision: the 2 to 6 choices the user picks from. Give the choices here and do not repeat them in the body.',
         },
+        multiple: {
+          type: 'boolean',
+          description: 'For a decision with options: true when the user can pick more than one of them.',
+        },
       },
       required: ['agent', 'kind', 'title'],
       additionalProperties: false,
@@ -583,6 +587,7 @@ export const TOOLS = [
       if (args.body !== undefined) input.body = args.body;
       if (args.card !== undefined) input.card = args.card;
       if (args.options !== undefined) input.options = args.options;
+      if (args.multiple !== undefined) input.multiple = args.multiple;
       const callout = store.addCallout(input);
       const open = store
         .listCallouts({ agent: callout.agent, pending: true, limit: 500 })

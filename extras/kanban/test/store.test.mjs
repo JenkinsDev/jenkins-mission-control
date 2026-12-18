@@ -487,7 +487,7 @@ test('reopening keeps data and bad or newer files are refused untouched', () => 
 
   // Higher schema version leaves the file bytes alone.
   const db = new DatabaseSync(dbPath);
-  db.prepare("UPDATE meta SET value = '5' WHERE key = 'schema_version'").run();
+  db.prepare("UPDATE meta SET value = '6' WHERE key = 'schema_version'").run();
   db.close();
   const beforeNewer = fs.readFileSync(dbPath);
   assert.throws(() => openStore(dbPath), /schema_version/);
@@ -633,7 +633,7 @@ test('a version 1 database is copied, then upgraded with its data', (t) => {
   copy.close();
 
   const check = new DatabaseSync(dbPath);
-  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '4');
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '5');
   check.close();
 
   store = openStore(dbPath);
@@ -660,6 +660,7 @@ test('callouts: shapes, filters, pending and ordering', () => {
       closed_at: null,
       answer: null,
       options: null,
+      multiple: false,
     });
     assert.deepEqual(store.getCallout(note.id), note);
     expectCode(() => store.getCallout(9999), 'not_found');
@@ -983,7 +984,7 @@ test('a version 2 database is copied, then upgraded with its data kept', (t) => 
   store.close();
 
   const check = new DatabaseSync(dbPath);
-  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '4');
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '5');
   assert.equal(check.prepare('SELECT COUNT(*) AS n FROM callouts').get().n, 1);
   check.close();
   assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v1-')).length, 0);
@@ -1188,6 +1189,7 @@ test('a version 3 database is copied, then upgraded with callouts kept', (t) => 
   assert.equal(store.getRev(), 7);
   assert.equal(store.getCallout(1).title, 'Keep?');
   assert.equal(store.getCallout(1).options, null);
+  assert.equal(store.getCallout(1).multiple, false);
   assert.equal(store.listCallouts()[0].options, null);
   assert.equal(store.getCard('V3-1').callouts[0].options, null);
   const added = store.addCallout({
@@ -1211,10 +1213,14 @@ test('a version 3 database is copied, then upgraded with callouts kept', (t) => 
   copy.close();
 
   const check = new DatabaseSync(dbPath);
-  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '4');
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '5');
   assert.equal(check.prepare('SELECT COUNT(*) AS n FROM callouts').get().n, 2);
   assert.equal(
     check.prepare('PRAGMA table_info(callouts)').all().some((column) => column.name === 'options'),
+    true,
+  );
+  assert.equal(
+    check.prepare('PRAGMA table_info(callouts)').all().some((column) => column.name === 'multiple'),
     true,
   );
   check.close();
@@ -1226,4 +1232,171 @@ test('a version 3 database is copied, then upgraded with callouts kept', (t) => 
   assert.deepEqual(store.getCallout(added.id).options, ['A', 'B']);
   store.close();
   assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v3-')).length, 1);
+});
+
+test('a version 4 database is copied, then upgraded with callouts kept', (t) => {
+  const dir = tempDir(t);
+  const dbPath = path.join(dir, 'kanban.db');
+  const old = new DatabaseSync(dbPath);
+  old.exec(`
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, folder TEXT,
+      next_number INTEGER NOT NULL DEFAULT 1, archived_at INTEGER,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE columns (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, position INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE cards (id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      column_id INTEGER NOT NULL REFERENCES columns(id), position INTEGER NOT NULL,
+      title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', agent TEXT,
+      rev INTEGER NOT NULL DEFAULT 1, archived_at INTEGER,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, priority INTEGER);
+    CREATE TABLE links (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
+      from_card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      to_card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      UNIQUE (kind, from_card, to_card));
+    CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      author TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
+    CREATE TABLE callouts (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL, agent TEXT NOT NULL,
+      card_id TEXT REFERENCES cards(id) ON DELETE SET NULL,
+      title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL, read_at INTEGER, closed_at INTEGER, answer TEXT,
+      options TEXT);
+    INSERT INTO meta VALUES ('schema_version', '4'), ('rev', '7');
+    INSERT INTO projects VALUES ('V4', 'Version Four', '/tmp/v4', 2, NULL, 1, 1);
+    INSERT INTO columns VALUES (1, 'V4', 'To do', 0, 0);
+    INSERT INTO cards VALUES ('V4-1', 'V4', 1, 0, 'Kept card', 'Text', NULL, 1, NULL, 1, 1, NULL);
+    INSERT INTO callouts (id, kind, agent, card_id, title, body, created_at, read_at, closed_at, answer, options)
+      VALUES (1, 'decision', 't9', 'V4-1', 'Keep?', 'Body', 5, NULL, NULL, NULL, '["Keep","Drop"]');
+  `);
+  old.close();
+
+  let store = openStore(dbPath);
+  assert.equal(store.getRev(), 7);
+  assert.deepEqual(store.getCallout(1).options, ['Keep', 'Drop']);
+  assert.equal(store.getCallout(1).multiple, false);
+  assert.equal(store.listCallouts()[0].multiple, false);
+  assert.equal(store.getCard('V4-1').callouts[0].multiple, false);
+  const added = store.addCallout({
+    kind: 'decision',
+    agent: 't9',
+    title: 'After upgrade',
+    options: ['A', 'B'],
+    multiple: true,
+  });
+  assert.equal(added.multiple, true);
+  store.close();
+
+  const copies = fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v4-'));
+  assert.equal(copies.length, 1);
+  const copy = new DatabaseSync(path.join(dir, copies[0]));
+  assert.equal(copy.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '4');
+  assert.equal(copy.prepare('SELECT COUNT(*) AS n FROM callouts').get().n, 1);
+  assert.equal(
+    copy.prepare('PRAGMA table_info(callouts)').all().some((column) => column.name === 'multiple'),
+    false,
+  );
+  copy.close();
+
+  const check = new DatabaseSync(dbPath);
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '5');
+  assert.equal(check.prepare('SELECT multiple FROM callouts WHERE id = 1').get().multiple, 0);
+  assert.equal(check.prepare('SELECT COUNT(*) AS n FROM callouts').get().n, 2);
+  check.close();
+  assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v3-')).length, 0);
+
+  store = openStore(dbPath);
+  assert.equal(store.getCallout(1).multiple, false);
+  assert.equal(store.getCallout(added.id).multiple, true);
+  store.close();
+  assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v4-')).length, 1);
+});
+
+test('callout multiple: rules, types and round trips', () => {
+  const store = openStore(':memory:');
+  try {
+    const board = store.createProject({ name: 'Multiple', key: 'MU' });
+    store.createCard(board.columns[0].id, { title: 'Card' });
+    const revBefore = store.getRev();
+    const many = store.addCallout({
+      kind: 'decision',
+      agent: 't9',
+      title: 'Pick some',
+      card: 'mu-1',
+      options: ['A', 'B', 'C'],
+      multiple: true,
+    });
+    assert.equal(many.multiple, true);
+    assert.equal(store.getRev(), revBefore + 1);
+    assert.equal(store.getCallout(many.id).multiple, true);
+    assert.equal(store.listCallouts().find((item) => item.id === many.id).multiple, true);
+    assert.equal(store.getCard('mu-1').callouts.find((item) => item.id === many.id).multiple, true);
+    assert.equal(store.updateCallout(many.id, { answer: 'A, C' }).multiple, true);
+
+    const one = store.addCallout({
+      kind: 'decision',
+      agent: 't9',
+      title: 'Pick one',
+      options: ['A', 'B'],
+      multiple: false,
+    });
+    assert.equal(one.multiple, false);
+    assert.equal(store.addCallout({ kind: 'decision', agent: 't9', title: 'Plain' }).multiple, false);
+    assert.equal(store.addCallout({ kind: 'note', agent: 't9', title: 'Note' }).multiple, false);
+    assert.equal(
+      store.addCallout({ kind: 'note', agent: 't9', title: 'Note', multiple: false }).multiple,
+      false,
+    );
+
+    const count = store.listCallouts().length;
+    const rev = store.getRev();
+    expectCode(
+      () => store.addCallout({ kind: 'note', agent: 't9', title: 'Note', multiple: true }),
+      'invalid',
+    );
+    expectCode(
+      () => store.addCallout({ kind: 'decision', agent: 't9', title: 'Bare', multiple: true }),
+      'invalid',
+    );
+    expectCode(
+      () =>
+        store.addCallout({ kind: 'decision', agent: 't9', title: 'Null', options: null, multiple: true }),
+      'invalid',
+    );
+    for (const value of ['true', 1, null, []]) {
+      expectCode(
+        () =>
+          store.addCallout({
+            kind: 'decision',
+            agent: 't9',
+            title: 'Type',
+            options: ['A', 'B'],
+            multiple: value,
+          }),
+        'invalid',
+      );
+    }
+    assert.throws(
+      () => store.addCallout({ kind: 'note', agent: 't9', title: 'Note', multiple: true }),
+      /note cannot allow multiple/,
+    );
+    assert.throws(
+      () => store.addCallout({ kind: 'decision', agent: 't9', title: 'Bare', multiple: true }),
+      /only when it has options/,
+    );
+    assert.throws(
+      () =>
+        store.addCallout({ kind: 'decision', agent: 't9', title: 'Type', options: ['A', 'B'], multiple: 'yes' }),
+      /Callout multiple must be true or false/,
+    );
+    assert.equal(store.listCallouts().length, count);
+    assert.equal(store.getRev(), rev);
+    expectCode(() => store.updateCallout(one.id, { multiple: true }), 'invalid');
+    assert.equal(store.getCallout(one.id).multiple, false);
+  } finally {
+    store.close();
+  }
 });

@@ -30,7 +30,7 @@ The server never deletes or recreates a database. It refuses to start on a
 file that isn't a database or that a newer version wrote. When it opens a
 database from an older version it first saves a copy as
 `kanban.db.v<version>-<time>` in the same folder, then upgrades it. The
-current version is 4. A server from before the upgrade can't open
+current version is 5. A server from before the upgrade can't open
 the upgraded file.
 
 - A project's id is its key, such as `MC`. It is made from the name and
@@ -71,6 +71,12 @@ A decision can carry `options`, a list of 2 to 6 short strings set when it is
 posted. The views show the options as buttons, and the answer stays free
 text, so you can still write anything else.
 
+A decision with options can also set `multiple: true` when the user may pick
+more than one. It is set when the decision is posted and never changes. The
+contract says a view sends the chosen options joined with `, ` as the
+answer. The server refuses `multiple: true` on a note or on a decision
+without options.
+
 The server only stores an answer and doesn't tell the agent. Each view
 sends it to the agent's terminal itself, as `Answer to your decision #<id>
 "<title>": <answer>`. The desktop inbox does this with `hc send`, and the
@@ -99,8 +105,9 @@ create or change projects and columns. Those are done in the view.
 - `post_callout` posts a callout and answers with one line, then the
   agent's open decisions, at most five. `close_callout` closes a decision
   you answered in the chat. Callouts never appear in the card or board text
-  agents read. `options` takes 2 to 6 strings for a decision, and the
-  database is at version 4.
+  agents read. `options` takes 2 to 6 strings for a decision,
+  `multiple` takes a boolean for a decision with options, and the database
+  is at version 5.
 - `get_card` takes one card or a list of up to 20. `create_cards` makes up
   to 30 cards with the `needs` links between them.
 - Replies are short markdown, not JSON. `get_board` leaves out the cards in

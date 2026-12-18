@@ -672,3 +672,53 @@ test('callout options: POST, list and card responses, and validation', async (t)
   assert.equal(res.status, 400);
   assert.equal(res.data.error.code, 'invalid');
 });
+
+test('callout multiple: POST, list and card responses, and validation', async (t) => {
+  const { base } = await startHttp(t);
+  const board = await api(base, 'POST', '/projects', { json: { name: 'Several', key: 'SV' } });
+  const columnId = board.data.columns[0].id;
+  await api(base, 'POST', `/columns/${columnId}/cards`, { json: { title: 'Card' } });
+
+  let res = await api(base, 'POST', '/callouts', {
+    json: {
+      kind: 'decision',
+      agent: 't9',
+      title: 'Pick some',
+      card: 'sv-1',
+      options: ['Keep', 'Drop', 'Wait'],
+      multiple: true,
+    },
+  });
+  assert.equal(res.status, 201);
+  assert.equal(res.data.multiple, true);
+  const id = res.data.id;
+
+  res = await api(base, 'GET', '/callouts');
+  assert.equal(res.data.callouts.find((item) => item.id === id).multiple, true);
+  res = await api(base, 'GET', '/cards/SV-1');
+  assert.equal(res.data.callouts.find((item) => item.id === id).multiple, true);
+  res = await api(base, 'PATCH', `/callouts/${id}`, { json: { answer: 'Keep, Wait' } });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.multiple, true);
+  assert.equal(res.data.answer, 'Keep, Wait');
+
+  res = await api(base, 'POST', '/callouts', {
+    json: { kind: 'note', agent: 't9', title: 'Note' },
+  });
+  assert.equal(res.status, 201);
+  assert.equal(res.data.multiple, false);
+
+  for (const json of [
+    { kind: 'note', agent: 't9', title: 'Note', multiple: true },
+    { kind: 'decision', agent: 't9', title: 'Bare', multiple: true },
+    { kind: 'decision', agent: 't9', title: 'Type', options: ['A', 'B'], multiple: 'true' },
+  ]) {
+    res = await api(base, 'POST', '/callouts', { json });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.error.code, 'invalid');
+  }
+
+  res = await api(base, 'PATCH', `/callouts/${id}`, { json: { multiple: false } });
+  assert.equal(res.status, 400);
+  assert.equal(res.data.error.code, 'invalid');
+});

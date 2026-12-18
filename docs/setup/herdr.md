@@ -87,7 +87,11 @@ every start: don't track them.
 on DeepSeek V4.1 Flash. Interactive OpenCode has no `--model` flag and the
 shared OpenCode service ignores `OPENCODE_CONFIG_CONTENT`, so the template
 pins the model with that variable plus `opencode --standalone` (a private
-server per delegate). `opus` runs Claude Code with `--model opus` for work
+server per delegate). The same variable sets `permission.question` to
+`deny`, which removes OpenCode's question tool, so a delegate reports its
+questions to its lead instead of waiting on a menu. OpenCode 2.5 has no
+plugin hook for tool calls, so this can't be redirected the way the other
+harnesses' question tools are. `opus` runs Claude Code with `--model opus` for work
 that needs judgement. `sonnet` runs it with `--model sonnet` for smaller
 fixes and test runs. `gemini-neon`, `gemini-hydrogen` and `gemini-carbon`
 run Antigravity (`agy --model gemini-4-<name>-high`). All of them carry the

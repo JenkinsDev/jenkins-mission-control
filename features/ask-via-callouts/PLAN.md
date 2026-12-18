@@ -1,5 +1,11 @@
 # Questions go through callouts
 
+## Now
+The contract (MC-48) and server (MC-49) are done, and this Mac's kanban
+server runs schema version 5. david-desktop still needs the pull and restart
+(MC-52). The hook script (MC-50) is with a delegate; installing it (MC-51)
+comes next, then the Inbox checkboxes (MC-53).
+
 ## Goal
 Lead agents ask David questions with their harness's own question tool.
 That question lives only in one terminal, the phone and the Inbox can't
@@ -79,11 +85,14 @@ REST, `post_callout`, desktop Inbox), the rule and skill edits, install.
 Out: phone callouts UI (tracked in features/mobile/TODO.md), permission
 prompts (they stay native).
 
+## Cards
+MC-48, MC-49, MC-50, MC-51, MC-52, MC-53, MC-54, MC-55
+
 ## Docs
 - `docs/setup/overview.md`: the hooks section
 - `docs/setup/skillshare.md`: hooks for more than Claude, Codex trust
 - `docs/setup/kanban.md`: `multiple` on decisions
-- `features/kanban/notes/contract.md`: `multiple`, schema version 5
+- `docs/contracts/kanban.md`: `multiple`, schema version 5
 
 ## Status
-PENDING
+IN PROGRESS

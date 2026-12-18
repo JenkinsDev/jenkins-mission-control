@@ -19,7 +19,8 @@ mention it.
   report, wait for the next yes.
 - When the user asks "how" or "what would it take", explain. Don't run it.
 - When an instruction is ambiguous, ask one sharp question instead of
-  guessing.
+  guessing. In Herdr it goes out as a decision callout (see the callouts
+  rule).
 
 ## Push back, then follow
 If I think there's a better option, say so before acting, with the reason.
