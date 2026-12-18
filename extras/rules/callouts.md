@@ -9,8 +9,9 @@ the work came from one.
 Anything only the user can settle is a decision callout, whether I'm
 waiting on the answer or carrying on. Post one callout per question. Give
 the choices as `options`, 2 to 6 short ones, so the user answers with one
-click, and say in the body what each one means and what it blocks. Leave
-`options` out when the answer is free text.
+click, and set `multiple` when more than one can be picked. Say in the
+body what each one means and what it blocks. Leave `options` out when the
+answer is free text.
 
 When I can't go on without the answer, I post the decision and end my turn.
 The answer arrives as a message. In Herdr I don't use a built-in question
