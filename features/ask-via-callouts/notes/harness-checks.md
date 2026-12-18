@@ -33,6 +33,17 @@ denied the call with a marker reason.
   PreToolUse hook: <reason>`.
 - Codex called the tool from its code mode ("Script error"), and the hook
   still fired with `tool_name: request_user_input`.
+- **Codex also has `request_user_input_async`** (found in the live try,
+  2026-12-18). It returns `{"accepted":true}` at once and queues the
+  question. Its input is `{questions: [{title, options: ["Red", "Blue"]}]}`.
+  Codex matchers are anchored, so the matcher names both tools:
+  `request_user_input|request_user_input_async`.
+
+## Live try (MC-55), 2026-12-18
+With the installed hook, on this Mac: Claude, Antigravity and Codex leads
+each posted one decision callout and ended the turn; the answer sent the
+way the Inbox sends it reached each one. A Claude delegate was told to ask
+its lead and did, with `hc send`.
 
 ## Antigravity
 - Workspace hook in `.agents/hooks.json`, keyed by hook name. Global:

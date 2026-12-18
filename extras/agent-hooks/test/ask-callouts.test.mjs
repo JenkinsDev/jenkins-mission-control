@@ -1023,3 +1023,29 @@ test("end to end: hc failing allows and malformed input always exits 0 and allow
     fs.rmSync(fake.dir, { recursive: true, force: true });
   }
 });
+
+test("parseQuestions reads Codex's async question tool", () => {
+  // Input seen live from Codex 0.178 on 2026-12-18.
+  const input = {
+    tool_name: "request_user_input_async",
+    tool_input: {
+      questions: [{ title: "Smoke test: which colour?", options: ["Red", "Blue"] }],
+    },
+  };
+  assert.deepEqual(parseQuestions("codex", input), [
+    {
+      question: "Smoke test: which colour?",
+      header: "",
+      options: [
+        { label: "Red", description: "" },
+        { label: "Blue", description: "" },
+      ],
+      multiple: false,
+    },
+  ]);
+  assert.deepEqual(toCallout(parseQuestions("codex", input)[0]), {
+    title: "Smoke test: which colour?",
+    body: "",
+    options: ["Red", "Blue"],
+  });
+});

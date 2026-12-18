@@ -40,7 +40,8 @@ Codex, Antigravity and OpenCode have no Stop hook and rely on the rule.
 
 `extras/agent-hooks/ask-callouts.mjs` is a PreToolUse hook for the native
 question tool in Claude Code (`AskUserQuestion`), Codex
-(`request_user_input`, which Codex offers only in Plan mode) and
+(`request_user_input` and `request_user_input_async`, which Codex offers
+only in Plan mode) and
 Antigravity (`ask_question`). In Herdr, a lead's questions become decision
 callouts, one per question with its options, and the tool call is denied
 with a reason that names the callouts and tells the agent to end its turn.

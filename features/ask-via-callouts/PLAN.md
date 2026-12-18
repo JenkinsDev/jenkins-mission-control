@@ -1,10 +1,10 @@
 # Questions go through callouts
 
 ## Now
-The contract (MC-48) and server (MC-49) are done, and this Mac's kanban
-server runs schema version 5. david-desktop still needs the pull and restart
-(MC-52). The hook script (MC-50) is with a delegate; installing it (MC-51)
-comes next, then the Inbox checkboxes (MC-53).
+Built and working on this Mac: schema version 5, the ask hook in Claude,
+Codex and Antigravity (tried live), the OpenCode template and the rules.
+Left: david-desktop pull and restart (MC-52), the Inbox checkboxes (MC-53),
+the phone checkboxes (MC-54), and naming `multiple` in the callouts rule.
 
 ## Goal
 Lead agents ask David questions with their harness's own question tool.
@@ -46,7 +46,7 @@ Checked in a live smoke run, see [notes/harness-checks.md](notes/harness-checks.
 | Harness | Question tool | How it's caught | Installed by |
 |---|---|---|---|
 | Claude Code | `AskUserQuestion` | `PreToolUse`, deny JSON | skillshare `hooks.entries` |
-| Codex | `request_user_input`, Plan mode only, no multi-select | `PreToolUse`, same deny JSON | skillshare `hooks.entries`, then `skillshare hooks sync --trust` |
+| Codex | `request_user_input` and `request_user_input_async`, Plan mode only, no multi-select | `PreToolUse`, same deny JSON | skillshare `hooks.entries`, then `skillshare hooks sync --trust` |
 | Antigravity | `ask_question`, options are plain strings | `PreToolUse`, `{"decision":"deny"}` | to check: skillshare, else `install.sh` |
 | OpenCode | `question` | no tool hook in 2.5; `permission.question: "deny"` removes the tool | the `deepseek-flash` hc template |
 

@@ -93,4 +93,4 @@ hooks:
                   - command: node "$HOME/.local/share/jenkins-mission-control/extras/agent-hooks/ask-callouts.mjs" codex
                     timeout: 10
                     type: command
-                matcher: request_user_input
+                matcher: request_user_input|request_user_input_async

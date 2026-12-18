@@ -11,6 +11,7 @@ const TOOL_NAMES = {
   codex: "request_user_input",
   antigravity: "ask_question",
 };
+const CODEX_ASYNC = "request_user_input_async";
 
 // Set CALLOUTS_HOOK_LOG to a file path to see what the hook decided.
 function trace(text) {
@@ -68,14 +69,19 @@ export function parseQuestions(harness, input) {
   }
 
   if (harness === "codex") {
-    if (input.tool_name !== TOOL_NAMES.codex) return null;
+    // Codex has a waiting tool and an async one. The async one sends
+    // {title, options: [string]} instead of {question, header, options: [{label}]}.
+    if (input.tool_name !== TOOL_NAMES.codex && input.tool_name !== CODEX_ASYNC) return null;
     const questions = questionsFrom(input.tool_input);
     return questions.map((item) => {
       const question = item && typeof item === "object" ? item : {};
+      const options = Array.isArray(question.options) ? question.options : [];
       return {
-        question: text(question.question),
+        question: text(question.question) || text(question.title),
         header: text(question.header),
-        options: parseObjectOptions(question.options),
+        options: options.every((option) => typeof option === "string")
+          ? parseStringOptions(options)
+          : parseObjectOptions(options),
         multiple: false,
       };
     });
@@ -321,7 +327,7 @@ export async function main(argv = process.argv) {
     const input = JSON.parse(raw);
     const questions = parseQuestions(harness, input);
     if (!questions || questions.length === 0) {
-      trace("not the question tool or no questions");
+      trace("not the question tool or no questions: " + String(input?.tool_name ?? input?.toolCall?.name));
       allow(harness);
       return;
     }
