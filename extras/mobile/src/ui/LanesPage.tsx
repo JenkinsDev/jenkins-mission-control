@@ -45,6 +45,8 @@ export interface LanesPageProps {
   onPullPastEnd?: () => void;
   /** Gets the vertical offset of the lane in view, for the Aurora. */
   scrollY?: SharedValue<number>;
+  /** Buttons drawn at the right of the title row. */
+  actions?: ReactNode;
 }
 
 /**
@@ -59,6 +61,7 @@ export function LanesPage({
   onPullPastStart,
   onPullPastEnd,
   scrollY,
+  actions,
 }: LanesPageProps) {
   const { width } = useWindowDimensions();
   // The mock has no status bar: its top offsets start below the phone's.
@@ -138,10 +141,15 @@ export function LanesPage({
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      <View style={styles.top}>
-        <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+      <View style={[styles.top, actions ? styles.topWithActions : null]}>
+        <Text
+          style={[styles.title, actions ? styles.titleWithActions : null]}
+          numberOfLines={1}
+          accessibilityRole="header"
+        >
           {title}
         </Text>
+        {actions ? <View style={styles.actions}>{actions}</View> : null}
       </View>
       <LaneBar lanes={lanes} labels={labels} activeIndex={activeIndex} onSelect={onSelectLane} />
 
@@ -197,6 +205,21 @@ const styles = StyleSheet.create({
     paddingTop: 4,
     paddingHorizontal: 16,
     paddingBottom: 6,
+  },
+  topWithActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  titleWithActions: {
+    flex: 1,
+    minWidth: 0,
+  },
+  // The buttons are 44 tall, taller than the title's line. The negative margins keep the
+  // row the title's height, and line the icon up with the page edge.
+  actions: {
+    flexDirection: 'row',
+    marginVertical: -5,
+    marginRight: -10,
   },
   title: {
     fontFamily: fontFamilies.semiBold,

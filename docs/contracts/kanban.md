@@ -44,7 +44,7 @@ bumps the global `rev` in the same transaction.
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
--- rows: schema_version = '5', rev = '0'
+-- rows: schema_version = '6', rev = '0'
 
 CREATE TABLE projects (
   id          TEXT PRIMARY KEY,           -- the key, e.g. 'MC'
@@ -104,11 +104,27 @@ CREATE TABLE callouts (
   options    TEXT,                         -- decisions only: a JSON array of the choices, or null
   multiple   INTEGER NOT NULL DEFAULT 0    -- 1 when more than one option can be picked
 );
+CREATE TABLE features (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  slug        TEXT NOT NULL,              -- the folder name under features/, never changes
+  title       TEXT NOT NULL,
+  archived_at INTEGER,
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  UNIQUE (project_id, slug)
+);
+CREATE TABLE card_features (
+  card_id    TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  feature_id INTEGER NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+  PRIMARY KEY (card_id, feature_id)
+);
 CREATE INDEX cards_by_column ON cards(column_id, position);
 CREATE INDEX notes_by_card ON notes(card_id, id);
 CREATE INDEX links_by_target ON links(to_card);
 CREATE INDEX callouts_by_agent ON callouts(agent, id);
 CREATE INDEX callouts_by_card ON callouts(card_id, id);
+CREATE INDEX card_features_by_feature ON card_features(feature_id);
 ```
 Times are milliseconds since the epoch.
 
@@ -125,6 +141,10 @@ on every existing row.
 A version 4 database is copied to `kanban.db.v4-<ms>` and then upgraded in
 one transaction. Version 5 adds the `multiple` column to `callouts`, 0 on
 every existing row.
+
+A version 5 database is copied to `kanban.db.v5-<ms>` and then upgraded in
+one transaction. Version 6 adds the `features` and `card_features` tables
+and the `card_features_by_feature` index. No existing row changes.
 
 If `schema_version` is higher than this code knows, refuse to start with a
 clear message and leave the file alone. If the file is not a database or
@@ -186,6 +206,35 @@ database that exists.
   `conflict`, and `closed: false` is `invalid`.
 - A callout is **pending** while the user still has something to do with
   it: a decision that is open, or a note that is unread.
+- **A feature** is a piece of work in one project, named by its `slug`,
+  which is the folder name under `features/`. The slug is unique in its
+  project, archived features included, and never changes. The title can be
+  changed. Agents and MCP tools name a feature by its slug inside a
+  project; REST routes use its numeric id.
+- A card belongs to any number of features of its own project. A card's
+  features are always set as a whole list, which replaces the old one.
+  Slugs are looked up in the card's project, so another project's feature
+  is an unknown slug. An unknown slug is `not_found` and an archived one is
+  `conflict`. Duplicates in the list count once. Setting features needs no
+  `rev` and doesn't bump the card's `rev`; it changes the card's
+  `updated_at`.
+- Archiving a feature hides it from the board and from every card's
+  `features`, but keeps its links. Setting a card's list leaves links to
+  archived features alone, so restoring a feature brings its cards back.
+  Deleting a feature removes its links. Feature mutations, and setting a
+  card's features, are refused in an archived project like any other
+  mutation. Setting features on an archived card is allowed.
+- A feature's **state** is worked out by the server from its unarchived
+  cards:
+  - `no_cards`: it has none.
+  - `nothing_left`: every one is in a done column.
+  - `stale`: at least one is open (not in a done column) and
+    `last_activity` is more than 7 days (604800000 ms) ago.
+  - `active`: anything else.
+
+  `last_activity` is the latest of those cards' `updated_at` and their
+  notes' `created_at`, or null when it has no cards. Adding a note doesn't
+  change a card's `updated_at`, which is why notes are read too.
 
 ### Limits
 Strings are trimmed before the check, except description, note body,
@@ -207,6 +256,10 @@ callout body and callout answer, which only lose trailing whitespace.
 | callout options | 2 to 6 choices, decisions only; each 1 to 160 characters, no line breaks, unique without case |
 | callout multiple | boolean; `true` only on a decision with options |
 | columns per project | 20 |
+| feature slug | kebab-case: lowercase letters and digits in words joined by single `-`, 1 to 60 characters |
+| feature title | 1 to 200 characters, no line breaks |
+| features per project | 200, archived ones included |
+| features per card | 10 unarchived |
 | request body | 256 KiB |
 
 Unknown fields in a request body are `invalid`. Wrong types are `invalid`.
@@ -217,8 +270,8 @@ Every failure is `KanbanError` with one of these codes:
 | Code | HTTP | Meaning |
 |---|---|---|
 | `invalid` | 400 | the input breaks a rule above |
-| `not_found` | 404 | no such project, column, card, note, callout or route |
-| `conflict` | 409 | stale `rev`, taken key or name, non-empty column, archived project, answer to a closed decision |
+| `not_found` | 404 | no such project, column, card, note, callout, feature or route |
+| `conflict` | 409 | stale `rev`, taken key, name or slug, non-empty column, archived project or feature, answer to a closed decision |
 | `too_large` | 413 | request body over the limit |
 | `forbidden` | 403 | request guard refused it |
 | `internal` | 500 | anything unexpected; the message is generic, the detail goes to stderr |
@@ -226,6 +279,20 @@ Every failure is `KanbanError` with one of these codes:
 REST error body: `{"error":{"code":"conflict","message":"..."}}`. Messages
 are plain sentences a person or an agent can act on, such as `Card MC-12
 changed since you read it. Read it again and retry.`
+
+The feature messages:
+
+| Case | Code | Message |
+|---|---|---|
+| slug not kebab-case or too long | `invalid` | `Feature slug must be kebab-case, 1 to 60 characters, like phone-backgrounds.` |
+| slug taken by a feature | `conflict` | `Feature x already exists in project MC.` |
+| slug taken by an archived feature | `conflict` | `Feature x already exists in project MC but is archived. Ask the user to restore it from the board's Features list instead of creating it again.` |
+| 201st feature | `invalid` | `A project can have at most 200 features, archived ones included.` |
+| unknown slug on a card | `not_found` | `Feature x was not found in project MC. Create it with create_feature first.` |
+| archived slug on a card | `conflict` | `Feature x in project MC is archived. Ask the user to restore it before adding cards to it.` |
+| 11 features on a card | `invalid` | `A card can be in at most 10 features.` |
+| features not a list of strings | `invalid` | `Card features must be a list of feature slugs.` |
+| unknown feature id | `not_found` | `Feature 7 was not found.` |
 
 ## REST
 JSON in and out, `content-type: application/json; charset=utf-8`.
@@ -245,18 +312,27 @@ JSON in and out, `content-type: application/json; charset=utf-8`.
 Project  { id, name, folder, archived, created_at, updated_at }
 Column   { id, name, position, done }
 Link     { id, kind, from, to }
-CardSummary { id, column_id, position, title, agent, rev, notes, archived, updated_at, priority }
-             notes is the count; has_description: boolean is included too
+CardSummary { id, column_id, position, title, agent, rev, notes, archived, updated_at, priority, features }
+             notes is the count; has_description: boolean is included too;
+             features is the slugs of its unarchived features, by slug
 Card     CardSummary without `notes` count, plus { project_id, description, created_at,
          links: [Link], notes: [Note], callouts: [Callout] }   (oldest first in both lists)
 Note     { id, author, body, created_at }
+Feature  { id, slug, title, archived, state, cards, open, last_activity, created_at, updated_at }
+           state is no_cards, nothing_left, stale or active; cards is the ids of its
+           unarchived cards in board order; open is how many of those are not in a
+           done column; last_activity is ms or null
 Callout  { id, kind, agent, card, title, body, created_at, read_at, closed_at, answer, options, multiple }
            card is a card id or null; read_at, closed_at and answer are null until set;
            options is a list of strings on a decision posted with choices, else null;
            multiple is a boolean, false unless the decision was posted with multiple: true
-Board    { project: Project, columns: [Column & { cards: [CardSummary] }], links: [Link], rev }
+Board    { project: Project, columns: [Column & { cards: [CardSummary] }], links: [Link],
+           features: [Feature], rev }
            columns and cards in position order; archived cards left out
-           unless ?archived=1, where they come in a top-level `archived: [CardSummary]`
+           unless ?archived=1, where they come in a top-level `archived: [CardSummary]`;
+           features are the unarchived ones, by slug; archived features come only
+           with ?archived=1, in a top-level `archived_features: [Feature]`, most
+           recently changed first
 ```
 `archived` is a boolean made from `archived_at`. `rev` on a Board and in
 `/health` and `/changes` is the global rev. `rev` on a card is the card's.
@@ -276,12 +352,15 @@ Board    { project: Project, columns: [Column & { cards: [CardSummary] }], links
 | `DELETE /columns/:id?move_to=<column id>` | | 204 |
 | `POST /columns/:id/cards` | `{ title, description?, position?, priority? }` | 201 `Card` |
 | `GET /cards/:id` | | `Card` |
-| `PATCH /cards/:id` | `{ title?, description?, rev?, agent?, archived?, priority? }` | `Card` |
+| `PATCH /cards/:id` | `{ title?, description?, rev?, agent?, archived?, priority?, features? }` | `Card` |
 | `POST /cards/:id/move` | `{ column_id, position? }` | `Card` |
 | `DELETE /cards/:id` | | 204 |
 | `POST /cards/:id/notes` | `{ author, body }` | 201 `Note` |
 | `POST /links` | `{ kind, from, to }` | 201 `Link` |
 | `DELETE /links/:id` | | 204 |
+| `POST /projects/:id/features` | `{ slug, title }` | 201 `Feature` |
+| `PATCH /features/:id` | `{ title?, archived? }` | `Feature` |
+| `DELETE /features/:id` | | 204 |
 | `PATCH /notes/:id` | `{ body }` | `Note` |
 | `DELETE /notes/:id` | | 204 |
 | `GET /callouts` | | `{ callouts: [Callout], rev }`, newest first. `?agent=<address>` and `?card=<card id>` narrow it, `?pending=1` keeps only pending ones, `?limit=<1 to 500>` caps it (default 100). |
@@ -291,12 +370,17 @@ Board    { project: Project, columns: [Column & { cards: [CardSummary] }], links
 
 - `PATCH /cards/:id` with `title` or `description` requires `rev`, and it
   must equal the card's current `rev`, else `conflict`. `agent`,
-  `priority` and `archived` alone need no `rev`. A patch that changes nothing still
+  `priority`, `archived` and `features` alone need no `rev`. A patch that changes nothing still
   answers 200 and doesn't bump any rev.
 - `PATCH` with an empty body is `invalid`.
 - `PATCH /callouts/:id`: `read` is a boolean and can go both ways.
   `closed` can only be `true`. `answer` is a string. A patch that changes
   nothing still answers 200 and doesn't bump the rev.
+- `features` on `PATCH /cards/:id` is a list of slugs that replaces the
+  card's unarchived features (see Rules). `[]` clears them.
+- `PATCH /features/:id` with `archived: false` restores a feature. A patch
+  that changes nothing still answers 200 and doesn't bump the rev. Renaming
+  or archiving changes the feature's `updated_at`.
 - An unknown `card` in `POST /callouts` or in `?card=` is `not_found`. A
   `limit` or `pending` that isn't as described is `invalid`.
 - Project ids in paths are matched without case (`mc` finds `MC`), and so
@@ -332,7 +416,8 @@ begin and finish_card when the work is done, giving your $HC_TERMINAL_ID
 as the agent. Add a note with add_note when you are blocked. Check
 "Waiting on" in the card for cards that should be finished first. When the
 user needs to know something or has to decide something and you are
-carrying on, post it with post_callout.`
+carrying on, post it with post_callout. When you make a features/<slug>/
+folder, record it with create_feature and give its cards that slug.`
 
 ### Tools
 Projects are named by id (`MC`). Columns are named by their name, matched
@@ -343,8 +428,8 @@ without case, or by numeric id. Cards by id (`MC-12`).
 | `list_projects` | | Project list (unarchived) |
 | `get_board` | `project`, `done?` | Board. Cards in done columns are left out unless `done` is true. |
 | `get_card` | `card` or `cards` (1 to 20 ids) | Card, or each card in turn. Exactly one of the two arguments. |
-| `create_card` | `project`, `title`, `column?`, `description?`, `priority?` | `Created MC-3 in To do.` Without `column`, the first column. |
-| `create_cards` | `project`, `cards` (1 to 30 of `{ title, description?, priority?, column?, needs? }`) | One line per card, then one per link. |
+| `create_card` | `project`, `title`, `column?`, `description?`, `priority?`, `features?` (slugs) | `Created MC-3 in To do.` Without `column`, the first column. |
+| `create_cards` | `project`, `cards` (1 to 30 of `{ title, description?, priority?, column?, needs?, features? }`) | One line per card, then one per link. |
 | `update_card` | `card`, `rev`, `title?`, `description?` | `Updated MC-3 (rev 4).` At least one of title and description. |
 | `move_card` | `card`, `column`, `position?` | `Moved MC-3 to In progress.` |
 | `add_note` | `card`, `body`, `author` | `Added a note to MC-3.` |
@@ -356,11 +441,15 @@ without case, or by numeric id. Cards by id (`MC-12`).
 | `link_cards` | `card`, `kind` (`needs` or `goes_with`), `other` | `MC-3 now needs MC-1.` or `MC-3 now goes with MC-1.` |
 | `unlink_cards` | `card`, `kind`, `other` | `MC-3 no longer needs MC-1.` or `MC-3 no longer goes with MC-1.` |
 | `archive_card` | `card` | `Archived MC-3.` |
+| `create_feature` | `project`, `slug`, `title` | `Created feature phone-backgrounds in MC.` |
+| `archive_feature` | `project`, `slug` | `Archived feature phone-backgrounds.` or `Feature phone-backgrounds is already archived.` |
+| `set_card_features` | `card`, `features` (0 to 10 slugs) | `MC-3 is in phone-backgrounds, feature-records.` or `MC-3 is in no features.` |
 | `post_callout` | `agent`, `kind` (`note` or `decision`), `title`, `body?`, `card?`, `options?` (2 to 6 strings), `multiple?` (boolean) | `Posted decision #12.` then the agent's open decisions (below). |
 | `close_callout` | `callout` (its number) | `Closed #12.` |
 
-There are no tools that delete anything, and none that create, rename or
-archive projects or columns. Each tool has a one-sentence description and
+There are no tools that delete anything, none that create, rename or
+archive projects or columns, and none that rename or restore features. The
+views do those. Each tool has a one-sentence description and
 a JSON Schema with `additionalProperties: false`. The three read tools
 carry `annotations: { readOnlyHint: true }`.
 
@@ -381,6 +470,18 @@ The target is `column`, or else the project's first done column; a project
 with neither is `invalid`: `Project MC has no done column. Name one with
 column.` Then it adds `note` with `agent` as the author, moves the card and
 clears its agent.
+
+After the summary line, for each of the card's features whose state is
+now `nothing_left`, by slug, it adds a blank line and then one line each:
+```
+Finished MC-3: note added, moved to Done, released.
+
+That was the last open card of phone-backgrounds. Propose a close-out of features/phone-backgrounds/ to the user, and archive the feature with archive_feature when it's done.
+```
+A card in two finished features gets two lines, one per feature. Nothing
+is added when the card was moved to a column that isn't a done column, or
+when other cards of the feature are still open. Cards dragged to a done
+column in a view get no such line; the views show the state instead.
 
 #### post_callout and close_callout
 `post_callout` answers `Posted note #12.` or `Posted decision #12.`. When
@@ -406,7 +507,9 @@ callout with post_callout when the user needs to know or decide something
 while you carry on.`
 
 #### create_cards
-Each item is checked like `create_card`. `needs` lists the cards the new card
+Each item is checked like `create_card`. `features` on `create_card` and on
+each item are checked before anything is created, as on
+`set_card_features`, and set on the new card right after it is created. `needs` lists the cards the new card
 waits on: an existing card id of the same project as a string, or an earlier
 item of this call as its 1-based position (an integer). Every title, column,
 priority, description and `needs` entry is checked before anything is
@@ -428,17 +531,28 @@ Board:
 # MC Mission Control
 Folder: /Users/me/code/mc
 
+## Features (3)
+- feature-records Feature records on the board (active, 2 open)
+- phone-backgrounds Phone backgrounds (nothing left)
+- sync-rewrite Sync rewrite (stale, 1 open)
+
 ## To do (2)
-- MC-15 Decide on Firebase [normal]
-- MC-16 Phone notifications [high] @t9 needs MC-15, goes with MC-17
+- MC-15 Decide on Firebase [normal] (features: sync-rewrite)
+- MC-16 Phone notifications [high] @t9 (features: feature-records) needs MC-15, goes with MC-17
 
 ## Done (21, done column, not shown)
 ```
 A card line is `- <id> <title>`, then ` [<priority>]` when set,
-` @<agent>` when claimed, ` needs <ids>` for its unfinished needs, and
+` @<agent>` when claimed, ` (features: <slugs>)` when it has any,
+` needs <ids>` for its unfinished needs, and
 ` goes with <ids>`, separated by commas after the first. An empty column
 shows `## Name (0)` and nothing under it. With `done: true` the done column
 lists its cards like the others, with `(21, done column)`.
+
+The Features section lists the unarchived features by slug, as
+`- <slug> <title> (<state>)`, where the state is written `active`,
+`stale`, `nothing left` or `no cards yet`, followed by `, <n> open` when
+`n` is above 0. The section is left out when the project has no features.
 
 Card:
 ```
@@ -448,6 +562,7 @@ Folder: /Users/me/code/mc
 Column: In progress
 Priority: high
 Agent: t9
+Features: feature-records
 Waiting on: MC-15
 Needs: MC-15
 Goes with: MC-17
@@ -462,7 +577,7 @@ rev: 3
 - t9, 2026-12-17 11:30: First line of a longer note
   and the rest indented by two spaces.
 ```
-Lines with nothing to say (no folder, priority, agent, links, not archived)
+Lines with nothing to say (no folder, priority, agent, features, links, not archived)
 are left out. `rev` and `Column` are always there. The description and the
 notes section are left out when empty. With `cards`, the cards are joined by
 a line holding `---`.
@@ -486,4 +601,10 @@ a line holding `---`.
   error as `isError`, a notification answered 202, a batch, unknown method;
   the reply layouts; hidden done cards; `get_card` with a list;
   `start_card` and `finish_card` including their refusals; `create_cards`
-  with links between new and existing cards, and a refused link.
+  with links between new and existing cards, and a refused link;
+- features: the 5 to 6 upgrade; create, rename, archive, restore, delete;
+  every feature refusal and limit; a card's list replacing the old one and
+  keeping archived links; all four states and `last_activity` reading
+  notes; the board and card shapes and routes; the feature tools; the
+  `finish_card` line only when the last open card is finished, once per
+  feature.

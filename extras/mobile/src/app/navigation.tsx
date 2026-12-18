@@ -46,13 +46,14 @@ import { EnvironmentsScreen } from '../screens/environments';
 import { FirstRunScreen, PairScreen } from '../screens/pairing';
 import { HomeScreen } from '../screens/home';
 import { MachinesScreen } from '../screens/machines';
+import { SettingsScreen } from '../screens/settings';
 import { PlusSheet, type PlusForm } from '../screens/plus';
 import {
   TabBarHeightProvider,
   colors,
   rd,
 } from '../ui';
-import { Aurora } from '../ui/Aurora';
+import { Aurora, backgroundTouchHandlers } from '../ui/Aurora';
 import { Dock } from '../ui/Dock';
 
 type CardRouteParams = CardParams & { environment?: string };
@@ -65,6 +66,7 @@ type RootStackParamList = {
   File: FileParams;
   Web: WebParams;
   Machines: undefined;
+  Settings: undefined;
   Pair: { link?: string } | undefined;
 };
 
@@ -235,7 +237,15 @@ function TabsScreen() {
     <ShellContext.Provider value={shell}>
       <TabBarHeightProvider value={PAGE_BOTTOM_CLEARANCE}>
         <SheetHost>
-        <View style={styles.tabsRoot} onLayout={onRootLayout}>
+        <View
+          style={styles.tabsRoot}
+          onLayout={onRootLayout}
+          // These only watch the finger for the background. They never take the touch.
+          onTouchStart={backgroundTouchHandlers.onTouchStart}
+          onTouchMove={backgroundTouchHandlers.onTouchMove}
+          onTouchEnd={backgroundTouchHandlers.onTouchEnd}
+          onTouchCancel={backgroundTouchHandlers.onTouchCancel}
+        >
           <Aurora />
           <Animated.ScrollView
             ref={scrollRef}
@@ -362,6 +372,9 @@ export function AppNavigation() {
       machines() {
         if (navRef.isReady()) navRef.navigate('Machines');
       },
+      settings() {
+        if (navRef.isReady()) navRef.navigate('Settings');
+      },
       pair(link) {
         if (navRef.isReady()) navRef.navigate('Pair', link ? { link } : {});
       },
@@ -388,6 +401,7 @@ export function AppNavigation() {
               <Stack.Screen name="File" component={FileRoute} />
               <Stack.Screen name="Web" component={WebRoute} />
               <Stack.Screen name="Machines" component={MachinesScreen} />
+              <Stack.Screen name="Settings" component={SettingsScreen} />
             </>
           ) : (
             <Stack.Screen name="Welcome" component={FirstRunScreen} />

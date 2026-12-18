@@ -173,6 +173,29 @@ export function linkKind(value) {
   return value;
 }
 
+const SLUG_MESSAGE = 'Feature slug must be kebab-case, 1 to 60 characters, like phone-backgrounds.';
+
+export function featureSlug(value) {
+  if (typeof value !== 'string') invalid(SLUG_MESSAGE);
+  const text = value.trim();
+  if (text.length > 60 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(text)) invalid(SLUG_MESSAGE);
+  return text;
+}
+
+export function featureTitle(value) {
+  const text = singleLine(string(value, 'Feature title').trim(), 'Feature title');
+  if (text.length < 1 || text.length > 200) invalid('Feature title must be 1 to 200 characters.');
+  return text;
+}
+
+// A card's feature list: slugs, each counted once, in the order given.
+export function featureSlugs(value) {
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+    invalid('Card features must be a list of feature slugs.');
+  }
+  return [...new Set(value.map(featureSlug))];
+}
+
 export function positiveId(value, field) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
     invalid(`${field} must be a positive integer.`);

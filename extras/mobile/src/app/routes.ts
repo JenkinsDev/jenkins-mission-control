@@ -41,6 +41,7 @@ export interface Nav {
   web(params: WebParams): void;
   newAgent(params?: NewParams): void;
   machines(): void;
+  settings(): void;
   pair(link?: string): void;
   back(): void;
 }

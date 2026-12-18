@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { useCallouts, useInbox } from '../../app/hooks.ts';
 import { useNav } from '../../app/routes.ts';
 import { useShell } from '../../app/shell.ts';
-import { rd, rdRadii } from '../../ui';
+import { IconButton, rd, rdRadii } from '../../ui';
 import { LanesPage, type LanesPageLane } from '../../ui/LanesPage.tsx';
 import { useAgentIndex } from '../callouts/useAgents.ts';
 import { useNow } from '../callouts/useNow.ts';
@@ -157,6 +157,9 @@ export function HomeScreen() {
       // Pulling left from Running moves to Callouts.
       onPullPastEnd={() => shell.goTo(1)}
       scrollY={shell.homeScrollY}
+      actions={
+        <IconButton icon="settings" label="Settings" onPress={() => nav.settings()} color={rd.muted} />
+      }
     />
   );
 }

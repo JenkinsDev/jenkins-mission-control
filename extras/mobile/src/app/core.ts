@@ -10,6 +10,7 @@ import {
   type SocketLike,
   type Storage as CoreStorage,
 } from '../core/index.ts';
+import { connectBackgroundStorage } from './background-store.ts';
 
 const storage: CoreStorage = {
   getItem: (key) => Storage.getItemSync(key),
@@ -52,6 +53,8 @@ export const core: Core = createCore({
   socketFactory,
   fetch: fetchLike,
 });
+
+connectBackgroundStorage(storage);
 
 AppState.addEventListener('change', (state) => {
   if (state === 'active') core.resume();

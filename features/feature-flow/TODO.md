@@ -1,10 +1,7 @@
 # Feature flow TODO
 
-See [PLAN.md](PLAN.md).
+See [PLAN.md](PLAN.md). Phase 1 steps are in git history. Phase 2 work is on
+the kanban cards listed in the spec, notes/feature-records.md.
 
-- [x] Skill: cards for status, `## Now` and `## Cards`, TODO pruning, note lifespans, status script (docs: skills/feature-development-flow/SKILL.md)
-- [x] Status script with tests, run on this repo (docs: docs/setup/feature-flow.md)
-- [x] Docs page for the flow, registered in docs/INDEX.md
-- [x] Close out kanban-agents, kanban-views and how-i-work, with David approving what goes into docs
-- [x] Move the two contract files to docs/contracts/ and update every link (docs: docs/INDEX.md)
-- [ ] Explore a `feature` field on cards (later, with David)
+- [x] Plan and grill feature records: notes/feature-records.md
+- [x] Design rounds: design/features-r2.html, version 3. Round 1 was deleted before it was ever committed.

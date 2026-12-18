@@ -13,18 +13,11 @@ phone, and reads the folder when they want the why.
 ## Layout
 ```
 features/<slug>/
-  PLAN.md     now, goal, approach, decisions, scope, cards, docs, status
+  PLAN.md     now, goal, approach, decisions, scope, docs, status
   TODO.md     small steps that aren't worth a card
   notes/      one file per topic: specs, findings, gotchas, dead ends
 ```
 `<slug>` is short kebab-case (`oauth-migration`).
-
-## Check the folders first
-When starting or resuming work in a repo with a `features/` folder, run
-`node <this skill's folder>/status.mjs` from the repo. It reports each folder
-as active, done or stale, from its checklists, its git history and its
-cards. Propose a close-out for any folder it reports as done or stale. Run it
-again at milestones.
 
 ## PLAN.md
 ```
@@ -34,7 +27,6 @@ again at milestones.
 ## Approach   how we'll build it
 ## Decisions  each decision, the alternatives rejected, and why
 ## Scope      in scope / out of scope
-## Cards      the card ids for this feature, one per line, or "None"
 ## Docs       the docs/ pages this feature creates or changes
 ## Status     PENDING | IN PROGRESS | COMPLETE
 ```
@@ -44,9 +36,10 @@ log. Change the rest only when the approach changes.
 ## Cards
 If the project has a kanban board, each work item that someone will track
 across sessions, hand to a delegate, or look at from the phone is a card.
-- List the card under `## Cards` in PLAN.md.
 - End the card's description with a line naming the folder and its spec:
-  `Feature: features/<slug>/ (spec: notes/<topic>.md)`.
+  `Feature: features/<slug>/ (spec: notes/<topic>.md)`. This line is the
+  only link between them. Don't list cards in PLAN.md, because two lists
+  drift apart.
 - Don't repeat cards in TODO.md. A card's notes and `finish_card` record how
   it went.
 
@@ -89,12 +82,13 @@ decisions, open questions and what's left. Link between them; never copy.
    included. Add new cards or steps as they're found, and rewrite
    `## Now`.
 5. Capture anything non-obvious in `notes/` when it happens.
-6. At milestones, run the status script, prune ticked steps and finished
-   specs, and fold lasting conclusions into PLAN.md and `docs/`.
+6. At milestones, prune ticked steps and finished specs, and fold lasting
+   conclusions into PLAN.md and `docs/`.
 
 ## Close out
-`features/` holds only live work. When the status script reports a folder
-as done or stale, propose closing it out, then do it with the user:
+`features/` holds only live work. When a feature's last card or step is
+done, or it has gone stale with no work planned, propose closing it out,
+then do it with the user:
 
 1. Propose what moves into `docs/**/*.md`: lasting facts about how it works,
    decisions worth keeping with their reasons, and gotchas. Keep it concise.

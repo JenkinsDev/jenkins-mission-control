@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone background, round 2</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #07070d; color: #e4e4fb;
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  header { padding: 24px 32px 8px; }
+  h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
+  header p { margin: 0; color: #9797bf; max-width: 900px; }
+  .controls {
+    display: flex; gap: 24px; align-items: center; flex-wrap: wrap;
+    padding: 14px 32px; position: sticky; top: 0; z-index: 10;
+    background: rgba(7,7,13,0.92); backdrop-filter: blur(8px);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+  .stepper { display: flex; align-items: center; gap: 8px; }
+  .stepper .dot { width: 9px; height: 9px; border-radius: 50%; }
+  .stepper button {
+    width: 28px; height: 28px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.11);
+    background: #1e1e33; color: #e4e4fb; font-size: 16px; cursor: pointer;
+  }
+  .stepper output { width: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+  .hint { color: #9797bf; font-size: 13px; }
+  .row {
+    display: flex; gap: 28px; padding: 24px 32px 40px; overflow-x: auto;
+  }
+  figure { margin: 0; flex: 0 0 auto; width: 300px; }
+  figcaption { margin-top: 14px; }
+  figcaption b { display: block; font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+  figcaption span { color: #b7b7d8; font-size: 13px; }
+  .phone {
+    position: relative; width: 300px; height: 640px; border-radius: 40px; overflow: hidden;
+    background: #0b0c14; border: 1px solid rgba(255,255,255,0.09);
+    touch-action: none; cursor: grab; user-select: none;
+  }
+  .phone:active { cursor: grabbing; }
+  .phone canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .botfade {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 110px; pointer-events: none;
+    background: linear-gradient(#0b0c1400, #0b0c14 60%);
+  }
+  .track { position: absolute; top: 0; left: 0; height: 100%; display: flex; pointer-events: none; }
+  .page { width: 300px; height: 100%; padding: 64px 14px 0; flex: 0 0 auto; }
+  .orb {
+    height: 150px; border-radius: 22px; margin-bottom: 14px;
+    background: rgba(18,21,42,0.35); border: 1px solid rgba(255,255,255,0.045);
+  }
+  .panel {
+    height: 74px; border-radius: 18px; margin-bottom: 10px;
+    background: rgba(18,21,42,0.9); border: 1px solid rgba(255,255,255,0.045);
+    padding: 16px;
+  }
+  .panel i { display: block; height: 9px; border-radius: 5px; background: rgba(255,255,255,0.10); width: 55%; }
+  .panel i + i { margin-top: 10px; width: 80%; background: rgba(255,255,255,0.05); }
+  .tabbar {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 74px; pointer-events: none;
+    background: rgba(14,17,35,0.96); border-top: 1px solid rgba(255,255,255,0.05);
+  }
+  .dots { position: absolute; top: 40px; left: 0; right: 0; display: flex; justify-content: center; gap: 6px; pointer-events: none; }
+  .dots b { width: 6px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.25); }
+  .dots b.on { background: #e4e4fb; }
+  .scenes { display: flex; gap: 6px; flex-wrap: wrap; }
+  .scenes button {
+    height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.11);
+    background: #1e1e33; color: #b7b7d8; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .scenes button.on { background: #3f4488; color: #f4f4ff; border-color: #8f95e8; }
+  label.ui { display: flex; gap: 8px; align-items: center; color: #b7b7d8; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Phone background, round 2</h1>
+  <p>Five takes on the aurora. Every phone takes the same input. Drag up and down to scroll Home, drag sideways to swipe pages, hold to touch the light, and tap for a pulse. The colours now come from what the agents are doing. Each state takes a share of the light that matches its share of the agents, so if a third of them need you, about a third of the screen turns rose. With no agents the light goes grey and almost still. Pick a scene, or set the counts yourself.</p>
+</header>
+
+<div class="controls">
+  <div class="stepper" data-key="working"><span class="dot" style="background:#5fd3c4"></span>Working <button>−</button><output>2</output><button>+</button></div>
+  <div class="stepper" data-key="needs"><span class="dot" style="background:#fb7185"></span>Needs you <button>−</button><output>1</output><button>+</button></div>
+  <div class="stepper" data-key="idle"><span class="dot" style="background:#6f95ec"></span>Idle <button>−</button><output>1</output><button>+</button></div>
+  <div class="scenes" id="scenes"></div>
+  <label class="ui"><input type="checkbox" id="showUi" checked> Show panels</label>
+  <span class="hint">Up to 8 agents in all</span>
+</div>
+
+<div class="row" id="row"></div>
+
+<script>
+const VARIANTS = [
+  { name: '1. Wake', text: 'Today\'s aurora with a hand in it. Holding swirls the flow around your finger, a tap sends a ring through it, and the speed rises with the number of agents working.' },
+  { name: '2. Curtains', text: 'Folds of light hanging from the top like a real aurora. Four layers at different depths, so a page swipe moves them at different speeds.' },
+  { name: '3. Ink', text: 'Marbled ink in dark water, drifting down slowly. A tap drops a bloom of ink, and an agent that needs you bleeds rose into it.' },
+  { name: '4. Shallows', text: 'Caustic light on the floor of a pool. Scrolling sinks you deeper, so the light dims and softens. Holding works as a lens.' },
+  { name: '5. Lanterns', text: 'One soft light per agent, coloured by its state. They drift and merge, and the one that needs you breathes. Holding draws them toward your finger.' },
+];
+
+const COMMON = `
+precision highp float;
+uniform float t, te, scroll, pan, energy, alert; // te: energy added up over time
+uniform vec2 res;
+uniform vec3 c1, c2, c3;
+uniform vec3 touch;   // uv x, uv y, strength
+uniform vec4 tap;     // uv x, uv y, age, on
+uniform vec4 agents[8];
+uniform vec3 agentCol[8];
+uniform float nAgents;
+uniform vec3 share;   // needs you, working, idle: each a share of all agents, eased
+uniform float present; // 0 with no agents, 1 with any
+const vec3 NEED = vec3(0.984, 0.443, 0.522);
+const vec3 WORK = vec3(0.373, 0.827, 0.769);
+const vec3 IDLE = vec3(0.435, 0.584, 0.925);
+const vec3 EMPTY = vec3(0.30, 0.32, 0.42);
+const vec3 BG = vec3(0.043, 0.047, 0.078);
+float h(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*f*(f*(f*6.-15.)+10.);
+  return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+float fbm(vec2 p){ float v = 0., a = .5; for (int i = 0; i < 5; i++){ v += a*n(p); p = vec2(.8*p.x-.6*p.y, .6*p.x+.8*p.y)*2.02; a *= .5; } return v; }
+// A noise value of about 0.3 to 0.7 spread over 0 to 1, close enough to even that each
+// state's share of the screen matches its share of the agents.
+float even(float v){ return smoothstep(.3, .7, v); }
+// The colour of a spot whose evened noise is u: needs you first, then working, then idle.
+vec3 stateCol(float u){
+  const float e = .07;
+  u = e + clamp(u, 0., 1.) * (1. - 2.*e);
+  float a = share.x, b = share.x + share.y;
+  vec3 c = mix(NEED, WORK, smoothstep(a - e, a + e, u));
+  c = mix(c, IDLE, smoothstep(b - e, b + e, u));
+  return mix(EMPTY, c, present);
+}
+vec2 asp(vec2 uv){ return uv * vec2(res.x/res.y, 1.); }
+vec3 finish(vec3 col, vec2 uv){
+  col = mix(col*.8, BG, smoothstep(.12 - scroll*.1, .62, 1. - uv.y));
+  return col + (h(gl_FragCoord.xy) - .5) * .015;
+}
+float ringAt(vec2 p, vec2 c, float speed, float width){
+  float r = length(p - c);
+  return exp(-pow((r - tap.z*speed) * width, 2.)) * exp(-tap.z*1.6) * tap.w;
+}
+`;
+
+const FRAGS = [
+// 1. Wake
+`void main(){
+  vec2 uv = gl_FragCoord.xy / res;
+  vec2 off = vec2(scroll*.3 + pan, -scroll*1.4);
+  vec2 p = asp(uv)*2.2 + off;
+  vec2 tp = asp(touch.xy)*2.2 + off;
+  vec2 d = p - tp; float fall = exp(-dot(d,d)*2.5) * touch.z;
+  p += vec2(-d.y, d.x) * fall * .9 - d * fall * .25;
+  vec2 cp = asp(tap.xy)*2.2 + off;
+  float ring = ringAt(p, cp, 1.3, 5.);
+  p += normalize(p - cp + 1e-4) * ring * .12;
+  float ph = .05*t + .1*te;
+  vec2 drift = vec2(cos(ph/40.), sin(ph/40.)) * 40.;
+  vec2 q = vec2(fbm(p + drift), fbm(p + vec2(5.2,1.3) - drift));
+  float f = fbm(p + 1.7*q + drift*.5);
+  vec3 sc = stateCol(even(fbm(p*.45 + q*.6 + drift*.3 + 11.)));
+  vec3 col = mix(c3, sc, smoothstep(.2, .8, f));
+  col *= (.55 + .6*f) * (1. - .55*scroll);
+  col += ring * .35 * mix(sc, vec3(1), .3);
+  col += fall * .12 * sc;
+  col += alert * NEED * .14 * (.5 + .5*sin(t*2.2)) * smoothstep(.35, 1., uv.y);
+  gl_FragColor = vec4(finish(col, uv), 1.);
+}`,
+// 2. Curtains
+`void main(){
+  vec2 uv = gl_FragCoord.xy / res;
+  float ax = res.x/res.y;
+  vec3 col = c3 * (.25 + .25*uv.y);
+  float ph = .035*(t + 1.5*te);
+  for (int i = 0; i < 4; i++){
+    float fi = float(i);
+    float depth = 1. - fi*.22;
+    vec2 q = vec2(uv.x*ax + pan*(.6 + depth*1.4) + scroll*.2, uv.y - scroll*(.25 + .5*depth));
+    float tq = touch.x*ax + pan*(.6 + depth*1.4) + scroll*.2;
+    float w = fbm(vec2(q.x*1.1 + fi*3.1, ph + fi*1.7));
+    float bend = touch.z * (q.x - tq) * exp(-pow((q.x - tq)*3., 2.)) * 6. * depth;
+    float x = q.x*(2.2 + fi*.7) + w*3.2 + bend;
+    float cp = .5 + .5*cos(x*3.14159);
+    float crest = pow(cp, 10.);
+    float hem = .5 - fi*.04 + .22*fbm(vec2(q.x*1.6 + fi*5., ph*1.3));
+    float v = smoothstep(hem, hem + .4, q.y) * smoothstep(1.45, .9, q.y);
+    float streak = .75 + .25*n(vec2(q.x*40., q.y*2. + fi));
+    vec3 lc = stateCol(even(fbm(vec2(q.x*.55 + fi*2.3, ph*.4 + fi))));
+    col += lc * (.18*cp + .85*crest) * v * streak * depth * .5;
+  }
+  vec2 tc = asp(tap.xy);
+  float ring = ringAt(asp(uv), tc, .9, 9.);
+  col += ring * .3 * c1;
+  col += alert * NEED * .1 * (.5 + .5*sin(t*2.2)) * smoothstep(.5, 1., uv.y);
+  col *= 1. - .45*scroll;
+  gl_FragColor = vec4(finish(col, uv), 1.);
+}`,
+// 3. Ink
+`void main(){
+  vec2 uv = gl_FragCoord.xy / res;
+  vec2 off = vec2(pan + scroll*.2, -scroll*1.2);
+  vec2 p = asp(uv)*1.7 + off;
+  vec2 tp = asp(touch.xy)*1.7 + off;
+  vec2 d = p - tp; float fall = exp(-dot(d,d)*3.) * touch.z;
+  p += vec2(-d.y, d.x) * fall * 1.1;
+  float a = .02*t + .05*te;
+  vec2 flow = vec2(cos(a/30.), sin(a/30.)) * 30.;
+  vec2 w1 = vec2(fbm(p*1.2 + flow), fbm(p*1.2 + vec2(3.1,7.7) + flow));
+  vec2 w2 = vec2(fbm(p*1.8 + 2.2*w1 + vec2(1.7,9.2) - flow*.6), fbm(p*1.8 + 2.2*w1 + vec2(8.3,2.8)));
+  float dens = fbm(p + 3.*w2 + flow*.5);
+  float fil = exp(-abs(dens - .52) * 38.);
+  vec3 sc = stateCol(even(w2.x));
+  vec3 col = mix(c3*.35, sc*.95, smoothstep(.38, .78, dens));
+  col += fil * .16 * mix(sc, vec3(1), .35);
+  vec2 cp = asp(tap.xy)*1.7 + off;
+  float r = length(p - cp);
+  float rad = .08 + sqrt(tap.z)*.45;
+  float drop = smoothstep(rad, rad*.45, r + (dens - .5)*.35) * exp(-tap.z*.35) * tap.w;
+  col = mix(col, sc*1.15, drop*.55);
+  col *= 1. - .5*scroll;
+  col += alert * NEED * .08 * (.5 + .5*sin(t*2.2)) * smoothstep(.4, 1., uv.y);
+  gl_FragColor = vec4(finish(col, uv), 1.);
+}`,
+// 4. Shallows
+`float caustic(vec2 uv, float tt){
+  vec2 p = mod(uv*6.28318, 6.28318) - 250.;
+  vec2 i = p; float c = 1., inten = .005;
+  for (int k = 0; k < 4; k++){
+    float s = tt * (1. - 3.5/float(k+1));
+    i = p + vec2(cos(s - i.x) + sin(s + i.y), sin(s - i.y) + cos(s + i.x));
+    c += 1. / length(vec2(p.x / (sin(i.x + s)/inten), p.y / (cos(i.y + s)/inten)));
+  }
+  c /= 4.; c = 1.17 - pow(c, 1.4);
+  return pow(abs(c), 8.);
+}
+void main(){
+  vec2 uv = gl_FragCoord.xy / res;
+  vec2 a = asp(uv);
+  vec2 ta = asp(touch.xy);
+  vec2 d = a - ta; float fall = exp(-dot(d,d)*22.) * touch.z;
+  a = ta + d * (1. - .45*fall);
+  vec2 ca = asp(tap.xy);
+  float ring = ringAt(a, ca, .55, 14.);
+  a += normalize(a - ca + 1e-4) * ring * .03;
+  float depth = scroll;
+  vec2 cu = a * (.55 + .35*depth) + vec2(pan*.5, -scroll*.6);
+  float tt = mod(.18*t + .25*te, 628.3) + 23.;
+  float c = caustic(cu, tt);
+  float c2v = caustic(cu*1.9 + 3.7, tt*1.15);
+  float light = mix(c*.8 + c2v*.25, (c + c2v)*.35, depth);
+  float rays = fbm(vec2(a.x*5. + a.y*1.4 + pan*2., t*.05)) * smoothstep(.2, 1., uv.y);
+  vec3 sc = stateCol(even(fbm(a*.9 + vec2(pan, -scroll) + t*.01)));
+  vec3 base = mix(c3*.5, sc*.55, smoothstep(.1, 1., uv.y));
+  vec3 col = base * (.7 + .5*rays);
+  col += mix(sc, vec3(.85, .95, 1.), .45) * light * (.5 - .3*depth) * (.6 + .6*uv.y);
+  col += fall * .15 * sc + ring * .25 * sc;
+  col += alert * NEED * .1 * (.5 + .5*sin(t*2.2)) * smoothstep(.4, 1., uv.y);
+  col *= 1. - .5*depth;
+  gl_FragColor = vec4(finish(col, uv), 1.);
+}`,
+// 5. Lanterns
+`void main(){
+  vec2 uv = gl_FragCoord.xy / res;
+  vec2 P = asp(uv);
+  float field = 0.; vec3 acc = vec3(0.);
+  for (int i = 0; i < 8; i++){
+    if (float(i) >= nAgents) break;
+    vec4 ag = agents[i];
+    vec2 d = P - ag.xy;
+    float r = ag.w;
+    float f = r*r / (dot(d,d) + .004);
+    if (ag.z > 1.5) f *= 1. + .55*(.5 + .5*sin(t*2.4));
+    field += f; acc += agentCol[i] * f;
+  }
+  vec3 lc = acc / max(field, 1e-3);
+  float glow = 1. - exp(-field*.5);
+  float body = smoothstep(.9, 3., field);
+  float haze = .8 + .4*fbm(P*2.2 + vec2(pan*.5, -scroll) + t*.03);
+  vec3 sc = stateCol(even(fbm(P*.8 + vec2(pan*.5, -scroll) + t*.02 + 7.)));
+  vec3 col = mix(c3, sc*.5, .35) * (.18 + .2*uv.y);
+  col += lc * (glow*.45 + body*.3) * haze;
+  vec2 ca = asp(tap.xy);
+  col += ringAt(P, ca, .7, 12.) * .3 * lc;
+  col *= 1. - .45*scroll;
+  gl_FragColor = vec4(finish(col, uv), 1.);
+}`,
+];
+
+const VERT = `attribute vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;
+
+const hex = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255);
+const mix3 = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+const BASE_C1 = hex('#6f95ec'), BASE_C2 = hex('#a8465e');
+const TEAL = hex('#5fd3c4'), ROSE = hex('#fb7185');
+const STATUS_COL = { idle: hex('#6f95ec').map((v) => v * 0.7), working: TEAL, needs: ROSE };
+
+const counts = { working: 2, needs: 1, idle: 1 };
+const EMPTY = [0.30, 0.32, 0.42];
+const shared = { c1: BASE_C1.slice(), energy: 0.5, alert: 0, share: [0.25, 0.5, 0.25], present: 1 };
+
+const SCENES = [
+  ['No agents', 0, 0, 0],
+  ['All need you', 0, 4, 0],
+  ['Most need you', 1, 3, 0],
+  ['Half and half', 2, 2, 0],
+  ['Mostly working', 5, 1, 1],
+  ['All working', 5, 0, 0],
+  ['Mixed', 3, 1, 2],
+  ['All idle', 0, 0, 4],
+];
+const sceneBox = document.getElementById('scenes');
+const sceneButtons = SCENES.map(([label, w, nd, id]) => {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = () => { counts.working = w; counts.needs = nd; counts.idle = id; syncControls(); rebuildAgents(); };
+  sceneBox.appendChild(b);
+  return b;
+});
+function syncControls() {
+  document.querySelectorAll('.stepper').forEach((el) => (el.querySelector('output').value = counts[el.dataset.key]));
+  sceneButtons.forEach((b, i) => {
+    const [, w, nd, id] = SCENES[i];
+    b.classList.toggle('on', counts.working === w && counts.needs === nd && counts.idle === id);
+  });
+}
+
+document.querySelectorAll('.stepper').forEach((el) => {
+  const key = el.dataset.key;
+  const [minus, plus] = el.querySelectorAll('button');
+  const out = el.querySelector('output');
+  const total = () => counts.working + counts.needs + counts.idle;
+  minus.onclick = () => { counts[key] = Math.max(0, counts[key] - 1); syncControls(); rebuildAgents(); };
+  plus.onclick = () => { if (total() < 8) counts[key]++; syncControls(); rebuildAgents(); };
+});
+syncControls();
+document.getElementById('showUi').onchange = (e) => {
+  document.querySelectorAll('.track, .tabbar, .dots').forEach((el) => (el.style.display = e.target.checked ? '' : 'none'));
+};
+
+// Agents for Lanterns: each keeps its own seed so changing a count doesn't reshuffle the rest.
+let agentList = [];
+function rebuildAgents() {
+  const want = [];
+  for (const k of ['needs', 'working', 'idle']) for (let i = 0; i < counts[k]; i++) want.push(k);
+  const next = want.map((status, i) => {
+    const old = agentList[i];
+    return {
+      status,
+      seed: old ? old.seed : Math.random() * 100,
+      x: old ? old.x : 0.3 + Math.random() * 0.4,
+      y: old ? old.y : 0.6 + Math.random() * 0.3,
+      col: old ? old.col : STATUS_COL[status].slice(),
+    };
+  });
+  agentList = next;
+}
+rebuildAgents();
+
+const PAGES = 3;
+const phones = VARIANTS.map((v, idx) => makePhone(v, idx));
+
+function makePhone(v, idx) {
+  const fig = document.createElement('figure');
+  fig.innerHTML = `
+    <div class="phone">
+      <canvas></canvas>
+      <div class="botfade"></div>
+      <div class="dots">${'<b></b>'.repeat(PAGES)}</div>
+      <div class="track">${Array.from({ length: PAGES }, (_, p) => `
+        <div class="page">${p === 0 ? '<div class="orb"></div>' : ''}${'<div class="panel"><i></i><i></i></div>'.repeat(p === 0 ? 6 : 8)}</div>`).join('')}
+      </div>
+      <div class="tabbar"></div>
+    </div>
+    <figcaption><b>${v.name}</b><span>${v.text}</span></figcaption>`;
+  document.getElementById('row').appendChild(fig);
+  const phone = fig.querySelector('.phone');
+  const canvas = fig.querySelector('canvas');
+  const track = fig.querySelector('.track');
+  const dots = [...fig.querySelectorAll('.dots b')];
+  const gl = canvas.getContext('webgl', { antialias: false, premultipliedAlpha: false });
+  const prog = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, COMMON + FRAGS[idx]]]) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(v.name, gl.getShaderInfoLog(s));
+    gl.attachShader(prog, s);
+  }
+  gl.linkProgram(prog); gl.useProgram(prog);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const U = {}; for (const n of ['t', 'te', 'scroll', 'pan', 'energy', 'alert', 'res', 'c1', 'c2', 'c3', 'touch', 'tap', 'agents', 'agentCol', 'nAgents', 'share', 'present']) U[n] = gl.getUniformLocation(prog, n);
+
+  const st = {
+    scroll: 0, scrollWant: 0, page: 0, pageWant: 0,
+    touch: [0.5, 0.5, 0], touchOn: false, tap: [0.5, 0.5, 99, 0],
+    drag: null,
+  };
+  const uvOf = (e) => { const r = phone.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, 1 - (e.clientY - r.top) / r.height]; };
+  phone.addEventListener('pointerdown', (e) => {
+    phone.setPointerCapture(e.pointerId);
+    const uv = uvOf(e);
+    st.drag = { x: e.clientX, y: e.clientY, axis: null, scroll0: st.scrollWant, page0: st.pageWant, moved: false, uv };
+    st.touchOn = true; st.touch[0] = uv[0]; st.touch[1] = uv[1];
+  });
+  phone.addEventListener('pointermove', (e) => {
+    const uv = uvOf(e);
+    st.touch[0] = uv[0]; st.touch[1] = uv[1];
+    const d = st.drag; if (!d) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.axis && Math.hypot(dx, dy) > 8) { d.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; d.moved = true; }
+    if (d.axis === 'y') st.scrollWant = Math.min(1, Math.max(0, d.scroll0 - dy / 400));
+    if (d.axis === 'x') { st.pageWant = Math.min(PAGES - 1, Math.max(0, d.page0 - dx / 300)); st.page = st.pageWant; }
+  });
+  const end = () => {
+    const d = st.drag; if (!d) return;
+    if (!d.moved) { st.tap = [d.uv[0], d.uv[1], 0, 1]; }
+    if (d.axis === 'x') st.pageWant = Math.round(st.pageWant);
+    st.drag = null; st.touchOn = false;
+  };
+  phone.addEventListener('pointerup', end);
+  phone.addEventListener('pointercancel', end);
+
+  return { gl, U, canvas, track, dots, st };
+}
+
+// Lantern motion: slow wander, a pull toward the finger, parallax on the page swipe.
+function stepAgents(dt, t, st, ax) {
+  const out = new Float32Array(32), cols = new Float32Array(24);
+  agentList.forEach((a, i) => {
+    const s = a.seed;
+    const hx = 0.5 + 0.38 * Math.sin(t * 0.07 + s) * Math.cos(t * 0.05 + s * 1.7);
+    const hy = 0.74 + 0.16 * Math.sin(t * 0.06 + s * 2.3);
+    let tx = hx, ty = hy;
+    if (st.touch[2] > 0.05) { tx = tx + (st.touch[0] - tx) * 0.75 * st.touch[2]; ty = ty + (st.touch[1] - ty) * 0.75 * st.touch[2]; }
+    const k = 1 - Math.exp(-dt * 1.6);
+    a.x += (tx - a.x) * k; a.y += (ty - a.y) * k;
+    a.col = mix3(a.col, STATUS_COL[a.status], 1 - Math.exp(-dt * 3));
+    const depth = 0.6 + (i % 3) * 0.25;
+    out[i * 4] = a.x * ax - st.page * 0.35 * depth;
+    out[i * 4 + 1] = a.y + st.scroll * 0.9 * depth;
+    out[i * 4 + 2] = a.status === 'needs' ? 2 : a.status === 'working' ? 1 : 0;
+    out[i * 4 + 3] = a.status === 'idle' ? 0.085 : 0.11;
+    cols.set(a.col, i * 3);
+  });
+  return [out, cols];
+}
+
+let last = performance.now(), T = 0, TE = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
+  // State drives the palette for every variant, eased so changes glide.
+  // Shares of each state, eased so the boundaries between colours slide.
+  const total = counts.working + counts.needs + counts.idle;
+  const want = total ? [counts.needs / total, counts.working / total, counts.idle / total] : [0, 0, 1];
+  const ek = 1 - Math.exp(-dt * 2);
+  shared.share = shared.share.map((v, i) => v + (want[i] - v) * ek);
+  shared.present += ((total ? 1 : 0) - shared.present) * ek;
+  // Speed follows the working share; with no agents the light almost stops.
+  shared.energy += ((total ? 0.15 + 0.85 * want[1] : -0.3) - shared.energy) * ek;
+  // The pulse grows with the share that needs you.
+  shared.alert += ((total ? Math.sqrt(want[0]) : 0) - shared.alert) * ek;
+  // The dark base is the average of the state colours, weighted by share.
+  const avg = [0, 1, 2].map((k) => shared.share[0] * ROSE[k] + shared.share[1] * TEAL[k] + shared.share[2] * BASE_C1[k]);
+  shared.c1 = mix3(EMPTY, avg, shared.present);
+  TE += shared.energy * dt;
+  const c3 = shared.c1.map((v) => v * 0.45);
+
+  for (const ph of phones) {
+    const { gl, U, canvas, st } = ph;
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    const w = Math.round(canvas.clientWidth * dpr * 0.75), h = Math.round(canvas.clientHeight * dpr * 0.75);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    gl.viewport(0, 0, w, h);
+    st.scroll += (st.scrollWant - st.scroll) * (1 - Math.exp(-dt * 6));
+    if (!st.drag) st.page += (st.pageWant - st.page) * (1 - Math.exp(-dt * 9));
+    st.touch[2] += ((st.touchOn ? 1 : 0) - st.touch[2]) * (1 - Math.exp(-dt * (st.touchOn ? 5 : 2.5)));
+    st.tap[2] += dt;
+    ph.track.style.transform = `translate(${-st.page * 300}px, ${-st.scroll * 400}px)`;
+    ph.dots.forEach((d, i) => d.classList.toggle('on', Math.round(st.page) === i));
+    const [ag, ac] = stepAgents(dt, T, st, 300 / 640);
+    gl.uniform1f(U.t, T); gl.uniform1f(U.te, TE); gl.uniform1f(U.scroll, st.scroll); gl.uniform1f(U.pan, st.page * 0.18);
+    gl.uniform1f(U.energy, shared.energy); gl.uniform1f(U.alert, shared.alert);
+    gl.uniform2f(U.res, w, h);
+    gl.uniform3fv(U.c1, shared.c1); gl.uniform3fv(U.c3, c3);
+    gl.uniform3fv(U.share, shared.share); gl.uniform1f(U.present, shared.present);
+    gl.uniform3fv(U.touch, st.touch); gl.uniform4fv(U.tap, st.tap);
+    gl.uniform4fv(U.agents, ag); gl.uniform3fv(U.agentCol, ac); gl.uniform1f(U.nAgents, agentList.length);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

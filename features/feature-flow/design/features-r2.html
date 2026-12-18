@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Features on the board, round 2</title>
+<style>
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-SemiBold.ttf"); font-weight: 600; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #050509; color: #e4e4fb; font: 14px/20px -apple-system, system-ui, sans-serif; padding: 28px 24px 80px; }
+svg { display: block; flex: none; }
+.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+h1 { font-size: 22px; font-weight: 600; }
+.lead { color: #a0a0aa; font-size: 14px; line-height: 20px; margin-top: 6px; max-width: 1060px; }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+.ctl .lbl { font-size: 13px; color: #a0a0aa; margin-right: 4px; }
+.ctl button { font: 500 13.5px system-ui; color: #ddd; background: #1a1a22; border: 1px solid #2a2a34; border-radius: 10px; height: 36px; padding: 0 14px; cursor: pointer; }
+.ctl button.on { background: #e9e7f3; color: #11121c; border-color: #e9e7f3; }
+.ctl .gap { width: 24px; }
+.about { color: #c9c7da; font-size: 13.5px; line-height: 19px; margin: 16px 0 0; max-width: 1060px; }
+.pair { display: flex; flex-wrap: wrap; gap: 32px; margin-top: 18px; align-items: flex-start; }
+.cap { font-size: 12.5px; color: #8a889f; margin-bottom: 8px; }
+/* ---------- desktop: hd-kanban in the hd-indigo theme ---------- */
+.win { --chrome: #12121f; --bg: #171728; --surface: #1e1e33; --raised: #262640; --popover: #24243c; --border: #ffffff12; --hover: #ffffff0e; --sel: #ffffff17; --input: #ffffff24; --fg: #e4e4fb; --muted: #a3a3c9; --dim: #6b6b94; --accent: #a78bfa; --blocked: #fb7185; --working: #5fd3c4; --done: #60a5fa; --stale: #e8b06a;
+  position: relative; width: 1080px; height: 680px; border: 1px solid #ffffff1c; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; font-size: 13px;
+  background: linear-gradient(#171728b3, #171728d9), url(../../../extras/herdr-app/mods/hd-kanban/sky/night.jpg) center/cover; }
+.win button { font: inherit; color: inherit; }
+.prow { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 24px; }
+.prow .grow { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; overflow: hidden; }
+.pp { height: 28px; padding: 0 12px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; background: none; border: 0; flex: none; white-space: nowrap; }
+.pp:hover { color: var(--fg); }
+.pp.on { background: var(--hover); color: var(--fg); }
+.btn { height: 28px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--raised); font-size: 12px; color: var(--fg); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
+.btn:hover { border-color: var(--dim); }
+.btn.primary { border-color: #a78bfa80; background: #a78bfa26; }
+.btn.danger { border-color: #fb718580; background: #fb718526; }
+.btn.ghost { width: 28px; padding: 0; justify-content: center; border-color: transparent; background: none; color: var(--dim); }
+.btn.ghost:hover { color: var(--fg); }
+.btn.text { border: 0; background: none; color: var(--dim); padding: 0 8px; }
+.btn.text:hover { color: var(--fg); background: var(--hover); }
+.vsw { display: flex; padding: 2px; gap: 2px; border-radius: 6px; background: var(--raised); border: 1px solid var(--border); flex: none; }
+.vsw button { height: 24px; padding: 0 12px; border-radius: 4px; border: 0; background: none; font-size: 12px; color: var(--muted); cursor: pointer; }
+.vsw button.on { background: var(--hover); color: var(--fg); }
+.dscroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 24px 24px; }
+.cols { display: flex; gap: 16px; height: 100%; }
+.well { width: 300px; flex: none; border-radius: 10px; overflow: hidden; background: #12121fc4; border: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
+.whd { height: 42px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; background: #1e1e33cc; border-bottom: 1px solid var(--border); }
+.whd b { font-size: 13px; font-weight: 600; }
+.cnt { height: 18px; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--hover); font-size: 11px; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; }
+.wbody { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; scrollbar-color: #ffffff1c transparent; }
+.dc { border-radius: 8px; background: var(--surface); border: 1px solid var(--border); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; flex: none; }
+.dc:hover { border-color: var(--dim); }
+.dc .t { font-size: 13px; line-height: 18px; max-height: 54px; overflow: hidden; }
+.dc .m { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--dim); white-space: nowrap; }
+.p0 { color: var(--blocked); } .p1 { color: #fbbf24; } .p2 { color: var(--accent); } .p3 { color: var(--muted); }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.tag { height: 20px; padding: 0 7px; border-radius: 4px; background: var(--hover); border: 1px solid var(--border); font-size: 11px; color: var(--muted); display: inline-flex; align-items: center; cursor: pointer; }
+.tag:hover { color: var(--fg); }
+.tag.on { color: var(--fg); border-color: #a78bfa80; }
+.also { font-size: 12px; color: var(--muted); display: flex; gap: 5px; align-items: center; }
+.st { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.st .d { width: 7px; height: 7px; border-radius: 50%; }
+.st.active { color: var(--muted); } .st.active .d { background: var(--working); }
+.st.left { color: var(--done); } .st.stale { color: var(--stale); } .st.none { color: var(--dim); }
+.empty-d { font-size: 12px; color: var(--dim); padding: 4px 4px; }
+/* D: drawer */
+.drawer { position: absolute; top: 48px; right: 0; bottom: 0; width: 340px; background: var(--popover); border-left: 1px solid var(--border); box-shadow: -20px 0 40px #00000055; display: flex; flex-direction: column; z-index: 5; }
+.drawer .dh { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--border); }
+.drawer .dh b { flex: 1; font-size: 13px; }
+.drawer .dl { flex: 1; overflow-y: auto; padding: 6px; }
+.drow { display: flex; gap: 8px; align-items: flex-start; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+.drow:hover { background: var(--hover); }
+.drow.on { background: var(--sel); }
+.drow .tx { flex: 1; min-width: 0; }
+.drow .tt { font-size: 13px; font-weight: 500; }
+.drow .sub { font-size: 12px; color: var(--dim); margin-top: 2px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.fchip { height: 28px; padding: 0 6px 0 10px; border-radius: 6px; border: 1px solid #a78bfa80; background: #a78bfa1f; font-size: 12px; display: inline-flex; gap: 6px; align-items: center; flex: none; }
+.fchip button { background: none; border: 0; color: var(--muted); cursor: pointer; display: grid; place-items: center; width: 18px; height: 18px; }
+.badge-d { height: 16px; min-width: 16px; padding: 0 5px; border-radius: 8px; background: #e8b06a33; color: var(--stale); font-size: 11px; display: inline-flex; align-items: center; justify-content: center; }
+/* card dialog */
+.veil { position: absolute; inset: 0; background: #0a0a14a6; z-index: 10; display: grid; place-items: center; }
+.dlg { width: 820px; height: 560px; border-radius: 12px; background: var(--popover); border: 1px solid var(--border); box-shadow: 0 30px 60px #0008; display: flex; flex-direction: column; overflow: hidden; }
+.dlg .hero { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 20px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+.dlg .hero .grow { flex: 1; }
+.dlg .body { flex: 1; min-height: 0; display: flex; }
+.dlg .main { flex: 1; min-width: 0; padding: 14px 20px 20px; display: flex; flex-direction: column; gap: 12px; }
+.dlg .ttl { font-size: 19px; font-weight: 600; line-height: 26px; }
+.lbl2 { font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: .02em; display: flex; gap: 6px; align-items: center; }
+.dlg .desc { min-height: 200px; border-radius: 8px; border: 1px solid var(--border); background: #171728b3; padding: 10px 12px; color: var(--dim); font-size: 13px; }
+.dlg .side { width: 268px; flex: none; padding: 16px; display: flex; flex-direction: column; gap: 20px; background: #12121f80; border-left: 1px solid var(--border); overflow-y: auto; }
+.seg2 { display: flex; flex-wrap: wrap; gap: 4px; }
+.seg2 span { height: 26px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--border); font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; }
+.seg2 span.on { color: var(--fg); border-color: #a78bfa80; background: #a78bfa26; }
+.flink { display: flex; align-items: center; gap: 8px; padding: 7px 4px 7px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); }
+.flink .tx { flex: 1; min-width: 0; }
+.flink .tt { font-size: 12.5px; }
+.flink .sub { font-size: 11.5px; color: var(--dim); }
+.pick { border-radius: 8px; border: 1px solid var(--border); background: var(--bg); padding: 4px; display: flex; flex-direction: column; }
+.pick label { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.pick label:hover { background: var(--hover); }
+.pick .bx { width: 14px; height: 14px; margin-top: 2px; border-radius: 4px; border: 1.5px solid var(--dim); flex: none; display: grid; place-items: center; }
+.pick .bx.on { background: var(--accent); border-color: var(--accent); color: #12121f; }
+.pick .tt { font-size: 12.5px; }
+.pick .sub { font-size: 11.5px; color: var(--dim); }
+.pop { position: absolute; z-index: 12; width: 300px; border-radius: 10px; background: var(--popover); border: 1px solid #ffffff1f; box-shadow: 0 20px 40px #0009; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.pop .tt { font-size: 13px; font-weight: 600; }
+.pop p { font-size: 12px; color: var(--muted); line-height: 17px; }
+.fld { display: flex; flex-direction: column; gap: 4px; }
+.fld span { font-size: 11px; color: var(--muted); }
+.fld input { height: 32px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--input); background: var(--bg); color: var(--fg); font: 13px system-ui; outline: none; }
+.fld input:focus { border-color: var(--accent); }
+.err { font-size: 12px; color: var(--blocked); }
+.row-end { display: flex; gap: 8px; justify-content: flex-end; }
+/* ---------- phone: round 29 and 32 ---------- */
+.phone { --needs: #f0849a; --stalled: #e8b06a; --read: #86aaf0; --running: #72d0c2; --text: #f1eff8; --muted: #c9c7da; --dim: #a3a1b8; --faint: #8a889f; --card: rgba(17,18,30,.96); --spring: cubic-bezier(.34,1.3,.5,1);
+  font-family: Geist, system-ui, sans-serif; color: var(--text); width: 360px; height: 760px; border-radius: 42px; overflow: hidden; position: relative; background: #0b0c14; box-shadow: 0 0 0 9px #101015, 0 0 0 10px #2c2c36; flex: none; }
+.phone button { font-family: Geist, system-ui, sans-serif; }
+.glow { position: absolute; inset: 0 0 auto 0; height: 320px; background: radial-gradient(120% 80% at 30% -10%, rgba(111,149,236,.30), transparent 60%), radial-gradient(90% 60% at 90% 0%, rgba(168,70,94,.20), transparent 60%); pointer-events: none; }
+.ppage { position: absolute; inset: 0; display: flex; flex-direction: column; padding-top: 34px; }
+.khd { position: relative; z-index: 2; display: flex; gap: 8px; padding: 0 14px; align-items: center; flex: none; }
+.kchip { display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 10px 0 7px; border-radius: 12px; background: var(--card); border: 0; color: var(--text); font: 600 15px Geist; flex: 0 1 auto; min-width: 0; margin-right: auto; }
+.kid { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: rgba(255,255,255,.1); font: 700 12px Geist; flex: none; }
+.kchip .i { stroke: var(--dim); width: 16px; height: 16px; }
+.ksbtn { width: 46px; height: 46px; flex: none; border-radius: 12px; border: 0; background: var(--card); color: var(--text); display: grid; place-items: center; cursor: pointer; position: relative; }
+.ksbtn .i { width: 19px; height: 19px; }
+.ksbtn.on { background: #e9e7f3; color: #11121c; }
+.ksbtn .bd { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--stalled); box-shadow: 0 0 0 2px #11121e; }
+.ktabs { position: relative; z-index: 2; display: flex; padding: 12px 14px 8px; flex: none; }
+.ktab { flex: 1; text-align: left; border: 0; background: none; color: var(--dim); padding: 6px 2px 9px; border-bottom: 2px solid rgba(255,255,255,.06); cursor: pointer; }
+.ktab .nm { display: flex; align-items: center; gap: 7px; font: 600 15px Geist; white-space: nowrap; }
+.ktab .nm i { width: 9px; height: 9px; border-radius: 5px; background: var(--kc); }
+.ktab .ct { display: block; font-size: 12.5px; color: var(--faint); margin-top: 3px; padding-left: 16px; }
+.ktab.on { color: var(--text); border-color: var(--kc); }
+.pscroll { position: relative; z-index: 1; flex: 1; min-height: 0; overflow-y: auto; padding: 6px 14px 110px; scrollbar-width: none; }
+.pscroll::-webkit-scrollbar { display: none; }
+.k2 { background: var(--card); border-radius: 12px; margin-bottom: 8px; padding: 13px 15px; cursor: pointer; }
+.k2 .t { font-size: 15px; font-weight: 500; line-height: 20px; }
+.k2 .m { margin-top: 4px; font-size: 12.5px; color: var(--faint); }
+.k2 .m::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 4px; background: var(--kc, var(--faint)); margin-right: 7px; vertical-align: 1px; }
+.k2 .pri.urgent { color: var(--text); font-weight: 600; }
+.k2 .ft { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.ptag { font: 500 12px Geist; padding: 3px 8px; border-radius: 7px; background: rgba(255,255,255,.08); color: var(--muted); cursor: pointer; }
+.ptag.on { background: rgba(255,255,255,.2); color: var(--text); }
+.k2 .al { margin-top: 6px; font-size: 12.5px; color: var(--dim); }
+.pempty { border-radius: 12px; background: var(--card); padding: 14px 16px; font-size: 14px; color: var(--dim); }
+.pst { display: inline-flex; align-items: center; gap: 5px; }
+.pst .d { width: 7px; height: 7px; border-radius: 50%; background: var(--running); }
+.pst.left { color: var(--read); font-weight: 600; } .pst.stale { color: var(--stalled); font-weight: 600; } .pst.none { color: var(--faint); }
+.pst .i { width: 13px; height: 13px; }
+/* phone D */
+.pfilter { position: relative; z-index: 2; margin: 10px 14px 0; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 12px; background: #e9e7f3; color: #11121c; flex: none; }
+.pfilter .tx { flex: 1; min-width: 0; }
+.pfilter b { display: block; font: 600 14px Geist; line-height: 19px; }
+.pfilter span { font-size: 12px; color: #55536a; }
+.pfilter button { width: 34px; height: 34px; border: 0; border-radius: 9px; background: rgba(0,0,0,.08); color: #11121c; display: grid; place-items: center; cursor: pointer; }
+/* dock */
+.dock { position: absolute; left: 0; right: 0; bottom: 16px; z-index: 6; display: flex; justify-content: center; gap: 10px; pointer-events: none; }
+.botfade { position: absolute; left: 0; right: 0; bottom: 0; height: 110px; z-index: 5; pointer-events: none; background: linear-gradient(rgba(11,12,20,0), #0b0c14 60%); }
+.pager { pointer-events: auto; position: relative; display: flex; height: 48px; padding: 4px; border-radius: 24px; background: rgba(17,18,30,.96); border: 1px solid rgba(255,255,255,.08); }
+.pager span { width: 56px; display: grid; place-items: center; color: var(--dim); border-radius: 20px; }
+.pager span.on { color: var(--text); background: rgba(255,255,255,.12); }
+.pager .i { width: 22px; height: 22px; stroke-width: 1.75; }
+.plus { pointer-events: auto; width: 48px; height: 48px; border-radius: 24px; background: #e9e7f3; color: #11121c; display: grid; place-items: center; }
+.plus .i { width: 22px; height: 22px; stroke-width: 2.4; }
+/* sheet */
+.nsheet { position: absolute; inset: 0; z-index: 8; background: rgba(6,7,12,.6); }
+.nsheet .sh { position: absolute; left: 0; right: 0; bottom: 0; max-height: 86%; overflow-y: auto; border-radius: 20px 20px 0 0; background: #12131f; border-top: 1px solid rgba(255,255,255,.08); padding: 10px 18px 26px; scrollbar-width: none; animation: up .38s var(--spring); }
+@keyframes up { from { transform: translateY(100%); } }
+.grab { width: 40px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.2); margin: 0 auto 12px; }
+.cdh { font-size: 12.5px; color: var(--faint); }
+.sh h3 { font: 600 20px Geist; line-height: 26px; margin: 4px 0 6px; }
+.crow { padding: 10px 0; border-top: 1px solid rgba(255,255,255,.07); }
+.crow .cl { font-size: 12px; color: var(--faint); margin-bottom: 6px; }
+.pseg { display: flex; flex-wrap: wrap; gap: 6px; }
+.pseg span { height: 36px; padding: 0 13px; border-radius: 9px; border: 1.5px solid transparent; background: rgba(255,255,255,.06); font: 500 13.5px Geist; display: inline-flex; align-items: center; }
+.pseg span.on { border-color: rgba(255,255,255,.55); background: rgba(255,255,255,.1); }
+.pfrow { display: flex; align-items: center; gap: 10px; padding: 9px 0; }
+.pfrow + .pfrow { border-top: 1px solid rgba(255,255,255,.05); }
+.pfrow .tx { flex: 1; min-width: 0; }
+.pfrow b { display: block; font: 500 15px Geist; line-height: 20px; }
+.pfrow .s1 { font-size: 12.5px; color: var(--faint); margin-top: 2px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.pck { width: 24px; height: 24px; border-radius: 7px; border: 1.5px solid rgba(255,255,255,.25); display: grid; place-items: center; flex: none; }
+.pck.on { background: #e9e7f3; border-color: #e9e7f3; color: #11121c; }
+.pck .i { width: 15px; height: 15px; stroke-width: 2.6; }
+.pbtn { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; margin-top: 10px; height: 46px; border: 0; border-radius: 12px; background: rgba(255,255,255,.07); color: var(--text); font: 500 14.5px Geist; cursor: pointer; }
+.pbtn.go { background: #e9e7f3; color: #11121c; font-weight: 600; }
+.pbtn.warn { background: rgba(240,132,154,.16); color: var(--needs); }
+.pin { display: block; width: 100%; height: 46px; margin-top: 6px; padding: 0 14px; border-radius: 12px; border: 1.5px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04); color: var(--text); font: 15px Geist; outline: none; }
+.pin:focus { border-color: rgba(255,255,255,.45); }
+.pl { font-size: 12px; color: var(--faint); margin-top: 12px; }
+.perr { font-size: 12.5px; color: var(--needs); margin-top: 8px; }
+.ptxt { font-size: 14px; line-height: 20px; color: var(--muted); margin: 6px 0 4px; }
+.pcounts { display: flex; gap: 8px; }
+.pcounts div { flex: 1; border-radius: 10px; background: rgba(255,255,255,.05); padding: 8px 10px; }
+.pcounts b { display: block; font: 600 18px Geist; }
+.pcounts span { font-size: 12px; color: var(--faint); }
+.foot { margin-top: 28px; font-size: 12.5px; line-height: 18px; color: #8a889f; max-width: 1060px; }
+
+/* ---------- round 2 ---------- */
+.win { position: relative; }
+.st.stale { color: var(--fg); } .st.stale .i { color: var(--muted); }
+.st .i { width: 13px; height: 13px; }
+.badge-d { background: #e4e4fb26; color: var(--fg); }
+.dc { position: relative; }
+.dc .bar { position: absolute; left: -1px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; display: flex; flex-direction: column; gap: 2px; }
+.dc .bar i { flex: 1; border-radius: 2px; background: var(--c); }
+.fdot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; display: inline-block; }
+.dc .m .fdot { cursor: pointer; }
+.dc .m .fdot.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--c); }
+.fcount { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; border-radius: 4px; padding: 0 4px; margin-left: -4px; }
+.fcount:hover { color: var(--fg); background: var(--hover); }
+.fline { display: flex; flex-wrap: wrap; gap: 2px 4px; align-items: center; font-size: 12px; color: var(--muted); }
+.fline .i { color: var(--dim); margin-right: 2px; }
+.fline a { cursor: pointer; } .fline a:hover { color: var(--fg); text-decoration: underline; }
+.fline a.on { color: var(--fg); }
+.cmenu { position: absolute; z-index: 7; min-width: 220px; border-radius: 8px; background: var(--popover); border: 1px solid #ffffff1f; box-shadow: 0 16px 32px #0009; padding: 4px; }
+.cmenu .h { font-size: 11px; color: var(--dim); padding: 6px 8px 4px; }
+.cmenu .r { padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
+.cmenu .r:hover { background: var(--hover); }
+/* feature list, shared by drawer, dock and popover */
+.flist2 { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; scrollbar-width: thin; scrollbar-color: #ffffff1c transparent; }
+.sec { font-size: 11px; font-weight: 600; color: var(--muted); padding: 10px 10px 4px; display: flex; gap: 6px; align-items: center; }
+.sec .n { font-weight: 400; color: var(--dim); }
+.drow .acts { display: flex; gap: 6px; margin-top: 8px; }
+.drow .acts .btn { height: 24px; padding: 0 9px; font-size: 11.5px; }
+.drow.look { background: #ffffff08; }
+.drow .fdot { margin-top: 5px; }
+.dfoot { flex: none; border-top: 1px solid var(--border); padding: 6px; }
+.arow { display: flex; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); margin: 0 4px 6px; }
+.arow .tx { flex: 1; min-width: 0; }
+.arow .tt { font-size: 12.5px; }
+.arow .sub { font-size: 11.5px; color: var(--dim); margin-top: 1px; }
+.dpanel { width: 268px; flex: none; border-radius: 10px; background: #12121fc4; border: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
+.dpanel .dh, .fpop .dh { height: 42px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--border); }
+.dpanel .dh b, .fpop .dh b { flex: 1; font-size: 13px; }
+.fpop { position: absolute; top: 44px; right: 150px; width: 340px; max-height: 560px; z-index: 6; border-radius: 10px; background: var(--popover); border: 1px solid #ffffff1f; box-shadow: 0 20px 40px #0009; display: flex; flex-direction: column; }
+.lookbar { flex: none; margin: 0 24px 10px; border-radius: 10px; background: #12121fc4; border: 1px solid var(--border); }
+.lookbar .lr { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; font-size: 12.5px; }
+.lookbar .lr + .lr { border-top: 1px solid var(--border); }
+.lookbar .lr .tx { flex: 1; min-width: 0; color: var(--muted); }
+.lookbar .lr .tx b { color: var(--fg); font-weight: 500; }
+.lookbar .lr > .i { color: var(--muted); }
+.lookbar .lr.left > .i { color: var(--done); }
+/* phone round 2 */
+.pst.stale { color: var(--text); font-weight: 500; } .pst.stale .i { color: var(--dim); }
+.ksbtn .bd { background: #e9e7f3; }
+.ksbtn .nb { position: absolute; top: 4px; right: 4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #e9e7f3; color: #11121c; font: 600 11px Geist; display: grid; place-items: center; box-shadow: 0 0 0 2px #11121e; }
+.kchip > span:not(.kid) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ksbtn.wide { width: auto; padding: 0 13px; display: flex; gap: 7px; align-items: center; font: 500 14px Geist; }
+.ksbtn.wide .n { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e9e7f3; color: #11121c; font: 600 11px Geist; display: grid; place-items: center; }
+.ksbtn.wide.on .n { background: #11121c; color: #e9e7f3; }
+.k2 { position: relative; overflow: hidden; }
+.k2 .bar { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; display: flex; flex-direction: column; gap: 2px; }
+.k2 .bar i { flex: 1; background: var(--c); }
+.k2 .fd { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: 0; }
+.k2 .fd .fdot { width: 8px; height: 8px; }
+.k2 .fl { margin-top: 6px; font-size: 12.5px; color: var(--dim); line-height: 17px; }
+.k2 .fl a.on { color: var(--text); }
+.pfilter2 { position: relative; z-index: 2; margin: 10px 14px 0; display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 15px; border-radius: 12px; background: var(--card); flex: none; overflow: hidden; }
+.pfilter2 .lb { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c); }
+.pfilter2 .tx { flex: 1; min-width: 0; }
+.pfilter2 b { display: block; font: 600 14.5px Geist; line-height: 19px; }
+.pfilter2 span { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--faint); margin-top: 1px; }
+.pfilter2 button { width: 36px; height: 36px; border: 0; border-radius: 9px; background: rgba(255,255,255,.07); color: var(--text); display: grid; place-items: center; cursor: pointer; flex: none; }
+.pfilter3 { position: relative; z-index: 2; padding: 10px 16px 0; flex: none; }
+.pfilter3 .lbl { display: flex; align-items: center; font-size: 12.5px; color: var(--faint); }
+.pfilter3 .lbl button { margin-left: auto; border: 0; background: none; color: var(--dim); font: 500 13.5px Geist; cursor: pointer; padding: 2px 0; }
+.pfilter3 b { display: block; font: 600 17px Geist; line-height: 22px; margin-top: 2px; }
+.pfh2 { position: relative; z-index: 2; padding: 2px 16px 0; flex: none; }
+.pfh2 h2 { font: 600 22px Geist; line-height: 27px; letter-spacing: -.2px; }
+.pfh2 .s1 { font-size: 12.5px; color: var(--faint); margin-top: 4px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.plook { position: relative; z-index: 2; margin: 10px 14px 0; padding: 11px 10px 11px 14px; border-radius: 12px; background: var(--card); border: 1px solid rgba(255,255,255,.1); display: flex; align-items: center; gap: 10px; flex: none; cursor: pointer; }
+.plook .tx { flex: 1; min-width: 0; }
+.plook b { display: block; font: 600 14.5px Geist; line-height: 19px; }
+.plook span { display: block; font-size: 12.5px; color: var(--faint); margin-top: 2px; }
+.plook .i { color: var(--dim); width: 18px; height: 18px; }
+.psec { font-size: 12px; color: var(--faint); margin: 16px 0 2px; display: flex; gap: 6px; }
+.psec:first-of-type { margin-top: 8px; }
+.pacts { display: flex; gap: 8px; margin-top: 8px; }
+.pacts button { flex: 1; height: 40px; border: 0; border-radius: 10px; background: rgba(255,255,255,.08); color: var(--text); font: 500 14px Geist; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.pfrow .more { width: 36px; height: 36px; border: 0; border-radius: 9px; background: none; color: var(--dim); display: grid; place-items: center; cursor: pointer; flex: none; }
+.pfrow .fdot { width: 10px; height: 10px; margin-top: 6px; align-self: flex-start; }
+.ppanel { border-radius: 12px; background: rgba(255,255,255,.04); margin-top: 8px; }
+.parow { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
+.parow + .parow { border-top: 1px solid rgba(255,255,255,.06); }
+.parow .tx { flex: 1; min-width: 0; }
+.parow b { display: block; font: 500 15px Geist; line-height: 21px; }
+.parow span { font-size: 12.5px; color: var(--faint); }
+.parow button { height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: rgba(255,255,255,.08); color: var(--text); font: 500 14px Geist; cursor: pointer; flex: none; }
+.plink { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 14px; padding: 12px 2px; border: 0; border-top: 1px solid rgba(255,255,255,.07); background: none; color: var(--muted); font: 500 14.5px Geist; cursor: pointer; text-align: left; }
+.plink .n { color: var(--faint); font-weight: 400; }
+.plink .i { margin-left: auto; color: var(--dim); }
+.sh .shback { border: 0; background: none; color: var(--dim); font: 500 14px Geist; display: flex; align-items: center; gap: 4px; cursor: pointer; padding: 2px 0; margin-bottom: 2px; }
+.note { font-size: 12.5px; line-height: 18px; color: var(--faint); margin-top: 8px; }
+.dnote { font-size: 11.5px; line-height: 16px; color: var(--dim); margin-top: 6px; }
+.choices { margin-top: 14px; max-width: 1060px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 24px; font-size: 13px; line-height: 19px; color: #c9c7da; }
+.choices b { color: #e4e4fb; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Features on the board, round 2</h1>
+<p class="lead">Four takes on direction D: feature tags on cards that filter when clicked, and a list of features that marks the ones needing a look. Each shows the desktop (hd-kanban) and the phone. The cards are the real MC board, read from the kanban server on 2026-12-18. Click cards, tags and features. Change a card's features, make a feature, close one out, archive one and restore it. Changes stay in this page, and switching variants starts again from the board as it is.</p>
+<div class="ctl" id="ctl"></div>
+<p class="about" id="about"></p>
+<div class="choices" id="choices"></div>
+<div class="pair" id="out"></div>
+<p class="foot">The four states, in every variant. Active has open cards and shows how many. Nothing left means every card is done; it needs a look and offers Close out and Archive. Stale means open cards and no activity for 7 days; it needs a look too. No cards yet is a feature nobody has linked a card to; it is listed last and never flagged.<br><br>
+Stale is not amber anywhere, because amber already means High priority. It reads as a clock icon and the words "No activity for 9 days" in the normal text colour, and it sits under Needs a look. The markers on the Features buttons are white for the same reason. Nothing left keeps the blue that both views use for done.<br><br>
+Close out makes a To do card "Close out features/&lt;slug&gt;/" in that feature. The card offers the usual Start agent, and the feature counts as Active until the card is done.<br><br>
+Archived features are the three folders closed out on 18 December, from features/ARCHIVE.md. Last activity is the latest card change; the mock read only the board, so notes aren't counted. The preview finishes MC-15, MC-16, MC-25, MC-44 and MC-45, which leaves nothing in Phone app and bridge, and makes Phone redesign quiet for 9 days.</p>
+
+<script>
+// ---------- real data: GET /projects/MC on 2026-12-18 ----------
+const CARDS = [
+  ['MC-15','Decide on Firebase for phone notifications','todo',2,null],
+  ['MC-16','Notifications: needs you and finished','todo',2,null],
+  ['MC-25',"Phone: read OpenCode's permission prompt",'todo',3,null],
+  ['MC-36','Phone redesign: integrate, check against the mock, full type check and tests','todo',1,null],
+  ['MC-37','Phone redesign: decide on the old Inbox, Spaces and Usage screens','todo',3,null],
+  ['MC-38','Phone redesign: docs for the new screens and callouts through kanban.request','todo',2,null],
+  ['MC-39','Phone redesign phase 2: stalled detection for interrupted and hung agents','todo',2,null],
+  ['MC-40','Phone redesign phase 3: management of spaces, tabs and machines','todo',3,null],
+  ['MC-52','Restart the live kanban server on schema version 5 (this Mac and david-desktop)','todo',1,null],
+  ['MC-54','Phone: checkboxes for multi-select decisions','todo',2,null],
+  ['MC-30','Phone redesign: shell with three pages, dock, + sheet and Aurora','prog',1,'t94'],
+  ['MC-31','Phone redesign: Home, callouts store and callout views','prog',1,'t94'],
+  ['MC-33','Phone redesign: Kanban page with machine menu, search and card sheet','prog',1,'t94'],
+  ['MC-35','Links in callouts and questions open the File or Web screen','prog',2,'t94'],
+  ['MC-32','Phone redesign: Environments page','prog',1,'t94'],
+  ['MC-34','Desktop Kanban search in hd-kanban','prog',2,'t94'],
+  ['MC-41','Phone: Agents page laid out like Kanban (colour bar as tabs)','prog',1,'t94'],
+  ['MC-42','Phone: web screen in the redesign look','prog',2,'t94'],
+  ['MC-43','Phone: + sheet New agent and New card as forms in the sheet','prog',1,'t94'],
+  ['MC-44','New space: bridge method, contract and phone form','prog',1,'t94'],
+  ['MC-45','Phone: voice input in the agent chat composer','prog',1,'t94'],
+  ['MC-46','Phone: Callouts page with lanes, icon dock, Agents without callouts','prog',1,'t94'],
+  ['MC-47','Phone: add a machine from the + sheet and Environments','prog',0,'t94'],
+  ['MC-1','Phone design: Valley, with New asking for the machine first','done',null,null],
+  ['MC-2','Repo rule: every feature works on desktop and phone','done',null,null],
+  ['MC-3','Bridge: the server on the Mac that the phone talks to','done',null,null],
+  ['MC-4','Chat readers for Claude, Codex and OpenCode','done',null,null],
+  ['MC-5','App data layer: several machines, reconnecting, unsent messages','done',1,'t5z'],
+  ['MC-6','App project and the shared Valley pieces','done',1,'t60'],
+  ['MC-17','Install script: set up and start the bridge on Mac and Linux','done',2,'t78'],
+  ['MC-10','Screen: Inbox','done',1,'t73'],
+  ['MC-14','Screens: Spaces and Usage','done',2,'t77'],
+  ['MC-12','Screen: New agent','done',2,'t76'],
+  ['MC-9','Screen: pairing and machines','done',1,'t72'],
+  ['MC-11','Screen: Agent, with chat, message box and terminal','done',1,'t74'],
+  ['MC-24','Desktop: Pair a phone, with a QR code and a typed code','done',1,'t7c'],
+  ['MC-7','Run the bridge on this Mac over Tailscale','done',1,null],
+  ['MC-13','Screen: Kanban','done',2,'t75'],
+  ['MC-19','Docs for the phone app and the bridge','done',2,null],
+  ['MC-20','Commit the phone work','done',2,null],
+  ['MC-8','Try typing on the phone','done',1,null],
+  ['MC-21','Desktop: try the three Kanban views','done',2,'t7v'],
+  ['MC-26',"Phone chat redraws constantly while an agent works",'done',null,null],
+  ['MC-27','Usage: refresh when the phone asks, sections by machine with filter chips','done',null,null],
+  ['MC-28',"Phone chat: file links, local web links, spacing v3, folded agent messages, new lines",'done',null,null],
+  ['MC-29',"Phone: chat view while a conversation isn't written yet; model choice in New",'done',null,null],
+  ['MC-48','Contract: multi-select on decision callouts','done',1,null],
+  ['MC-49','Kanban server: multi-select on decision callouts','done',1,null],
+  ['MC-50','Ask hook: shared script for native question tools','done',1,null],
+  ['MC-51','Ask hook: install for Claude, Codex and Antigravity','done',1,null],
+  ['MC-55','Ask hook: try each harness live','done',2,null],
+  ['MC-53','Desktop Inbox: checkboxes for multi-select decisions','done',2,null],
+].map(([id, t, col, p, ag]) => ({ id, t, col, p, ag }));
+const num = (id) => +id.slice(3);
+const range = (a, b) => CARDS.filter(c => num(c.id) >= a && num(c.id) <= b).map(c => c.id);
+let FEATURES = [
+  { slug: 'phone-redesign', title: 'Phone redesign', cards: range(30, 47), last: '18 hours ago' },
+  { slug: 'mobile', title: 'Phone app and bridge', cards: [...range(1, 29), 'MC-44', 'MC-45'], last: '19 hours ago' },
+  { slug: 'feature-flow', title: 'Feature flow', cards: [] },
+  { slug: 'callouts', title: 'Callouts', cards: [] },
+  { slug: 'kanban', title: 'Kanban server', cards: [] },
+  { slug: 'herdr-redesign', title: 'Herdr redesign', cards: [] },
+  { slug: 'inbox-columns', title: 'Inbox columns', cards: [] },
+  { slug: 'ask-via-callouts', title: 'Ask via callouts', cards: range(48, 55), last: '13 minutes ago' },
+];
+const PREVIEW_DONE = ['MC-15', 'MC-16', 'MC-25', 'MC-44', 'MC-45'];
+
+const COLS = [['todo', 'To do'], ['prog', 'In progress'], ['done', 'Done']];
+const PCOL = { todo: '#9aa3ba', prog: '#72d0c2', done: '#e9e7f3' };
+const PRI = ['Urgent', 'High', 'Normal', 'Low'];
+const PRK = ['urgent', 'high', 'normal', 'low'];
+
+// ---------- icons ----------
+const P = {
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  done: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.8-5.2"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  left: '<path d="m15 18-6-6 6-6"/>',
+  right: '<path d="m9 18 6-6-6-6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 13 9 5 9-5"/>',
+  archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>',
+  agents: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/>',
+  callouts: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+  envs: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  kanban: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/>',
+};
+const ic = (k, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24">${P[k]}</svg>`;
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+
+// Closed out on 18 December (features/ARCHIVE.md), titles from their old PLAN.md files.
+FEATURES.push(
+  { slug: 'kanban-agents', title: 'Kanban for agents', cards: [], archived: '18 December' },
+  { slug: 'kanban-views', title: 'Kanban views: priority and dependencies', cards: [], archived: '18 December' },
+  { slug: 'how-i-work', title: 'How I work', cards: [], archived: '18 December' },
+);
+// Colour marks, used by variant 2 only. None of them is amber, rose, teal or the done blue.
+const MARKS = { 'phone-redesign': '#86c98a', 'mobile': '#67c3d6', 'ask-via-callouts': '#d58fe0', 'feature-flow': '#a78bfa', 'callouts': '#b5c46a', 'kanban': '#8f9cf0', 'herdr-redesign': '#b7b7c9', 'inbox-columns': '#e9e7f3' };
+const SPARE = ['#c3a6f0', '#9ad7c9', '#d9b8e8'];
+const markOf = (f) => MARKS[f.slug] || SPARE[FEATURES.indexOf(f) % SPARE.length];
+Object.assign(P, {
+  closeout: '<path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z"/><path d="m9 14 2 2 4-4"/>',
+  restore: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+});
+
+// ---------- state ----------
+const S = { v: '1', preview: true };
+function reset() {
+  Object.assign(S, { f: null, pf: null, col: 1, card: null, pop: null, sheet: null, panel: false, darch: false, cmenu: null, err: '', perr: '', pickOpen: false, pconfirm: false, pback: null });
+  S.panel = S.v === '2';
+}
+reset();
+let nextCard = 56;
+// Each variant starts from the same data, so they can be compared.
+const START = JSON.stringify({ c: CARDS.length, f: FEATURES });
+function resetData() { const x = JSON.parse(START); CARDS.length = x.c; FEATURES = x.f; nextCard = 56; }
+
+const card = (id) => CARDS.find(c => c.id === id);
+const colOf = (c) => S.preview && PREVIEW_DONE.includes(c.id) ? 'done' : c.col;
+const live = () => FEATURES.filter(f => !f.archived);
+const archivedList = () => FEATURES.filter(f => f.archived);
+const feat = (slug) => FEATURES.find(f => f.slug === slug);
+const featsOf = (id) => live().filter(f => f.cards.includes(id));
+const openOf = (f) => f.cards.filter(id => colOf(card(id)) !== 'done');
+const quiet = (f) => S.preview && f.slug === 'phone-redesign' && !f.touched;
+function stateOf(f) {
+  if (!f.cards.length) return 'none';
+  if (!openOf(f).length) return 'left';
+  if (quiet(f)) return 'stale';
+  return 'active';
+}
+const RANK = { left: 0, stale: 1, active: 2, none: 3 };
+const ordered = () => live().map((f, i) => [f, i]).sort((a, b) => RANK[stateOf(a[0])] - RANK[stateOf(b[0])] || a[1] - b[1]).map(x => x[0]);
+const cardsWord = (n) => n === 1 ? '1 card' : `${n} cards`;
+const needsLook = () => live().filter(f => ['left', 'stale'].includes(stateOf(f)));
+const lastOf = (f) => f.touched ? 'just now' : f.last;
+
+// One wording for a feature's state on both screens.
+function stateText(f) {
+  const s = stateOf(f), n = openOf(f).length;
+  if (s === 'none') return 'No cards yet';
+  if (s === 'left') return 'Nothing left';
+  if (s === 'stale') return 'No activity for 9 days';
+  return `${n} open`;
+}
+const mark = (s) => s === 'left' ? ic('done') : s === 'stale' ? ic('clock') : s === 'active' ? '<i class="d"></i>' : '';
+const dState = (f) => `<span class="st ${stateOf(f)}">${mark(stateOf(f))}${stateText(f)}</span>`;
+const pState = (f) => `<span class="pst ${stateOf(f)}">${mark(stateOf(f))}${stateText(f)}</span>`;
+// The line under the state: last activity, except when stale says it already.
+const lastLine = (f) => !f.cards.length || stateOf(f) === 'stale' ? '' : `Last activity ${lastOf(f)}`;
+const inFeature = (slug) => (c) => !slug || feat(slug)?.cards.includes(c.id);
+
+// ---------- variants ----------
+const VARIANTS = {
+  '1': { name: 'Text tags, drawer', tags: 'text', list: 'drawer', look: 'sections', ptags: 'text', pbar: 'light', pmark: 'dot',
+    about: 'Small text tags on each card, one per feature, so MC-44 and MC-45 carry two. The Features button opens a drawer from the right, grouped into Needs a look, Active and No cards yet, with Archived at the bottom. On the phone the same groups are in a sheet from the button next to search. A white dot on the button means a feature needs a look. Once a feature is picked, a light bar under the header names it and says how many cards it has.' },
+  '2': { name: 'Colour marks, docked panel', tags: 'mark', list: 'dock', look: 'rows', ptags: 'mark', pbar: 'mark', pmark: 'number',
+    about: 'Each feature has a colour. A card gets a coloured edge and a dot per feature; MC-44 and MC-45 have a split edge and two dots. The Features panel is docked beside the columns and stays open, so it doubles as the key for the colours. Features needing a look sit at the top with their actions in the row. On the phone, the button shows how many features need a look, and the picked feature shows as a bar in its colour.' },
+  '3': { name: 'Count only, popover', tags: 'count', list: 'popover', look: 'sections', ptags: 'count', pbar: 'label', pmark: 'wide',
+    about: 'Cards only say how many features they are in, which keeps them short. Clicking the count lists the features to filter by. The Features list is a popover from the project row. On the phone, the button carries the word Features and the count needing a look, and once a feature is picked, a line above the tabs names it and offers Show all. The wider button leaves less room for the project name.' },
+  '4': { name: 'Names line, banner', tags: 'line', list: 'drawer', look: 'banner', ptags: 'line', pbar: 'header', pmark: 'none',
+    about: 'Feature names sit as a plain line at the foot of each card, joined by commas for MC-44 and MC-45. Features needing a look show as a banner above the columns, with Close out and Archive right there, and the drawer holds the full list. On the phone the banner sits above the tabs and opens the sheet, so the button needs no marker. A picked feature takes over the header with its title and state.' },
+};
+const V = () => VARIANTS[S.v];
+
+// ---------- desktop pieces ----------
+function dTags(c) {
+  const fs = featsOf(c.id), t = V().tags;
+  if (!fs.length) return { meta: '', extra: '', bar: '' };
+  if (t === 'text') return { extra: `<div class="tags">${fs.map(f => `<span class="tag ${S.f === f.slug ? 'on' : ''}" data-act="dfilter" data-slug="${f.slug}">${esc(f.title)}</span>`).join('')}</div>` };
+  if (t === 'mark') return {
+    bar: `<span class="bar">${fs.map(f => `<i style="--c:${markOf(f)}"></i>`).join('')}</span>`,
+    meta: `<span>·</span>${fs.map(f => `<span class="fdot ${S.f === f.slug ? 'on' : ''}" style="--c:${markOf(f)}" title="${esc(f.title)}" data-act="dfilter" data-slug="${f.slug}"></span>`).join('')}` };
+  if (t === 'count') return { meta: `<span>·</span><span class="fcount" data-act="dcmenu" data-id="${c.id}" title="${fs.map(f => esc(f.title)).join(', ')}">${ic('layers')}${fs.length}</span>` };
+  return { extra: `<div class="fline">${ic('layers')}${fs.map((f, i) => `<a class="${S.f === f.slug ? 'on' : ''}" data-act="dfilter" data-slug="${f.slug}">${esc(f.title)}</a>${i < fs.length - 1 ? '<span style="margin-left:-4px">,</span>' : ''}`).join('')}</div>` };
+}
+function dCard(c) {
+  const meta = [`<span>${c.id}</span>`];
+  if (c.p !== null) meta.push(`<span>·</span><span class="p${c.p}">${PRI[c.p]}</span>`);
+  if (c.ag && colOf(c) !== 'done') meta.push(`<span>·</span><span>${c.ag}</span>`);
+  const t = dTags(c);
+  const menu = S.cmenu === c.id ? `<div class="cmenu" data-stop style="left:10px;top:100%;margin-top:-6px"><div class="h">Show the cards of</div>${featsOf(c.id).map(f => `<div class="r" data-act="dfilter" data-slug="${f.slug}">${esc(f.title)}</div>`).join('')}</div>` : '';
+  return `<div class="dc" data-act="dopen" data-id="${c.id}" style="${menu ? 'z-index:7' : ''}">${t.bar || ''}<div class="t">${esc(c.t)}</div><div class="m">${meta.join('')}${t.meta || ''}</div>${t.extra || ''}${menu}</div>`;
+}
+function dColumns(filter) {
+  return `<div class="cols">${COLS.map(([k, n]) => {
+    const cs = CARDS.filter(c => colOf(c) === k && filter(c));
+    return `<div class="well"><div class="whd"><b>${n}</b><span class="cnt">${cs.length}</span><span style="flex:1"></span><button class="btn ghost">${ic('plus')}</button><button class="btn ghost">${ic('more')}</button></div>
+      <div class="wbody" style="${S.cmenu ? 'overflow:visible' : ''}">${cs.map(dCard).join('') || '<div class="empty-d">No cards here.</div>'}</div></div>`;
+  }).join('')}</div>`;
+}
+function dProjects(right, mid) {
+  const projs = [['MC', 'Mission Control'], ['TI', 'Tidy'], ['VO', 'Vega Omega'], ['VE', 'Veya']];
+  return `<div class="prow"><div class="grow">${projs.map(([id, n]) => `<span class="pp ${id === 'MC' ? 'on' : ''}">${n}</span>`).join('')}<button class="btn">New project</button>${mid}</div>${right}</div>`;
+}
+const dSwitch = () => `<div class="vsw">${[['board', 'Board'], ['priority', 'Priority'], ['dependencies', 'Dependencies']].map(([k, n]) => `<button class="${k === 'board' ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+
+// One feature row in the desktop list.
+function dRow(f) {
+  const s = stateOf(f), dot = V().tags === 'mark' ? `<span class="fdot" style="--c:${markOf(f)}"></span>` : '';
+  const acts = s === 'left' ? `<div class="acts"><button class="btn" data-act="dcloseout" data-slug="${f.slug}">${ic('closeout')}Close out</button><button class="btn" data-act="dask" data-slug="${f.slug}">${ic('archive')}Archive</button></div>` : '';
+  const arch = s === 'left' ? '' : `<button class="btn ghost" title="Archive ${esc(f.title)}" data-act="dask" data-slug="${f.slug}">${ic('archive')}</button>`;
+  return `<div class="drow ${S.f === f.slug ? 'on' : ''} ${s === 'left' || s === 'stale' ? 'look' : ''}" data-act="dfilter" data-slug="${f.slug}">${dot}<div class="tx"><div class="tt">${esc(f.title)}</div>
+    <div class="sub"><span>${f.slug}</span></div><div class="sub">${dState(f)}</div>${lastLine(f) ? `<div class="sub">${lastLine(f)}</div>` : ''}${acts}</div>${arch}</div>`;
+}
+function dList() {
+  if (S.darch) {
+    const a = archivedList();
+    return `<div class="flist2"><div style="padding:4px 4px 8px"><button class="btn text back" data-act="darch" data-on="0">${ic('left')}Back</button></div>
+      <div class="sec">Archived features<span class="n">${a.length}</span></div>
+      ${a.map(f => `<div class="arow"><div class="tx"><div class="tt">${esc(f.title)}</div><div class="sub">${f.slug} · Archived ${f.archived === 'today' ? 'today' : `on ${f.archived}`}${f.cards.length ? ` · ${cardsWord(f.cards.length)}` : ''}</div></div><button class="btn" data-act="drestore" data-slug="${f.slug}">Restore</button></div>`).join('') || '<div class="empty-d" style="padding:4px 10px">No archived features.</div>'}</div>`;
+  }
+  const all = ordered(), look = all.filter(f => ['left', 'stale'].includes(stateOf(f)));
+  let body;
+  if (V().look === 'sections' || V().look === 'banner') {
+    const grp = (title, fs) => fs.length ? `<div class="sec">${title}<span class="n">${fs.length}</span></div>${fs.map(dRow).join('')}` : '';
+    body = grp('Needs a look', look) + grp('Active', all.filter(f => stateOf(f) === 'active')) + grp('No cards yet', all.filter(f => stateOf(f) === 'none'));
+  } else body = all.map(dRow).join('');
+  const n = archivedList().length;
+  return `<div class="flist2">${body}</div><div class="dfoot"><button class="btn text" data-act="darch" data-on="1" style="width:100%;justify-content:flex-start">${ic('archive')}Archived<span style="color:var(--dim)">${n}</span></button></div>`;
+}
+const dHead = (close = true) => `<div class="dh"><b>Features</b><button class="btn" data-act="dnew">${ic('plus')}New</button>${close ? `<button class="btn ghost" data-act="dpanel">${ic('x')}</button>` : ''}</div>`;
+function dLookBar() {
+  const fs = needsLook();
+  if (!fs.length) return '';
+  return `<div class="lookbar">${fs.map(f => stateOf(f) === 'left'
+    ? `<div class="lr left">${ic('done')}<div class="tx"><b>${esc(f.title)}</b> has nothing left. Every card is done.</div><button class="btn" data-act="dcloseout" data-slug="${f.slug}">${ic('closeout')}Close out</button><button class="btn" data-act="dask" data-slug="${f.slug}">${ic('archive')}Archive</button></div>`
+    : `<div class="lr">${ic('clock')}<div class="tx"><b>${esc(f.title)}</b> has ${cardsWord(openOf(f).length)} open and no activity for 9 days.</div><button class="btn" data-act="dfilter" data-slug="${f.slug}">Show its cards</button></div>`).join('')}</div>`;
+}
+function desktop() {
+  const v = V(), f = S.f && feat(S.f), n = needsLook().length;
+  const chip = f ? `<span class="fchip">${v.tags === 'mark' ? `<span class="fdot" style="--c:${markOf(f)}"></span>` : ''}${esc(f.title)}<button data-act="dfilter" data-slug="" title="Show all cards">${ic('x')}</button></span>` : '';
+  const badge = v.look !== 'banner' && n ? `<span class="badge-d">${n}</span>` : '';
+  const btn = `<button class="btn text" data-act="dpanel" style="${S.panel ? 'color:var(--fg);background:var(--hover)' : ''}">${ic('layers')}Features${badge}</button>`;
+  let main = `<div class="dscroll">${dColumns(inFeature(S.f))}</div>`, over = '';
+  if (v.list === 'dock' && S.panel) main = `<div class="dscroll" style="display:flex;gap:16px"><div class="dpanel" data-stop>${dHead(false)}${dList()}</div>${dColumns(inFeature(S.f))}</div>`;
+  if (v.list === 'drawer' && S.panel) over = `<div class="drawer" data-stop>${dHead()}${dList()}</div>`;
+  if (v.list === 'popover' && S.panel) over = `<div class="fpop" data-stop>${dHead()}${dList()}</div>`;
+  const banner = v.look === 'banner' && !S.f ? dLookBar() : '';
+  return dProjects(`${btn}${dSwitch()}<button class="btn ghost">${ic('search')}</button>`, chip) + banner + main + over;
+}
+function dDialog() {
+  if (!S.card) return '';
+  const c = card(S.card), fs = featsOf(c.id), col = colOf(c);
+  const pick = S.pickOpen ? `<div class="pick">${ordered().map(f => {
+    const on = f.cards.includes(c.id);
+    return `<label data-act="dtoggle" data-slug="${f.slug}"><span class="bx ${on ? 'on' : ''}">${on ? ic('check') : ''}</span><span><div class="tt">${esc(f.title)}</div><div class="sub">${f.slug}</div><div class="sub">${stateText(f)}</div></span></label>`;
+  }).join('')}<label data-act="dnew"><span class="bx" style="border:0;color:var(--dim)">${ic('plus')}</span><span class="tt" style="color:var(--muted)">New feature</span></label></div>` : '';
+  const desc = c.closeout ? `Move the lasting facts of features/${c.closeout}/ into docs, add a line to features/ARCHIVE.md and remove the folder. Then archive the feature.` : 'The description and notes stay as they are today.';
+  return `<div class="veil" data-act="dclose"><div class="dlg" data-stop>
+    <div class="hero"><span>${c.id}</span><span>·</span><span>Mission Control</span><span class="grow"></span>${col !== 'done' && !c.ag ? `<button class="btn primary">Start agent</button>` : ''}<button class="btn ghost" data-act="dclose">${ic('x')}</button></div>
+    <div class="body"><div class="main"><div class="ttl">${esc(c.t)}</div><div class="lbl2">Description</div><div class="desc">${desc}</div></div>
+    <div class="side">
+      <div><div class="lbl2" style="margin-bottom:6px">Priority</div><div class="seg2">${PRI.map((n, i) => `<span class="${c.p === i ? 'on' : ''}">${n}</span>`).join('')}</div></div>
+      <div><div class="lbl2" style="margin-bottom:6px">Column</div><div class="seg2">${COLS.map(([k, n]) => `<span class="${col === k ? 'on' : ''}">${n}</span>`).join('')}</div></div>
+      <div style="display:flex;flex-direction:column;gap:6px"><div class="lbl2">Features${fs.length ? `<span class="cnt">${fs.length}</span>` : ''}</div>
+        ${fs.map(f => `<div class="flink">${V().tags === 'mark' ? `<span class="fdot" style="--c:${markOf(f)}"></span>` : ''}<div class="tx"><div class="tt">${esc(f.title)}</div><div class="sub">${f.slug}</div></div><button class="btn ghost" title="Remove from ${esc(f.title)}" data-act="dtoggle" data-slug="${f.slug}">${ic('x')}</button></div>`).join('')}
+        ${fs.length ? '' : '<div class="empty-d" style="padding:0">Not in a feature.</div>'}
+        <button class="btn" data-act="dpick" style="align-self:flex-start">${ic(S.pickOpen ? 'down' : 'plus')}${S.pickOpen ? 'Done' : 'Add to a feature'}</button>${pick}
+        <div class="dnote">Archived features can't be picked. Restore one first.</div>
+      </div>
+    </div></div></div></div>`;
+}
+function dPop() {
+  if (S.pop === 'new') {
+    return `<div class="pop" data-stop style="top:${S.card ? 150 : 96}px;right:${S.card ? 150 : 24}px"><div class="tt">New feature</div>
+      <label class="fld"><span>Folder name</span><input id="dslug" placeholder="feature-flow" value="${esc(S.draft?.slug || '')}"></label>
+      <label class="fld"><span>Title</span><input id="dtitle" placeholder="Feature flow" value="${esc(S.draft?.title || '')}"></label>
+      ${S.err ? `<div class="err">${S.err}</div>` : '<p>The folder name is the folder under features/ in the repo.</p>'}
+      <div class="row-end"><button class="btn" data-act="dcancel">Cancel</button><button class="btn primary" data-act="dcreate">Create</button></div></div>`;
+  }
+  if (S.pop && S.pop.startsWith('archive:')) {
+    const f = feat(S.pop.slice(8)), open = openOf(f).length;
+    return `<div class="pop" data-stop style="top:96px;right:${V().list === 'dock' ? 520 : 24}px"><div class="tt">Archive ${esc(f.title)}?</div>
+      <p>It leaves the board, the tags and the card pickers. Its ${cardsWord(f.cards.length)} stay where they are${open ? `, ${open} of them still open` : ''}. You can restore it from Archived.</p>
+      <div class="row-end"><button class="btn" data-act="dcancel">Cancel</button><button class="btn danger" data-act="darchive" data-slug="${f.slug}">Archive</button></div></div>`;
+  }
+  return '';
+}
+
+// ---------- phone pieces ----------
+function k2(c) {
+  const fs = featsOf(c.id), k = colOf(c), t = V().ptags;
+  let extra = '', bar = '', dots = '';
+  if (fs.length) {
+    if (t === 'text') extra = `<div class="ft">${fs.map(f => `<span class="ptag ${S.pf === f.slug ? 'on' : ''}" data-act="pfilter" data-slug="${f.slug}">${esc(f.title)}</span>`).join('')}</div>`;
+    if (t === 'mark') { bar = `<span class="bar">${fs.map(f => `<i style="--c:${markOf(f)}"></i>`).join('')}</span>`; dots = `<span class="fd">${fs.map(f => `<span class="fdot" style="--c:${markOf(f)}"></span>`).join('')}</span>`; }
+    if (t === 'count') dots = ` · ${fs.length === 1 ? '1 feature' : `${fs.length} features`}`;
+    if (t === 'line') extra = `<div class="fl">${fs.map(f => `<a class="${S.pf === f.slug ? 'on' : ''}" data-act="pfilter" data-slug="${f.slug}">${esc(f.title)}</a>`).join(', ')}</div>`;
+  }
+  return `<div class="k2" style="--kc:${PCOL[k]}" data-act="popen" data-id="${c.id}">${bar}<div class="t">${esc(c.t)}</div><div class="m">${c.id}${c.p !== null ? ` · <span class="pri ${PRK[c.p]}">${PRI[c.p]}</span>` : ''}${c.ag && k !== 'done' ? ` · ${c.ag}` : ''}${dots}</div>${extra}</div>`;
+}
+function pTabs(filter) {
+  return `<div class="ktabs">${COLS.map(([k, n], i) => `<button class="ktab ${S.col === i ? 'on' : ''}" style="--kc:${PCOL[k]}" data-act="pcol" data-i="${i}"><span class="nm"><i></i>${n}</span><span class="ct">${cardsWord(CARDS.filter(c => colOf(c) === k && filter(c)).length)}</span></button>`).join('')}</div>`;
+}
+function pList(filter) {
+  const k = COLS[S.col][0], cs = CARDS.filter(c => colOf(c) === k && filter(c));
+  return cs.map(k2).join('') || '<div class="pempty">No cards here.</div>';
+}
+function pFrame(inner) {
+  return `<div class="phone"><div class="glow"></div><div class="ppage">${inner}</div><div class="botfade"></div>
+    <div class="dock"><div class="pager">${['agents', 'callouts', 'envs', 'kanban'].map(k => `<span class="${k === 'kanban' ? 'on' : ''}">${ic(k)}</span>`).join('')}</div><div class="plus">${ic('plus')}</div></div>${pSheet()}</div>`;
+}
+function pFeatRow(f, act) {
+  const s = stateOf(f), on = S.pf === f.slug, dot = V().ptags === 'mark' ? `<span class="fdot" style="--c:${markOf(f)}"></span>` : '';
+  const acts = s === 'left' ? `<div class="pacts"><button data-act="pcloseout" data-slug="${f.slug}">${ic('closeout')}Close out</button><button data-act="pfeature" data-slug="${f.slug}" data-confirm="1">${ic('archive')}Archive</button></div>` : '';
+  return `<div class="pfrow" style="cursor:pointer;flex-wrap:wrap" data-act="${act}" data-slug="${f.slug}">${dot}<div class="tx"><b>${esc(f.title)}</b><div class="s1">${pState(f)}</div>${lastLine(f) ? `<div class="s1">${lastLine(f)}</div>` : ''}${acts}</div>${on ? `<span class="pck on">${ic('check')}</span>` : ''}<button class="more" data-act="pfeature" data-slug="${f.slug}" aria-label="About ${esc(f.title)}">${ic('more')}</button></div>`;
+}
+function pFeatList() {
+  const all = ordered(), look = all.filter(f => ['left', 'stale'].includes(stateOf(f)));
+  if (V().look === 'rows') return all.map(f => pFeatRow(f, 'pfilter')).join('');
+  const grp = (title, fs) => fs.length ? `<div class="psec">${title}<span>${fs.length}</span></div>${fs.map(f => pFeatRow(f, 'pfilter')).join('')}` : '';
+  return grp('Needs a look', look) + grp('Active', all.filter(f => stateOf(f) === 'active')) + grp('No cards yet', all.filter(f => stateOf(f) === 'none'));
+}
+function pSheet() {
+  if (!S.sheet) return '';
+  let h = '';
+  const back = (to, label) => `<button class="shback" data-act="psheet" data-to="${to}">${ic('left')}${label}</button>`;
+  if (S.sheet === 'card') {
+    const c = card(S.pcard), fs = featsOf(c.id), col = colOf(c);
+    h = `<div class="cdh">${c.id} · Mission Control</div><h3>${esc(c.t)}</h3>
+      ${c.closeout ? `<div class="ptxt">Move the lasting facts of features/${c.closeout}/ into docs, add a line to features/ARCHIVE.md and remove the folder. Then archive the feature.</div>` : ''}
+      <div class="crow"><div class="cl">Column</div><div class="pseg">${COLS.map(([k, n]) => `<span class="${col === k ? 'on' : ''}">${n}</span>`).join('')}</div></div>
+      <div class="crow"><div class="cl">Priority</div><div class="pseg">${PRI.map((n, i) => `<span class="${c.p === i ? 'on' : ''}">${n}</span>`).join('')}</div></div>
+      <div class="crow"><div class="cl">Features</div>${fs.length ? fs.map(f => `<div class="pfrow" data-act="pfilter" data-slug="${f.slug}" style="cursor:pointer">${V().ptags === 'mark' ? `<span class="fdot" style="--c:${markOf(f)}"></span>` : ''}<div class="tx"><b>${esc(f.title)}</b><div class="s1">${pState(f)}</div></div>${ic('right')}</div>`).join('') : '<div class="ptxt">Not in a feature.</div>'}
+        <button class="pbtn" data-act="psheet" data-to="pick">Change features</button></div>
+      ${col !== 'done' && !c.ag ? '<button class="pbtn go">Start agent</button>' : ''}`;
+  } else if (S.sheet === 'pick') {
+    const c = card(S.pcard);
+    h = `<div class="cdh">${c.id} · Features</div><h3>Which features is this card in?</h3>
+      ${ordered().map(f => { const on = f.cards.includes(c.id);
+        return `<div class="pfrow" data-act="ptoggle" data-slug="${f.slug}" style="cursor:pointer"><div class="tx"><b>${esc(f.title)}</b><div class="s1">${pState(f)}</div></div><span class="pck ${on ? 'on' : ''}">${on ? ic('check') : ''}</span></div>`; }).join('')}
+      <div class="note">Archived features can't be picked. Restore one first.</div>
+      <button class="pbtn" data-act="pnew">${ic('plus')}New feature</button><button class="pbtn go" data-act="psheet" data-to="card">Done</button>`;
+  } else if (S.sheet === 'new') {
+    h = `${S.pback ? back(S.pback, S.pback === 'pick' ? 'Features of ' + S.pcard : 'Features') : ''}<div class="cdh">Mission Control</div><h3>New feature</h3>
+      <div class="pl">Folder name</div><input class="pin" id="pslug" placeholder="feature-flow" autocapitalize="off" value="${esc(S.pdraft?.slug || '')}">
+      <div class="pl">Title</div><input class="pin" id="ptitle" placeholder="Feature flow" value="${esc(S.pdraft?.title || '')}">
+      ${S.perr ? `<div class="perr">${S.perr}</div>` : '<div class="pl">The folder name is the folder under features/ in the repo.</div>'}
+      <button class="pbtn go" data-act="pcreate">Create</button>`;
+  } else if (S.sheet === 'features') {
+    h = `<div class="cdh">Mission Control</div><h3>Features</h3>${pFeatList()}
+      <button class="pbtn" data-act="pnew">${ic('plus')}New feature</button>
+      <button class="plink" data-act="psheet" data-to="archived">${ic('archive')}Archived features <span class="n">${archivedList().length}</span>${ic('right')}</button>`;
+  } else if (S.sheet === 'archived') {
+    const a = archivedList();
+    h = `${back('features', 'Features')}<h3>Archived features</h3>${a.length ? `<div class="ppanel">${a.map(f => `<div class="parow"><div class="tx"><b>${esc(f.title)}</b><span>Archived ${f.archived === 'today' ? 'today' : `on ${f.archived}`}${f.cards.length ? `, ${cardsWord(f.cards.length)}` : ''}</span></div><button data-act="prestore" data-slug="${f.slug}">Restore</button></div>`).join('')}</div>` : '<div class="ptxt">No archived features.</div>'}`;
+  } else if (S.sheet.startsWith('feature:')) {
+    const f = feat(S.sheet.slice(8)), n = (k) => f.cards.filter(id => colOf(card(id)) === k).length, s = stateOf(f);
+    h = `${back('features', 'Features')}<div class="cdh">${f.slug}</div><h3>${esc(f.title)}</h3><div class="ptxt">${pState(f)}</div>${lastLine(f) ? `<div class="pl" style="margin-top:0">${lastLine(f)}</div>` : ''}
+      ${f.cards.length ? `<div class="crow" style="margin-top:10px"><div class="pcounts">${COLS.map(([k, nm]) => `<div><b>${n(k)}</b><span>${nm}</span></div>`).join('')}</div></div>` : '<div class="ptxt">Link cards to it from a card.</div>'}
+      ${s === 'left' && !S.pconfirm ? `<div class="ptxt">Every card is done. Close out the folder, then archive the feature.</div><button class="pbtn go" data-act="pcloseout" data-slug="${f.slug}">${ic('closeout')}Close out</button>` : ''}
+      ${S.pconfirm ? `<div class="ptxt">Archive ${esc(f.title)}? It leaves the board, the tags and the card pickers. Its ${cardsWord(f.cards.length)} stay where they are. You can restore it from Archived features.</div>
+        <button class="pbtn warn" data-act="parchive" data-slug="${f.slug}">Archive</button><button class="pbtn" data-act="pnoconfirm">Cancel</button>`
+        : `<button class="pbtn" data-act="pask">${ic('archive')}Archive feature</button>`}`;
+  }
+  return `<div class="nsheet" data-act="pclose"><div class="sh" data-stop><div class="grab"></div>${h}</div></div>`;
+}
+function phone() {
+  const v = V(), f = S.pf && feat(S.pf), n = needsLook().length;
+  let btn;
+  if (v.pmark === 'wide') btn = `<button class="ksbtn wide ${S.pf ? 'on' : ''}" data-act="psheet" data-to="features">${ic('layers')}Features${n ? `<span class="n">${n}</span>` : ''}</button>`;
+  else btn = `<button class="ksbtn ${S.pf ? 'on' : ''}" data-act="psheet" data-to="features" aria-label="Features">${ic('layers')}${v.pmark === 'dot' && n ? '<i class="bd"></i>' : ''}${v.pmark === 'number' && n ? `<span class="nb">${n}</span>` : ''}</button>`;
+  const head = `<div class="khd"><button class="kchip"><span class="kid">MC</span><span>Mission Control</span>${ic('down')}</button>${btn}<button class="ksbtn">${ic('search')}</button></div>`;
+  let bar = '';
+  if (f) {
+    const sub = `${cardsWord(f.cards.length)}, ${stateText(f).toLowerCase().replace('no cards yet', 'none yet')}`;
+    if (v.pbar === 'light') bar = `<div class="pfilter"><div class="tx"><b>${esc(f.title)}</b><span>${sub}</span></div><button data-act="pfilter" data-slug="" aria-label="Show all cards">${ic('x')}</button></div>`;
+    if (v.pbar === 'mark') bar = `<div class="pfilter2" style="--c:${markOf(f)}"><span class="lb"></span><div class="tx"><b>${esc(f.title)}</b><span>${pState(f)}</span></div><button data-act="pfilter" data-slug="" aria-label="Show all cards">${ic('x')}</button></div>`;
+    if (v.pbar === 'label') bar = `<div class="pfilter3"><div class="lbl">Showing the cards of<button data-act="pfilter" data-slug="">Show all</button></div><b>${esc(f.title)}</b></div>`;
+  }
+  if (f && v.pbar === 'header') {
+    return pFrame(`<div class="pback"><button data-act="pfilter" data-slug="">${ic('left')}All cards</button><span style="flex:1"></span><button data-act="pfeature" data-slug="${f.slug}" aria-label="About ${esc(f.title)}">${ic('more')}</button></div>
+      <div class="pfh2"><h2>${esc(f.title)}</h2><div class="s1">${pState(f)}</div>${lastLine(f) ? `<div class="s1">${lastLine(f)}</div>` : ''}</div>` + pTabs(inFeature(S.pf)) + `<div class="pscroll">${pList(inFeature(S.pf))}</div>`);
+  }
+  let look = '';
+  if (v.look === 'banner' && n) {
+    const fs = needsLook();
+    look = `<div class="plook" data-act="psheet" data-to="features"><div class="tx"><b>${n === 1 ? '1 feature needs a look' : `${n} features need a look`}</b><span>${fs.map(x => `${esc(x.title)}: ${stateText(x).toLowerCase()}`).join('. ')}</span></div>${ic('right')}</div>`;
+  }
+  return pFrame(head + look + bar + pTabs(inFeature(S.pf)) + `<div class="pscroll">${pList(inFeature(S.pf))}</div>`);
+}
+
+// ---------- page ----------
+function draw() {
+  document.getElementById('ctl').innerHTML = `<span class="lbl">Variant</span>${Object.entries(VARIANTS).map(([k, x]) => `<button class="${S.v === k ? 'on' : ''}" data-act="variant" data-v="${k}">${k}. ${x.name}</button>`).join('')}
+    <span class="gap"></span><span class="lbl">States</span><button class="${S.preview ? 'on' : ''}" data-act="preview" data-on="1">Preview: nothing left and stale</button><button class="${!S.preview ? 'on' : ''}" data-act="preview" data-on="0">As today</button>`;
+  const v = V();
+  document.getElementById('about').textContent = v.about;
+  const listName = { drawer: 'a drawer from the right', dock: 'a panel docked beside the columns', popover: 'a popover from the project row' }[v.list];
+  const lookName = { sections: 'a Needs a look group at the top of the list', rows: 'first in the list, with actions in the row', banner: 'a banner above the columns' }[v.look];
+  const pbarName = { light: 'a light bar with a close button', mark: 'a bar in the feature colour', label: 'a line above the tabs with Show all', header: 'the feature takes over the header' }[v.pbar];
+  const pmarkName = { dot: 'a white dot', number: 'the number needing a look', wide: 'the word Features and a number', none: 'none; the banner does it' }[v.pmark];
+  document.getElementById('choices').innerHTML = [['On cards', { text: 'small text tags', mark: 'colour edge and dots', count: 'a count that opens a menu', line: 'a line of names' }[v.tags]], ['Desktop list', listName], ['Needs a look', lookName], ['Phone filter', pbarName], ['Phone button marker', pmarkName], ['Archived', 'at the foot of the list, each with Restore']].map(([a, b]) => `<div><b>${a}:</b> ${b}</div>`).join('');
+  document.getElementById('out').innerHTML = `<div><div class="cap">Desktop, hd-kanban</div><div class="win" data-act="dbg">${desktop()}${dDialog()}${dPop()}</div></div><div><div class="cap">Phone, Kanban page</div>${phone()}</div>`;
+}
+
+// ---------- actions ----------
+const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+function check(slug, title) {
+  if (!slug || !title) return 'Give it a folder name and a title.';
+  if (slug.length > 60 || !KEBAB.test(slug)) return 'Use lowercase words joined by dashes, like inbox-columns.';
+  const same = FEATURES.find(f => f.slug === slug);
+  if (same?.archived) return `Mission Control has an archived feature called ${slug}. Restore it from Archived instead.`;
+  if (same) return `Mission Control already has a feature called ${slug}.`;
+  return '';
+}
+function create(slug, title, forCard) {
+  FEATURES.push({ slug, title, cards: forCard ? [forCard] : [], last: 'just now' });
+}
+function toggle(slug, id) {
+  const f = feat(slug); f.cards = f.cards.includes(id) ? f.cards.filter(x => x !== id) : [...f.cards, id];
+  f.last = 'just now';
+}
+function closeOut(slug) {
+  const f = feat(slug), id = `MC-${nextCard++}`;
+  CARDS.push({ id, t: `Close out features/${slug}/`, col: 'todo', p: 2, ag: null, closeout: slug });
+  f.cards.push(id); f.touched = true;
+  return id;
+}
+function archive(slug) { const f = feat(slug); f.archived = 'today'; }
+function restore(slug) { const f = feat(slug); delete f.archived; FEATURES.splice(FEATURES.indexOf(f), 1); FEATURES.splice(live().length, 0, f); }
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const stop = e.target.closest('[data-stop]');
+  const a = el.dataset.act, slug = el.dataset.slug;
+  if ((a === 'dclose' || a === 'pclose' || a === 'dbg') && stop && el.contains(stop)) return;
+  switch (a) {
+    case 'variant': S.v = el.dataset.v; reset(); resetData(); break;
+    case 'preview': S.preview = el.dataset.on === '1'; break;
+    case 'dbg': if ((S.pop || S.cmenu) && !stop) { S.pop = null; S.cmenu = null; S.err = ''; } else if (S.panel && V().list === 'popover' && !stop) { S.panel = false; } else return; break;
+    case 'dfilter': e.stopPropagation(); S.f = slug || null; S.cmenu = null; if (V().list === 'popover') S.panel = false; break;
+    case 'dcmenu': e.stopPropagation(); S.cmenu = S.cmenu === el.dataset.id ? null : el.dataset.id; break;
+    case 'dopen': if (S.cmenu) { S.cmenu = null; break; } S.card = el.dataset.id; S.pickOpen = false; break;
+    case 'dclose': S.card = null; S.pop = null; S.err = ''; break;
+    case 'dpick': S.pickOpen = !S.pickOpen; break;
+    case 'dtoggle': toggle(slug, S.card); break;
+    case 'dnew': S.pop = 'new'; S.err = ''; S.draft = null; break;
+    case 'dcancel': S.pop = null; S.err = ''; break;
+    case 'dcreate': {
+      const s = document.getElementById('dslug').value.trim(), t = document.getElementById('dtitle').value.trim();
+      S.err = check(s, t); S.draft = { slug: s, title: t };
+      if (!S.err) { create(s, t, S.card); S.pop = null; S.draft = null; }
+      break; }
+    case 'dask': e.stopPropagation(); S.pop = 'archive:' + slug; break;
+    case 'darchive': archive(slug); if (S.f === slug) S.f = null; S.pop = null; break;
+    case 'dcloseout': e.stopPropagation(); S.card = closeOut(slug); S.pickOpen = false; break;
+    case 'dpanel': S.panel = !S.panel; S.darch = false; break;
+    case 'darch': e.stopPropagation(); S.darch = el.dataset.on === '1'; break;
+    case 'drestore': restore(slug); if (!archivedList().length) S.darch = false; break;
+    // phone
+    case 'pcol': S.col = +el.dataset.i; break;
+    case 'pfilter': e.stopPropagation(); S.pf = slug || null; S.sheet = null; break;
+    case 'popen': S.pcard = el.dataset.id; S.sheet = 'card'; break;
+    case 'psheet': e.stopPropagation(); S.sheet = el.dataset.to; S.pconfirm = false; break;
+    case 'ptoggle': toggle(slug, S.pcard); break;
+    case 'pnew': S.pback = S.sheet; S.sheet = 'new'; S.perr = ''; S.pdraft = null; break;
+    case 'pcreate': {
+      const s = document.getElementById('pslug').value.trim(), t = document.getElementById('ptitle').value.trim();
+      S.perr = check(s, t); S.pdraft = { slug: s, title: t };
+      if (!S.perr) { const toCard = S.pback === 'pick'; create(s, t, toCard ? S.pcard : null); S.sheet = S.pback || null; S.pdraft = null; }
+      break; }
+    case 'pfeature': e.stopPropagation(); S.sheet = 'feature:' + slug; S.pconfirm = el.dataset.confirm === '1'; break;
+    case 'pcloseout': e.stopPropagation(); S.pcard = closeOut(slug); S.sheet = 'card'; break;
+    case 'pask': S.pconfirm = true; break;
+    case 'pnoconfirm': S.pconfirm = false; break;
+    case 'parchive': archive(slug); if (S.pf === slug) S.pf = null; S.sheet = 'features'; S.pconfirm = false; break;
+    case 'prestore': restore(slug); break;
+    case 'pclose': S.sheet = null; break;
+    default: return;
+  }
+  draw();
+}, true);
+draw();
+</script>
+</body>
+</html>
