@@ -39,12 +39,6 @@ denied the call with a marker reason.
   Codex matchers are anchored, so the matcher names both tools:
   `request_user_input|request_user_input_async`.
 
-## Live try (MC-55), 2026-12-18
-With the installed hook, on this Mac: Claude, Antigravity and Codex leads
-each posted one decision callout and ended the turn; the answer sent the
-way the Inbox sends it reached each one. A Claude delegate was told to ask
-its lead and did, with `hc send`.
-
 ## Antigravity
 - Workspace hook in `.agents/hooks.json`, keyed by hook name. Global:
   `~/.gemini/config/hooks.json`.
@@ -67,3 +61,9 @@ its lead and did, with `hc send`.
   listed `kanban.post_callout` among its tools.
 - Question args were not captured, because no hook can see them.
 - OpenCode runs here only as the `deepseek-flash` delegate template.
+
+## Live try (MC-55), 2026-12-18
+With the installed hook, on this Mac: Claude, Antigravity and Codex leads
+each posted one decision callout and ended the turn; the answer sent the
+way the Inbox sends it reached each one. A Claude delegate was told to ask
+its lead and did, with `hc send`.
