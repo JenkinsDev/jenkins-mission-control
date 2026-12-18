@@ -18,4 +18,4 @@ lasting facts went, and how to get the folder back.
   delegate's to its lead, and OpenCode's question tool is switched off;
   decisions gained multi-select on the desktop and phone.
   Docs: docs/decisions/2026-12-18-questions-through-callouts.md.
-  Restore: git show atures/ask-via-callouts/PLAN.md
+  Restore: git show 33d1db7:features/ask-via-callouts/PLAN.md
