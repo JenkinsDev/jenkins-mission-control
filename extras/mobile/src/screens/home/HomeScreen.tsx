@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { useCallouts, useInbox } from '../../app/hooks.ts';
@@ -11,10 +11,12 @@ import { useNow } from '../callouts/useNow.ts';
 import {
   CalloutsLinkRow,
   EmptyCard,
+  HelperList,
   ReadAgentRow,
   RunningRow,
   StalledRow,
   WaitingCard,
+  type RenderHelpers,
 } from './HomeCards.tsx';
 import { HOME_SECTIONS, buildHomeData } from './model.ts';
 
@@ -37,6 +39,31 @@ export function HomeScreen() {
     [nav],
   );
 
+  // Leads whose helper list is open past the first three, by AgentView key.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleHelpers = useCallback((key: string) => {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+
+  const renderHelpers: RenderHelpers = (agent, indent) => {
+    const helpers = data.helpers.get(agent.key);
+    if (!helpers) return null;
+    return (
+      <HelperList
+        helpers={helpers}
+        expanded={expanded.has(agent.key)}
+        indent={indent}
+        onToggle={() => toggleHelpers(agent.key)}
+        onOpen={(helper) => openAgent(helper.environment, helper.address)}
+      />
+    );
+  };
+
   const needs: ReactNode = (
     <>
       {data.link ? (
@@ -49,6 +76,7 @@ export function HomeScreen() {
             agent={agent}
             now={now}
             onPress={() => openAgent(agent.machineId, agent.address)}
+            renderHelpers={renderHelpers}
           />
         ))
       ) : (
@@ -68,6 +96,7 @@ export function HomeScreen() {
             first={index === 0}
             now={now}
             onPress={() => openAgent(agent.machineId, agent.address)}
+            renderHelpers={renderHelpers}
           />
         ))}
       </View>
@@ -83,6 +112,7 @@ export function HomeScreen() {
             first={index === 0}
             now={now}
             onPress={() => openAgent(agent.machineId, agent.address)}
+            renderHelpers={renderHelpers}
           />
         ))}
       </View>
@@ -97,6 +127,7 @@ export function HomeScreen() {
             agent={agent}
             first={index === 0}
             onPress={() => openAgent(agent.machineId, agent.address)}
+            renderHelpers={renderHelpers}
           />
         ))}
       </View>

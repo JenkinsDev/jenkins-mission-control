@@ -80,6 +80,7 @@ export function KanbanScreen() {
   const {
     boards,
     lists,
+    activeMachine,
     activeMachineId,
     boardMachineId,
     selectedProjectId,
@@ -444,6 +445,52 @@ export function KanbanScreen() {
   const waiting =
     !board && !loadError && (connecting || (Boolean(envId) && online && (loading || projects.length > 0)));
 
+  // The header stays in every state while any machine is listed, so the board menu can
+  // always switch to another machine's board.
+  const chipName = board ? board.project.name : (activeMachine?.name ?? 'Choose a board');
+  const header =
+    boards.length > 0 ? (
+      <View style={styles.header}>
+        <View style={styles.headerLeft}>
+          <Pressable
+            style={styles.chip}
+            onPress={() => setMenu((current) => (current === 'boards' ? null : 'boards'))}
+            accessibilityRole="button"
+            accessibilityLabel={`${chipName}, switch board`}
+          >
+            {board ? (
+              <View style={styles.kid}>
+                <Text style={styles.kidText}>{board.project.id}</Text>
+              </View>
+            ) : null}
+            <Text style={[styles.chipName, board ? null : styles.chipNameBare]} numberOfLines={1}>
+              {chipName}
+            </Text>
+            <ChevronGlyph />
+          </Pressable>
+          <Pressable
+            style={styles.iconButton}
+            onPress={() => setMenu((current) => (current === 'actions' ? null : 'actions'))}
+            accessibilityRole="button"
+            accessibilityLabel="More actions"
+          >
+            <Icon name="dots" size={20} color={rd.text} />
+          </Pressable>
+        </View>
+        {board && model ? (
+          <Pressable
+            ref={searchBtnRef}
+            style={styles.iconButton}
+            onPress={openSearch}
+            accessibilityRole="button"
+            accessibilityLabel="Search cards"
+          >
+            <SearchGlyph size={19} />
+          </Pressable>
+        ) : null}
+      </View>
+    ) : null;
+
   let body: ReactNode;
   if (board && model) {
     const banners = (
@@ -465,42 +512,7 @@ export function KanbanScreen() {
       </>
     );
     body = (
-      <View style={styles.page}>
-        <View style={styles.header}>
-          <View style={styles.headerLeft}>
-            <Pressable
-              style={styles.chip}
-              onPress={() => setMenu((current) => (current === 'boards' ? null : 'boards'))}
-              accessibilityRole="button"
-              accessibilityLabel={`${board.project.name}, switch board`}
-            >
-              <View style={styles.kid}>
-                <Text style={styles.kidText}>{board.project.id}</Text>
-              </View>
-              <Text style={styles.chipName} numberOfLines={1}>
-                {board.project.name}
-              </Text>
-              <ChevronGlyph />
-            </Pressable>
-            <Pressable
-              style={styles.iconButton}
-              onPress={() => setMenu((current) => (current === 'actions' ? null : 'actions'))}
-              accessibilityRole="button"
-              accessibilityLabel="More actions"
-            >
-              <Icon name="dots" size={20} color={rd.text} />
-            </Pressable>
-          </View>
-          <Pressable
-            ref={searchBtnRef}
-            style={styles.iconButton}
-            onPress={openSearch}
-            accessibilityRole="button"
-            accessibilityLabel="Search cards"
-          >
-            <SearchGlyph size={19} />
-          </Pressable>
-        </View>
+      <>
         {banners}
         {cardTotal === 0 ? (
           <Text style={styles.boardEmpty}>No cards on this board yet.</Text>
@@ -513,7 +525,7 @@ export function KanbanScreen() {
             onOpenCard={openCardSheet}
           />
         )}
-      </View>
+      </>
     );
   } else if (waiting) {
     body = (
@@ -621,9 +633,14 @@ export function KanbanScreen() {
 
   return (
     <View style={styles.root}>
-      {board && model ? (
+      {header ? (
         <View style={styles.screen}>
-          <View style={styles.content}>{body}</View>
+          <View style={styles.content}>
+            <View style={styles.page}>
+              {header}
+              {board && model ? body : <View style={styles.state}>{body}</View>}
+            </View>
+          </View>
           {/* Drawn in the full-screen layer, so the dim reaches every edge. The menus sit
               under the status bar's height, below the board chip as on the page. */}
           <SheetPortal>
@@ -661,19 +678,21 @@ export function KanbanScreen() {
               ) : null}
             </View>
           </SheetPortal>
-          <SheetPortal>
-            <SearchOverlay
-              open={searchOpen}
-              origin={searchOrigin}
-              boardName={board.project.name}
-              columns={columns}
-              model={model}
-              terminals={terminals}
-              onOpenCard={openCardSheet}
-              onClose={() => setSearchOpen(false)}
-            />
-          </SheetPortal>
-          {sheetCard && boardMachineId ? (
+          {board && model ? (
+            <SheetPortal>
+              <SearchOverlay
+                open={searchOpen}
+                origin={searchOrigin}
+                boardName={board.project.name}
+                columns={columns}
+                model={model}
+                terminals={terminals}
+                onOpenCard={openCardSheet}
+                onClose={() => setSearchOpen(false)}
+              />
+            </SheetPortal>
+          ) : null}
+          {board && model && sheetCard && boardMachineId ? (
             <SheetPortal>
               <CardOverlay
                 key={sheetCard.id}
@@ -1019,6 +1038,10 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     color: rd.text,
   },
+  // Without the project badge, the name needs the badge's left inset.
+  chipNameBare: {
+    marginLeft: 7,
+  },
   iconButton: {
     width: 46,
     height: 46,
@@ -1057,6 +1080,10 @@ const styles = StyleSheet.create({
     flex: 1,
     // The mock's 34 included 30 dp for a status bar; the page now starts below the real one.
     paddingTop: 4,
+  },
+  state: {
+    flex: 1,
+    minHeight: 0,
   },
   center: {
     flex: 1,

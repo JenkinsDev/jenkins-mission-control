@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useConnection, useCore, useInbox, useKanban } from '../../app/hooks';
 import type { KanbanBoardMachine } from '../../core/kanban.ts';
+import { chooseActive } from './active.ts';
 import { terminalMap } from './agent.ts';
 import { createKanbanApi, errorFrom, failure } from './api.ts';
 import type { Board, CardSummary, Priority, ProjectWithCount } from './types.ts';
@@ -35,6 +36,8 @@ export function useBoardData() {
   const [board, setBoard] = useState<Board | null>(null);
   const [boardMachineId, setBoardMachineId] = useState<string | null>(null);
   const [boardProjectId, setBoardProjectId] = useState<string | null>(null);
+  // The machine the user last picked a board on. The offline fallback leaves it alone.
+  const [pickedMachineId, setPickedMachineId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [requestOffline, setRequestOffline] = useState(false);
@@ -164,15 +167,20 @@ export function useBoardData() {
     }
   }, [boards, loadProjects, retryTick, snapshot.epoch, snapshot.rev]);
 
-  // Keep the active machine when it still exists, otherwise choose the first one.
+  // Keep the active machine while it is there and online. When it is offline and none of
+  // its boards is loaded, move to an online machine, unless the user picked it.
   useEffect(() => {
-    if (activeMachineId && boards.some((machine) => machine.id === activeMachineId)) {
-      return;
-    }
-    const next = boards.find((machine) => machine.online)?.id ?? boards[0]?.id ?? null;
-    setActiveMachineId(next);
-    setSelectedProjectId(null);
-  }, [activeMachineId, boards]);
+    const choice = chooseActive({
+      machines: boards,
+      lists,
+      activeMachineId,
+      boardMachineId,
+      pickedMachineId,
+    });
+    if (!choice) return;
+    setActiveMachineId(choice.machineId);
+    setSelectedProjectId(choice.projectId);
+  }, [activeMachineId, boardMachineId, boards, lists, pickedMachineId]);
 
   // Pick a board when none is chosen, or when the chosen one disappeared.
   useEffect(() => {
@@ -293,6 +301,7 @@ export function useBoardData() {
 
   const selectBoard = useCallback((machineId: string, projectId: string) => {
     if (!boardRef.current) setLoading(true);
+    setPickedMachineId(machineId);
     setActiveMachineId(machineId);
     setSelectedProjectId(projectId);
     setLoadError(null);
@@ -502,6 +511,7 @@ export function useBoardData() {
   return {
     boards,
     lists,
+    activeMachine,
     activeMachineId,
     boardMachineId,
     selectedProjectId,

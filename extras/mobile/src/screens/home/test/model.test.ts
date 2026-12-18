@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Callout, CalloutsSnapshot } from '../../../core/callouts.ts';
-import type { InboxCard, InboxSnapshot, InboxStatus } from '../../../core/inbox.ts';
+import type { InboxCard, InboxSnapshot, InboxStatus, InboxSubCard } from '../../../core/inbox.ts';
 import type { Terminal } from '../../../core/protocol.ts';
 import type { AgentIndex } from '../../callouts/agents.ts';
-import { buildHomeData, calloutsLink } from '../model.ts';
+import { buildHomeData, calloutsLink, visibleHelpers, type HomeHelper } from '../model.ts';
 
 function card(address: string, status: InboxStatus, environment = 'mbp'): InboxCard {
   return {
@@ -112,4 +112,61 @@ test('one decision reads in the singular', () => {
 
 test('the link row is gone when no decision is open', () => {
   assert.equal(calloutsLink(callouts([decision(1, 't94', { closed_at: 2, answer: 'Yes' })]), NO_AGENTS), null);
+});
+
+function sub(address: string, status: InboxStatus, message: string | null = null, environment = 'mbp'): InboxSubCard {
+  return {
+    key: `${environment}:${address}`,
+    environment,
+    address,
+    status,
+    name: `helper ${address}`,
+    message,
+    tool: 'claude',
+    terminal: { address, program: 'claude' } as unknown as Terminal,
+  };
+}
+
+test('helpers sit under their own lead, in order', () => {
+  const lead = { ...card('a', 'working'), subs: [sub('a.2', 'blocked', 'Which file?'), sub('a.1', 'working'), sub('a.3', 'done')] };
+  const other = { ...card('b', 'blocked'), subs: [sub('b.1', 'stalled')] };
+  const data = buildHomeData(inbox(lead, other), NONE, NO_AGENTS);
+  const aKey = data.running[0]!.key;
+  const bKey = data.waiting[0]!.key;
+  assert.deepEqual(
+    data.helpers.get(aKey)?.map((helper) => [helper.address, helper.status, helper.message]),
+    [
+      ['a.2', 'needs', 'Which file?'],
+      ['a.1', 'running', null],
+      ['a.3', 'idle', null],
+    ],
+  );
+  assert.deepEqual(data.helpers.get(bKey)?.map((helper) => [helper.address, helper.status, helper.name]), [
+    ['b.1', 'stalled', 'helper b.1'],
+  ]);
+  assert.equal(data.helpers.get(aKey)?.[0]?.environment, 'mbp');
+});
+
+test('a lead without helpers has none', () => {
+  const data = buildHomeData(inbox(card('a', 'working')), NONE, NO_AGENTS);
+  assert.equal(data.helpers.get(data.running[0]!.key), undefined);
+  assert.equal(data.helpers.size, 0);
+});
+
+test('three helpers show, the rest fold behind +N more', () => {
+  const list: HomeHelper[] = ['1', '2', '3', '4', '5'].map((address) => ({
+    key: address,
+    environment: 'mbp',
+    address,
+    status: 'running',
+    name: address,
+    message: null,
+  }));
+  const folded = visibleHelpers(list, false);
+  assert.deepEqual(folded.shown.map((helper) => helper.address), ['1', '2', '3']);
+  assert.equal(folded.moreLabel, '+2 more');
+  const open = visibleHelpers(list, true);
+  assert.equal(open.shown.length, 5);
+  assert.equal(open.moreLabel, 'Show fewer');
+  assert.equal(visibleHelpers(list.slice(0, 3), false).moreLabel, null);
 });
