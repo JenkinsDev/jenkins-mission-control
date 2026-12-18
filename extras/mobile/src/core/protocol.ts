@@ -1,4 +1,4 @@
-// Wire types from features/mobile/notes/contract.md.
+// Wire types from docs/contracts/mobile.md.
 
 export type ErrorCode =
   | "invalid"

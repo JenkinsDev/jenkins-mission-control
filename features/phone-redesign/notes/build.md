@@ -106,7 +106,7 @@ export function useShell(): Shell;
 ### Callouts (`src/core/callouts.ts` and `src/screens/callouts/`, written by home)
 Callouts come from each machine's kanban server through the existing
 `kanban.request` bridge method; use `kanban.requestOn(machineId, ...)`. REST
-and fields: `features/kanban/notes/contract.md`.
+and fields: `docs/contracts/kanban.md`.
 
 ```ts
 export interface Callout {

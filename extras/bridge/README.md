@@ -3,7 +3,7 @@
 The bridge for the Mission Control phone app. It is a Node 24 server that
 talks to the local Herdr core, reads agent transcripts, passes on kanban and
 usage, and serves them over a WebSocket to paired phones. The protocol is in
-[features/mobile/notes/contract.md](../../features/mobile/notes/contract.md)
+[docs/contracts/mobile.md](../../docs/contracts/mobile.md)
 and the install guide is [docs/setup/mobile.md](../../docs/setup/mobile.md).
 
 ## Commands

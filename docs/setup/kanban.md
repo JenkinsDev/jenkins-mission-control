@@ -46,7 +46,10 @@ the upgraded file.
   cards wait for each other is refused. Links only inform: a waiting card
   can still be moved and started.
 - A column can count as done. Cards in it, and archived cards, no longer
-  hold anything up. A column named "Done" starts that way.
+  hold anything up. A column named "Done" starts that way. The last column
+  isn't assumed to be done, because new columns are added last.
+- Cards have no dates. The Priority and Dependencies views order them by
+  priority and links.
 - A column that still holds cards can only be deleted by naming the column
   that takes them. A project keeps at least one column.
 - An archived project refuses changes until it is restored. It can be
@@ -88,6 +91,9 @@ create or change projects and columns. Those are done in the view.
 - `start_card` claims a card, moves it to In progress and adds a note in one
   call, then shows the card. `finish_card` adds a note, moves the card to
   the done column and releases it. Both refuse a card another agent holds.
+  `start_card` uses the column named "In progress", or the column it is
+  given, and leaves the card in place when there is none. Guessing the next
+  column would go wrong on boards with a Backlog column.
   The "Start agent" brief on desktop and phone tells agents to use them, and
   the `done` rule says a card is closed before the work is reported done.
 - `post_callout` posts a callout and answers with one line, then the
@@ -100,8 +106,10 @@ create or change projects and columns. Those are done in the view.
 - Replies are short markdown, not JSON. `get_board` leaves out the cards in
   done columns unless it is called with `done: true`. Writes answer with one
   line. The REST API that Herdr and the phone use still answers with JSON.
+  Replies carry no `structuredContent` copy, because we can't tell which
+  copy a client shows the model.
 - The exact layouts are in the
-  [contract](../../features/kanban/notes/contract.md#reply-layout).
+  [contract](../../docs/contracts/kanban.md#reply-layout).
 
 An agent on another machine can't reach this server, because it only
 listens on this computer.

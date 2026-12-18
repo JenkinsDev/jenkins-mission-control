@@ -9,7 +9,7 @@ update the same boards through MCP, and an agent can be started from a card.
 - `extras/kanban/` is a local Node server. It is the only writer of the data
   and serves two things from one store: a REST API for the Herdr mod and an
   MCP endpoint at `/mcp` for agents. The contract is in
-  [notes/contract.md](notes/contract.md).
+  [docs/contracts/kanban.md](../../docs/contracts/kanban.md).
 - `extras/herdr-app/layouts/kanban.json` and the mod `hd-kanban` are the
   view. `hd-bar` gets a third switch entry and ⌘3.
 - The MCP server is one entry in `config/skillshare.yaml`, which skillshare

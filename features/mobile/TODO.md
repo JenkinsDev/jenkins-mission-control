@@ -2,7 +2,7 @@
 
 ## 1. Foundations
 - [x] Repo rules: every feature on desktop and phone (`AGENTS.md`, `CLAUDE.md`)
-- [x] Contract between bridge, readers and app (notes/contract.md)
+- [x] Contract between bridge, readers and app (docs/contracts/mobile.md)
 - [x] Bridge: hc client, state, terminal streams, actions
 - [x] Bridge: server, pairing, Tailscale, kanban and usage pass-through
 - [x] Reader: Claude Code transcripts

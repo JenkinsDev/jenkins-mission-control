@@ -91,7 +91,7 @@ The sketch of the table, routes, tools, rule and hook is in
   decision, and the views show them as buttons. The answer stays free
   text, so the user can still write anything else. Turning bold-led bullets
   in the body into buttons was rejected as messy (David, callouts #16 and
-  #19, 2026-12-17). Contract: features/kanban/notes/contract.md.
+  #19, 2026-12-17). Contract: docs/contracts/kanban.md.
 - **The phone side ships with the phone redesign.** Building it into the
   current screens would mean building it twice. Until then callouts show on
   the desktop only. David agreed to this gap on 2026-12-17.
@@ -109,7 +109,7 @@ Out: the agent state that showed "running" after the agent had stopped.
 That is a separate bug in state detection.
 
 ## Docs
-- `features/kanban/notes/contract.md`: the table, routes and tools.
+- `docs/contracts/kanban.md`: the table, routes and tools.
 - `docs/setup/kanban.md`: what callouts are and where they are stored.
 - `docs/setup/overview.md`: the new rule file and the Claude Code hook that
   `install.sh` adds.

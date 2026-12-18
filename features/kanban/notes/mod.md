@@ -1,7 +1,7 @@
 # Kanban view spec
 
 The Herdr side of the kanban feature. The server it talks to is described
-in [contract.md](contract.md); use only the routes and shapes written there.
+in [docs/contracts/kanban.md](../../../docs/contracts/kanban.md); use only the routes and shapes written there.
 
 Read first: `~/.config/herdr-app/AGENTS.md` (sections "Mods", "A mod", "UI",
 "The herdr module"), `~/.config/herdr-app/herdr.d.ts`, and our mods

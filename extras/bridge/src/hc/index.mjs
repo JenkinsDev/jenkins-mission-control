@@ -44,9 +44,9 @@
 //
 // Callbacks:
 //   hc.onState(fn)
-//     fn(state) where `state` is the contract State (see features/mobile/notes/
-//     contract.md). Called immediately with the current state when one exists,
-//     then after every change. The server does the 150 ms per-phone throttle.
+//     fn(state) where `state` is the contract State (see
+//     docs/contracts/mobile.md). Called immediately with the current state when
+//     one exists, then after every change. The server does the 150 ms per-phone throttle.
 //   hc.onTerminal(fn)
 //     fn(event), one of:
 //       {stream, kind: "data", data: Buffer}

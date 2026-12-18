@@ -17,7 +17,7 @@ bridge only lists its own machine's terminals. The phone gets the kanban board
 from the bridge on the machine that runs the kanban server.
 
 The interface between bridge, readers and app is in
-[features/mobile/notes/contract.md](../../features/mobile/notes/contract.md).
+[docs/contracts/mobile.md](../../docs/contracts/mobile.md).
 What exists today is tracked in
 [features/mobile/TODO.md](../../features/mobile/TODO.md).
 

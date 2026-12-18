@@ -21,7 +21,7 @@ import {
 } from './formParts';
 
 // The + sheet's New space form. The machine's bridge starts a shell in the folder as the
-// space's first tab (space.create in features/mobile/notes/contract.md).
+// space's first tab (space.create in docs/contracts/mobile.md).
 
 export interface NewSpaceFormProps {
   /** Back to the + sheet's chooser. */

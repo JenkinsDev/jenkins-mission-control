@@ -11,7 +11,7 @@ See [PLAN.md](PLAN.md).
 - [x] Agree with David how the hook is installed: a skillshare hooks entry in `config/skillshare.yaml`
 
 ## Server and tools
-- [x] Contract: table, routes, tools (docs: features/kanban/notes/contract.md)
+- [x] Contract: table, routes, tools (docs: docs/contracts/kanban.md)
 - [x] Store: `callouts` table and schema version 3, with tests
 - [x] REST routes, and `callouts` on `GET /cards/:id`, with tests
 - [x] `post_callout` and `close_callout`, with tests
@@ -21,14 +21,14 @@ See [PLAN.md](PLAN.md).
 ## Reminders
 - [x] `extras/rules/callouts.md` written
 - [x] Run `install.sh` to link the rule, after the server restart
-- [x] One sentence in the MCP instructions and one line in the `start_card` reply (docs: features/kanban/notes/contract.md)
+- [x] One sentence in the MCP instructions and one line in the `start_card` reply (docs: docs/contracts/kanban.md)
 - [x] Stop hook script with tests (`extras/claude-hooks/callouts-stop.mjs`)
 - [x] Stop hook install step (docs: docs/setup/overview.md, docs/setup/skillshare.md)
 - [x] Install on david-desktop (2026-12-17; its database went from version 1 to 3, with a copy kept)
 
 ## Options on decisions
 Agreed 2026-12-17 (callouts #16 and #19). The contract is already changed.
-- [x] Contract: `options` on decisions, schema version 4, limits (docs: features/kanban/notes/contract.md)
+- [x] Contract: `options` on decisions, schema version 4, limits (docs: docs/contracts/kanban.md)
 - [x] Store: `options` column, version 3 to 4 upgrade with a copy kept, limits checked, with tests
 - [x] REST and `post_callout` accept and return `options`, with tests
 - [x] Restart the live kanban server on the new code, on this Mac and on david-desktop (both databases copied, then upgraded)

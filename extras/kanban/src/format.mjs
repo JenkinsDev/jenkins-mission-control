@@ -1,5 +1,5 @@
 // Markdown replies for the MCP tools. Agents read these, so they hold what an
-// agent needs and nothing else. The layout is in features/kanban/notes/contract.md.
+// agent needs and nothing else. The layout is in docs/contracts/kanban.md.
 
 function pad(number) {
   return String(number).padStart(2, '0');

@@ -1,7 +1,7 @@
 # TODO
 
 - [x] Plan and grill, decisions recorded (PLAN.md)
-- [x] Pin the REST and MCP contract (notes/contract.md)
+- [x] Pin the REST and MCP contract (docs/contracts/kanban.md)
 - [x] Server: store, REST, MCP, tests (extras/kanban/) (docs: docs/setup/kanban.md)
 - [x] Review the server diff, rerun its tests (17 pass), run it on a spare port and call REST, long poll, guards and MCP tools with curl
 - [x] MCP entry in config/skillshare.yaml, synced to all four agents; `skillshare mcp check kanban --live` answers with 10 tools and `claude mcp list` shows it connected. Codex, OpenCode and Antigravity have the entry but no session of theirs has called it yet

@@ -166,7 +166,7 @@ phase's plan says what the change looks like on each side.
 
 ## Docs
 Settled when building starts. These are likely to change:
-`features/mobile/notes/contract.md` and the docs pages for the phone app and
+`docs/contracts/mobile.md` and the docs pages for the phone app and
 the bridge.
 
 ## Status

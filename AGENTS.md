@@ -27,8 +27,8 @@ A user-facing change is done when both sides are built and checked, or the
 user has agreed to the gap.
 
 ## Contracts
-- Phone and bridge: `features/mobile/notes/contract.md`
-- Kanban server: `features/kanban/notes/contract.md`
+- Phone and bridge: `docs/contracts/mobile.md`
+- Kanban server: `docs/contracts/kanban.md`
 
 Change the contract before the code. An older phone app must keep working
 with a newer bridge, so add fields and methods; don't rename or remove them.

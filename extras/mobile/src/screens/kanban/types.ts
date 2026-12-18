@@ -1,4 +1,4 @@
-// Shapes from features/kanban/notes/contract.md.
+// Shapes from docs/contracts/kanban.md.
 
 export type Priority = 'urgent' | 'high' | 'normal' | 'low';
 

@@ -16,7 +16,7 @@ existing Herdr phone apps have none of our features and can't be customised.
   bridge reads the transcript and shows it as a chat. Replies are typed into
   the terminal. The terminal is one tap away.
 
-The interfaces between the parts are in [notes/contract.md](notes/contract.md).
+The interfaces between the parts are in [docs/contracts/mobile.md](../../docs/contracts/mobile.md).
 What we learned from T3 Code is in [notes/t3code.md](notes/t3code.md).
 
 ### Order

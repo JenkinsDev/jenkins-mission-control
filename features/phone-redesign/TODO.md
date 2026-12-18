@@ -95,11 +95,11 @@
 - [ ] Agree the shader dependency (React Native Skia or expo-gl)
 
 ## Phase 1: new look and one-screen home
-- [ ] Plan both sides (docs: features/mobile/notes/contract.md if the errored state changes it)
+- [ ] Plan both sides (docs: docs/contracts/mobile.md if the errored state changes it)
 
 ## Phase 2: stalled detection
 - [ ] Settle the open questions in `notes/stalled.md`
-- [ ] Bridge marks errored, interrupted and hung agents (docs: features/mobile/notes/contract.md)
+- [ ] Bridge marks errored, interrupted and hung agents (docs: docs/contracts/mobile.md)
 
 ## Phase 3: management
 - [ ] Create and close spaces, organise tabs, machine health, bulk cleanup

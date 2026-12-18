@@ -1,7 +1,7 @@
 # Callouts design sketch
 
 A sketch from planning on 2026-12-17. The contract page
-(`features/kanban/notes/contract.md`) is changed first and becomes the
+(`docs/contracts/kanban.md`) is changed first and becomes the
 reference once it is. Names and fields here can still change until then.
 
 ## Table

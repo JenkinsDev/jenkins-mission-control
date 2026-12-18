@@ -354,7 +354,7 @@ leans toward decisions having clear options of their own, since
 free-form bodies could get messy; the contract change is in #19.
 
 #19 answered yes: decisions carry their own options. The contract
-(features/kanban/notes/contract.md) and the callouts plan and TODO are
+(docs/contracts/kanban.md) and the callouts plan and TODO are
 changed; the callouts session builds it.
 
 ## Round 27
