@@ -487,7 +487,7 @@ test('reopening keeps data and bad or newer files are refused untouched', () => 
 
   // Higher schema version leaves the file bytes alone.
   const db = new DatabaseSync(dbPath);
-  db.prepare("UPDATE meta SET value = '6' WHERE key = 'schema_version'").run();
+  db.prepare("UPDATE meta SET value = '7' WHERE key = 'schema_version'").run();
   db.close();
   const beforeNewer = fs.readFileSync(dbPath);
   assert.throws(() => openStore(dbPath), /schema_version/);
@@ -633,7 +633,7 @@ test('a version 1 database is copied, then upgraded with its data', (t) => {
   copy.close();
 
   const check = new DatabaseSync(dbPath);
-  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '5');
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '6');
   check.close();
 
   store = openStore(dbPath);
@@ -984,7 +984,7 @@ test('a version 2 database is copied, then upgraded with its data kept', (t) => 
   store.close();
 
   const check = new DatabaseSync(dbPath);
-  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '5');
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '6');
   assert.equal(check.prepare('SELECT COUNT(*) AS n FROM callouts').get().n, 1);
   check.close();
   assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v1-')).length, 0);
@@ -1213,7 +1213,7 @@ test('a version 3 database is copied, then upgraded with callouts kept', (t) => 
   copy.close();
 
   const check = new DatabaseSync(dbPath);
-  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '5');
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '6');
   assert.equal(check.prepare('SELECT COUNT(*) AS n FROM callouts').get().n, 2);
   assert.equal(
     check.prepare('PRAGMA table_info(callouts)').all().some((column) => column.name === 'options'),
@@ -1302,7 +1302,7 @@ test('a version 4 database is copied, then upgraded with callouts kept', (t) => 
   copy.close();
 
   const check = new DatabaseSync(dbPath);
-  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '5');
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '6');
   assert.equal(check.prepare('SELECT multiple FROM callouts WHERE id = 1').get().multiple, 0);
   assert.equal(check.prepare('SELECT COUNT(*) AS n FROM callouts').get().n, 2);
   check.close();
@@ -1399,4 +1399,380 @@ test('callout multiple: rules, types and round trips', () => {
   } finally {
     store.close();
   }
+});
+
+test('a version 5 database is copied, then upgraded to version 6 with its data kept', (t) => {
+  const dir = tempDir(t);
+  const dbPath = path.join(dir, 'kanban.db');
+  const old = new DatabaseSync(dbPath);
+  old.exec(`
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, folder TEXT,
+      next_number INTEGER NOT NULL DEFAULT 1, archived_at INTEGER,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE columns (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, position INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE cards (id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      column_id INTEGER NOT NULL REFERENCES columns(id), position INTEGER NOT NULL,
+      title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', agent TEXT,
+      rev INTEGER NOT NULL DEFAULT 1, archived_at INTEGER,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, priority INTEGER);
+    CREATE TABLE links (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
+      from_card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      to_card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      UNIQUE (kind, from_card, to_card));
+    CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      author TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
+    CREATE TABLE callouts (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL, agent TEXT NOT NULL,
+      card_id TEXT REFERENCES cards(id) ON DELETE SET NULL,
+      title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL, read_at INTEGER, closed_at INTEGER, answer TEXT,
+      options TEXT, multiple INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX cards_by_column ON cards(column_id, position);
+    INSERT INTO meta VALUES ('schema_version', '5'), ('rev', '7');
+    INSERT INTO projects VALUES ('V5', 'Version Five', '/tmp/v5', 2, NULL, 1, 1);
+    INSERT INTO columns VALUES (1, 'V5', 'To do', 0, 0);
+    INSERT INTO cards VALUES ('V5-1', 'V5', 1, 0, 'Kept card', 'Text', NULL, 1, NULL, 1, 1, NULL);
+    INSERT INTO notes VALUES (1, 'V5-1', 't9', 'Kept note', 2);
+    INSERT INTO callouts (id, kind, agent, card_id, title, created_at, multiple)
+      VALUES (1, 'decision', 't9', 'V5-1', 'Keep?', 5, 1);
+  `);
+  old.close();
+
+  let store = openStore(dbPath);
+  assert.equal(store.getRev(), 7);
+  const card = store.getCard('V5-1');
+  assert.equal(card.title, 'Kept card');
+  assert.deepEqual(card.features, []);
+  assert.equal(card.notes[0].body, 'Kept note');
+  assert.equal(store.getCallout(1).multiple, true);
+  const board = store.getBoard('V5');
+  assert.deepEqual(board.features, []);
+  assert.deepEqual(board.columns[0].cards[0].features, []);
+  const feature = store.createFeature('V5', { slug: 'after-upgrade', title: 'After upgrade' });
+  store.updateCard('V5-1', { features: ['after-upgrade'] });
+  store.close();
+
+  const copies = fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v5-'));
+  assert.equal(copies.length, 1);
+  const copy = new DatabaseSync(path.join(dir, copies[0]));
+  assert.equal(copy.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '5');
+  assert.equal(
+    copy.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'features'").get(),
+    undefined,
+  );
+  copy.close();
+
+  const check = new DatabaseSync(dbPath);
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '6');
+  assert.ok(
+    check
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'card_features_by_feature'")
+      .get(),
+  );
+  assert.equal(check.prepare('SELECT COUNT(*) AS n FROM card_features').get().n, 1);
+  check.close();
+
+  store = openStore(dbPath);
+  assert.deepEqual(store.getCard('V5-1').features, ['after-upgrade']);
+  assert.equal(store.getBoard('V5').features[0].id, feature.id);
+  store.close();
+  assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v5-')).length, 1);
+});
+
+test('features: create, rename, archive, restore and delete', () => {
+  const store = openStore(':memory:');
+  try {
+    const board = store.createProject({ name: 'Mission Control' });
+    const todo = board.columns[0].id;
+    const card = store.createCard(todo, { title: 'Work' });
+    const rev = store.getRev();
+
+    const feature = store.createFeature('mc', { slug: '  phone-backgrounds ', title: ' Phone backgrounds ' });
+    assert.equal(store.getRev(), rev + 1);
+    assert.deepEqual(Object.keys(feature), [
+      'id', 'slug', 'title', 'archived', 'state', 'cards', 'open', 'last_activity', 'created_at', 'updated_at',
+    ]);
+    assert.equal(feature.slug, 'phone-backgrounds');
+    assert.equal(feature.title, 'Phone backgrounds');
+    assert.equal(feature.archived, false);
+    assert.equal(feature.state, 'no_cards');
+    assert.deepEqual(feature.cards, []);
+    assert.equal(feature.open, 0);
+    assert.equal(feature.last_activity, null);
+
+    store.updateCard(card.id, { features: ['phone-backgrounds'] });
+    const renamed = store.updateFeature(feature.id, { title: 'Backgrounds on the phone' });
+    assert.equal(renamed.title, 'Backgrounds on the phone');
+    assert.equal(renamed.slug, 'phone-backgrounds');
+    assert.ok(renamed.updated_at >= feature.updated_at);
+
+    // A patch that changes nothing bumps nothing.
+    const before = store.getRev();
+    store.updateFeature(feature.id, { title: 'Backgrounds on the phone', archived: false });
+    assert.equal(store.getRev(), before);
+
+    const archived = store.updateFeature(feature.id, { archived: true });
+    assert.equal(archived.archived, true);
+    let current = store.getBoard('MC');
+    assert.deepEqual(current.features, []);
+    assert.equal(current.archived_features, undefined);
+    assert.deepEqual(current.columns[0].cards[0].features, []);
+    assert.deepEqual(store.getCard(card.id).features, []);
+    current = store.getBoard('MC', { archived: true });
+    assert.deepEqual(current.archived_features.map((item) => item.slug), ['phone-backgrounds']);
+    assert.deepEqual(current.archived_features[0].cards, [card.id]);
+
+    const restored = store.updateFeature(feature.id, { archived: false });
+    assert.equal(restored.archived, false);
+    assert.deepEqual(store.getCard(card.id).features, ['phone-backgrounds']);
+    assert.deepEqual(store.getBoard('MC', { archived: true }).archived_features, []);
+
+    store.deleteFeature(feature.id);
+    assert.deepEqual(store.getBoard('MC').features, []);
+    assert.deepEqual(store.getCard(card.id).features, []);
+    expectCode(() => store.updateFeature(feature.id, { title: 'Gone' }), 'not_found');
+    expectCode(() => store.deleteFeature(feature.id), 'not_found');
+    // The slug is free again once the feature is deleted.
+    store.createFeature('MC', { slug: 'phone-backgrounds', title: 'Again' });
+
+    // Deleting the project takes its features with it.
+    store.deleteProject('MC');
+    store.createProject({ name: 'Mission Control' });
+    store.createFeature('MC', { slug: 'phone-backgrounds', title: 'Fresh' });
+  } finally {
+    store.close();
+  }
+});
+
+test('feature refusals and limits', () => {
+  const store = openStore(':memory:');
+  try {
+    const board = store.createProject({ name: 'Mission Control' });
+    const other = store.createProject({ name: 'Other Project', key: 'OP' });
+    const card = store.createCard(board.columns[0].id, { title: 'Work' });
+    store.createFeature('OP', { slug: 'elsewhere', title: 'Elsewhere' });
+
+    for (const slug of ['Bad', 'bad slug', '-lead', 'trail-', 'double--dash', '', 'a'.repeat(61), 'under_score', 7]) {
+      assert.throws(
+        () => store.createFeature('MC', { slug, title: 'X' }),
+        (err) => err.code === 'invalid' && err.message === 'Feature slug must be kebab-case, 1 to 60 characters, like phone-backgrounds.',
+        `slug ${slug}`,
+      );
+    }
+    store.createFeature('MC', { slug: 'a'.repeat(60), title: 'Long slug' });
+    store.createFeature('MC', { slug: 'v2-sync', title: 'X'.repeat(200) });
+    expectCode(() => store.createFeature('MC', { slug: 'long-title', title: 'X'.repeat(201) }), 'invalid');
+    expectCode(() => store.createFeature('MC', { slug: 'empty-title', title: '  ' }), 'invalid');
+    expectCode(() => store.createFeature('MC', { slug: 'two-lines', title: 'A\nB' }), 'invalid');
+    expectCode(() => store.createFeature('MC', { slug: 'no-title' }), 'invalid');
+    expectCode(() => store.createFeature('MC', { title: 'No slug' }), 'invalid');
+    expectCode(() => store.createFeature('MC', { slug: 'x', title: 'X', extra: 1 }), 'invalid');
+    expectCode(() => store.createFeature('NOPE', { slug: 'x', title: 'X' }), 'not_found');
+
+    const taken = store.createFeature('MC', { slug: 'taken', title: 'Taken' });
+    assert.throws(
+      () => store.createFeature('MC', { slug: 'taken', title: 'Again' }),
+      (err) => err.code === 'conflict' && err.message === 'Feature taken already exists in project MC.',
+    );
+    store.updateFeature(taken.id, { archived: true });
+    assert.throws(
+      () => store.createFeature('MC', { slug: 'taken', title: 'Again' }),
+      (err) =>
+        err.code === 'conflict' &&
+        err.message ===
+          "Feature taken already exists in project MC but is archived. Ask the user to restore it from the board's Features list instead of creating it again.",
+    );
+    // The same slug in another project is fine.
+    store.createFeature('OP', { slug: 'taken', title: 'Taken there' });
+
+    // Card lists: unknown, other project, archived, type, slug and limit.
+    assert.throws(
+      () => store.updateCard(card.id, { features: ['missing'] }),
+      (err) =>
+        err.code === 'not_found' &&
+        err.message === 'Feature missing was not found in project MC. Create it with create_feature first.',
+    );
+    expectCode(() => store.updateCard(card.id, { features: ['elsewhere'] }), 'not_found');
+    assert.throws(
+      () => store.updateCard(card.id, { features: ['taken'] }),
+      (err) =>
+        err.code === 'conflict' &&
+        err.message === 'Feature taken in project MC is archived. Ask the user to restore it before adding cards to it.',
+    );
+    for (const features of ['v2-sync', [1], null, { a: 1 }]) {
+      assert.throws(
+        () => store.updateCard(card.id, { features }),
+        (err) => err.code === 'invalid' && err.message === 'Card features must be a list of feature slugs.',
+      );
+    }
+    expectCode(() => store.updateCard(card.id, { features: ['Not-Kebab'] }), 'invalid');
+
+    for (let i = 1; i <= 10; i += 1) store.createFeature('MC', { slug: `f${i}`, title: `F${i}` });
+    const ten = Array.from({ length: 10 }, (_, i) => `f${i + 1}`);
+    assert.equal(store.updateCard(card.id, { features: ten }).features.length, 10);
+    assert.throws(
+      () => store.updateCard(card.id, { features: [...ten, 'v2-sync'] }),
+      (err) => err.code === 'invalid' && err.message === 'A card can be in at most 10 features.',
+    );
+    // Duplicates count once.
+    assert.equal(store.updateCard(card.id, { features: [...ten, 'f1', ' f2 '] }).features.length, 10);
+
+    // 200 features per project, archived ones included. MC has 13 now.
+    const count = store.getBoard('MC', { archived: true });
+    let total = count.features.length + count.archived_features.length;
+    assert.equal(total, 13);
+    while (total < 200) {
+      store.createFeature('MC', { slug: `fill-${total}`, title: 'Filler' });
+      total += 1;
+    }
+    assert.throws(
+      () => store.createFeature('MC', { slug: 'one-too-many', title: 'X' }),
+      (err) =>
+        err.code === 'invalid' && err.message === 'A project can have at most 200 features, archived ones included.',
+    );
+
+    // Patches and archived projects.
+    expectCode(() => store.updateFeature(taken.id, {}), 'invalid');
+    expectCode(() => store.updateFeature(taken.id, { slug: 'renamed' }), 'invalid');
+    expectCode(() => store.updateFeature(taken.id, { archived: 'yes' }), 'invalid');
+    expectCode(() => store.updateFeature(taken.id, { title: '' }), 'invalid');
+    expectCode(() => store.updateFeature(9999, { title: 'X' }), 'not_found');
+    const opFeature = store.getBoard('OP').features[0];
+    store.updateProject('OP', { archived: true });
+    expectCode(() => store.createFeature('OP', { slug: 'new-one', title: 'X' }), 'conflict');
+    expectCode(() => store.updateFeature(opFeature.id, { title: 'X' }), 'conflict');
+    expectCode(() => store.deleteFeature(opFeature.id), 'conflict');
+    assert.equal(other.project.id, 'OP');
+  } finally {
+    store.close();
+  }
+});
+
+test('card features replace the list, keep archived links and need no rev', () => {
+  const store = openStore(':memory:');
+  try {
+    const board = store.createProject({ name: 'Mission Control' });
+    const card = store.createCard(board.columns[0].id, { title: 'Work' });
+    const archived = store.createCard(board.columns[0].id, { title: 'Old' });
+    for (const slug of ['alpha', 'beta', 'gamma', 'old-work']) {
+      store.createFeature('MC', { slug, title: slug });
+    }
+
+    let updated = store.updateCard(card.id, { features: ['gamma', 'alpha'] });
+    assert.deepEqual(updated.features, ['alpha', 'gamma']);
+    assert.equal(updated.rev, 1);
+    updated = store.updateCard(card.id, { features: ['beta'] });
+    assert.deepEqual(updated.features, ['beta']);
+
+    // The same list again changes nothing.
+    const rev = store.getRev();
+    const stamp = store.getCard(card.id).updated_at;
+    store.updateCard(card.id, { features: ['beta'] });
+    assert.equal(store.getRev(), rev);
+    assert.equal(store.getCard(card.id).updated_at, stamp);
+
+    // An archived feature's link survives a new list, and comes back on restore.
+    store.updateCard(card.id, { features: ['beta', 'old-work'] });
+    const oldWork = store.getBoard('MC').features.find((item) => item.slug === 'old-work');
+    store.updateFeature(oldWork.id, { archived: true });
+    assert.deepEqual(store.getCard(card.id).features, ['beta']);
+    store.updateCard(card.id, { features: ['alpha'] });
+    assert.deepEqual(store.getCard(card.id).features, ['alpha']);
+    store.updateFeature(oldWork.id, { archived: false });
+    assert.deepEqual(store.getCard(card.id).features, ['alpha', 'old-work']);
+
+    store.updateCard(card.id, { features: [] });
+    assert.deepEqual(store.getCard(card.id).features, []);
+
+    // Allowed on an archived card, which then isn't counted by the feature.
+    store.updateCard(archived.id, { archived: true });
+    assert.deepEqual(store.updateCard(archived.id, { features: ['gamma'] }).features, ['gamma']);
+    const gamma = store.getBoard('MC', { archived: true }).features.find((item) => item.slug === 'gamma');
+    assert.deepEqual(gamma.cards, []);
+    assert.deepEqual(store.getBoard('MC', { archived: true }).archived[0].features, ['gamma']);
+
+    // Deleting a card removes its links.
+    store.updateCard(card.id, { features: ['alpha'] });
+    store.deleteCard(card.id);
+    const alpha = store.getBoard('MC').features.find((item) => item.slug === 'alpha');
+    assert.deepEqual(alpha.cards, []);
+
+    // Refused in an archived project.
+    const next = store.createCard(board.columns[0].id, { title: 'Next' });
+    store.updateProject('MC', { archived: true });
+    expectCode(() => store.updateCard(next.id, { features: ['alpha'] }), 'conflict');
+  } finally {
+    store.close();
+  }
+});
+
+test('feature states, last_activity reading notes, and board order', (t) => {
+  const dir = tempDir(t);
+  const dbPath = path.join(dir, 'kanban.db');
+  const store = openStore(dbPath);
+  const side = new DatabaseSync(dbPath);
+  t.after(() => {
+    side.close();
+    store.close();
+  });
+  const day = 24 * 60 * 60 * 1000;
+  const board = store.createProject({ name: 'Mission Control' });
+  const [todo, doing, done] = board.columns.map((column) => column.id);
+  for (const slug of ['active-one', 'done-one', 'empty-one', 'stale-one', 'noted-one']) {
+    store.createFeature('MC', { slug, title: slug });
+  }
+  const a1 = store.createCard(doing, { title: 'A1' }).id;
+  const a2 = store.createCard(todo, { title: 'A2' }).id;
+  const a3 = store.createCard(done, { title: 'A3' }).id;
+  store.updateCard(a1, { features: ['active-one'] });
+  store.updateCard(a2, { features: ['active-one'] });
+  store.updateCard(a3, { features: ['active-one', 'done-one'] });
+  const s1 = store.createCard(todo, { title: 'S1' }).id;
+  store.updateCard(s1, { features: ['stale-one'] });
+  const n1 = store.createCard(todo, { title: 'N1' }).id;
+  store.updateCard(n1, { features: ['noted-one'] });
+
+  const old = Date.now() - 8 * day;
+  side.prepare('UPDATE cards SET updated_at = ? WHERE id IN (?, ?)').run(old, s1, n1);
+  const recentNote = store.addNote(n1, { author: 't9', body: 'Still on it' });
+  const noteTime = Date.now() - day;
+  side.prepare('UPDATE notes SET created_at = ? WHERE id = ?').run(noteTime, recentNote.id);
+
+  const features = store.getBoard('MC').features;
+  assert.deepEqual(features.map((item) => item.slug), ['active-one', 'done-one', 'empty-one', 'noted-one', 'stale-one']);
+  const bySlug = Object.fromEntries(features.map((item) => [item.slug, item]));
+
+  assert.equal(bySlug['active-one'].state, 'active');
+  // Board order: column position, then card position.
+  assert.deepEqual(bySlug['active-one'].cards, [a2, a1, a3]);
+  assert.equal(bySlug['active-one'].open, 2);
+  assert.equal(bySlug['done-one'].state, 'nothing_left');
+  assert.equal(bySlug['done-one'].open, 0);
+  assert.equal(bySlug['empty-one'].state, 'no_cards');
+  assert.equal(bySlug['empty-one'].last_activity, null);
+  assert.equal(bySlug['stale-one'].state, 'stale');
+  assert.equal(bySlug['stale-one'].last_activity, old);
+  // The card is old, but a note a day ago keeps the feature active.
+  assert.equal(bySlug['noted-one'].state, 'active');
+  assert.equal(bySlug['noted-one'].last_activity, noteTime);
+
+  // Just under 7 days is not stale yet.
+  const edge = Date.now() - 7 * day + 60000;
+  side.prepare('UPDATE cards SET updated_at = ? WHERE id = ?').run(edge, s1);
+  assert.equal(store.getBoard('MC').features.find((item) => item.slug === 'stale-one').state, 'active');
+
+  // A stale feature whose open cards are all finished has nothing left.
+  side.prepare('UPDATE cards SET updated_at = ? WHERE id = ?').run(old, s1);
+  store.moveCard(s1, { column_id: done });
+  side.prepare('UPDATE cards SET updated_at = ? WHERE id = ?').run(old, s1);
+  assert.equal(store.getBoard('MC').features.find((item) => item.slug === 'stale-one').state, 'nothing_left');
+
+  // Archived cards don't count: the feature has no cards left.
+  store.updateCard(s1, { archived: true });
+  assert.equal(store.getBoard('MC').features.find((item) => item.slug === 'stale-one').state, 'no_cards');
 });

@@ -26,12 +26,15 @@ import { Confirm, Icon, Sheet, curves, fontFamilies, rd } from '../../ui/index';
 import { useCountOverlay } from '../../ui/page';
 import { useSheetDrag } from '../../ui/useSheetDrag';
 import { cardAgent, type CardAgent } from './agent.ts';
+import { CardFeaturesSheet } from './CardFeaturesSheet';
+import { FeatureRow, SheetButton } from './FeatureParts';
+import { featuresOfCard } from './features.ts';
 import type { BoardModel } from './graph.ts';
 import { Markdown } from './MarkdownView';
 import { NoteEditSheet, NoteTimeline } from './NoteTimeline';
 import { holdsUp, priorityLabel, waitingOn } from './model.ts';
 import { StatusDot } from './StatusDot';
-import type { Board, CardSummary, Note, Priority } from './types.ts';
+import type { Board, CardSummary, Feature, Note, Priority } from './types.ts';
 import { useCardData } from './useCardData';
 import { useNow } from './useNow';
 
@@ -127,6 +130,11 @@ export interface CardOverlayProps {
   onMove: (card: CardSummary, columnId: number) => void;
   onPriority: (card: CardSummary, priority: Priority) => void;
   onOpenAgent: (card: CardSummary, agent: CardAgent) => void;
+  /** The board's features, or null when the machine's kanban server has none. */
+  features: readonly Feature[] | null;
+  onPickFeature: (slug: string) => void;
+  onSetFeatures: (card: CardSummary, features: string[]) => Promise<string | null>;
+  onCreateFeature: (card: CardSummary, slug: string, title: string) => Promise<string | null>;
 }
 
 export function CardOverlay({
@@ -142,6 +150,10 @@ export function CardOverlay({
   onMove,
   onPriority,
   onOpenAgent,
+  features,
+  onPickFeature,
+  onSetFeatures,
+  onCreateFeature,
 }: CardOverlayProps) {
   useCountOverlay(true);
   const insets = useSafeAreaInsets();
@@ -153,6 +165,7 @@ export function CardOverlay({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [noteMenu, setNoteMenu] = useState<Note | null>(null);
   const [confirmNoteDelete, setConfirmNoteDelete] = useState<Note | null>(null);
+  const [pickingFeatures, setPickingFeatures] = useState(false);
 
   const slide = useSharedValue(screenHeight);
   const [closing, setClosing] = useState(false);
@@ -290,6 +303,30 @@ export function CardOverlay({
             }))}
           />
         </Crow>
+
+        {features ? (
+          <Crow label="Features">
+            {featuresOfCard(card, features).map((feature) => (
+              <FeatureRow
+                key={feature.id}
+                feature={feature}
+                now={now}
+                onPress={() => {
+                  onPickFeature(feature.slug);
+                  requestClose();
+                }}
+              />
+            ))}
+            {card.features?.length ? null : (
+              <Text style={[styles.cmsg, styles.cmsgStandalone]}>Not in a feature.</Text>
+            )}
+            <SheetButton
+              label="Change features"
+              disabled={!online}
+              onPress={() => setPickingFeatures(true)}
+            />
+          </Crow>
+        ) : null}
 
         <Crow label="Agent">
           {agent ? (
@@ -429,6 +466,20 @@ export function CardOverlay({
           busy={data.busy}
           onCancel={() => data.setEditingNoteId(null)}
           onSave={(id, body) => void data.saveNote(id, body)}
+        />
+      ) : null}
+
+      {pickingFeatures && features ? (
+        <CardFeaturesSheet
+          card={card}
+          projectName={board.project.name}
+          features={features}
+          online={online}
+          busy={busy}
+          now={now}
+          onSet={(slugs) => onSetFeatures(card, slugs)}
+          onCreate={(slug, title) => onCreateFeature(card, slug, title)}
+          onClose={() => setPickingFeatures(false)}
         />
       ) : null}
 

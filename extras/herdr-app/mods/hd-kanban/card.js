@@ -1,7 +1,7 @@
 // The card dialog. A strip of the board's sky runs across the top with the
 // card's id and column. Under it the card is on the left (title, description,
-// notes) and what you do with it on the right (priority, column, links, agent,
-// archive, delete).
+// notes) and what you do with it on the right (priority, column, features,
+// links, agent, archive, delete).
 // The description and the notes show as rendered Markdown. A double click turns
 // the description, or a note you wrote, into an editor. Title and description
 // edits are saved with Save and checked against the card's rev.
@@ -11,7 +11,7 @@ import { h_flex, v_flex, Input, InputState, TextareaState, Textarea, TextView } 
 import { checking, theme, terminals, agents, props, closeOverlay, openOverlay } from "herdr";
 import {
   getCard, getBoard, getChanges, updateCard, moveCard, deleteCard,
-  addNote, updateNote, deleteNote, addLink, deleteLink,
+  addNote, updateNote, deleteNote, addLink, deleteLink, createFeature,
 } from "./api.js";
 import { button, mark, inputField, priorityColor, priorityName } from "./ui.js";
 import { rankOf, PRIORITIES } from "./graph.js";
@@ -19,6 +19,8 @@ import { openMenu, deliverPick } from "./menu.js";
 import { openPeek } from "./open.js";
 import { startAgentOn } from "./agent.js";
 import { sky } from "./sky.js";
+import { featuresOfCard, orderFeatures, stateText, toggleSlug } from "./features.js";
+import { featureFields, featureForm, resetFields, readFields } from "./featurelist.js";
 
 const HERO = 116; // the sky strip's height
 // The three ways a card can be linked. `mine` picks the links of that kind from
@@ -91,6 +93,12 @@ export class CardDialog {
     this.note = TextareaState.new({ placeholder: "Add a note", rows: 3 });
     this.note.on("focus", (_e, cx) => { this.noteFocused = true; cx.notify(); });
     this.note.on("blur", (_e, cx) => { this.noteFocused = false; cx.notify(); });
+
+    this.pickingFeatures = false;
+    this.newFeature = false;
+    this.featureError = "";
+    this.featureBusy = false;
+    this.featureFields = featureFields((cx) => this.createFeature(cx));
 
     this.linking = null; // the key of the LINKS entry a card is being picked for
     this.linkError = "";
@@ -290,6 +298,63 @@ export class CardDialog {
     });
   }
 
+  // ---- features: the card's list is always sent whole
+
+  setFeatures(slugs, cx, after) {
+    const card = this.card;
+    if (!card || this.featureBusy) return;
+    this.featureBusy = true;
+    cx.spawn(async (cx) => {
+      try {
+        this.applyCard(await updateCard(card.id, { features: slugs }));
+        this.featureError = "";
+        after?.();
+      } catch (e) {
+        this.featureError = e?.message ?? String(e);
+      }
+      this.featureBusy = false;
+      cx.notify();
+    });
+  }
+
+  toggleFeature(slug, cx) {
+    if (this.card) this.setFeatures(toggleSlug(this.card.features, slug), cx);
+  }
+
+  openNewFeature(cx) {
+    this.newFeature = true;
+    this.featureError = "";
+    resetFields(this.featureFields, cx, () => this.newFeature);
+    cx.notify();
+  }
+
+  closeNewFeature(cx) {
+    this.newFeature = false;
+    this.featureError = "";
+    this.handle.focus();
+    cx.notify();
+  }
+
+  // Makes the feature, then puts this card in it.
+  createFeature(cx) {
+    const card = this.card;
+    if (!card || this.featureBusy) return;
+    const { slug, title, missing } = readFields(this.featureFields);
+    if (missing) { this.featureError = missing; cx.notify(); return; }
+    this.featureBusy = true;
+    cx.spawn(async (cx) => {
+      try {
+        await createFeature(card.project_id, slug, title);
+        this.featureBusy = false;
+        this.setFeatures([...(card.features ?? []), slug], cx, () => { this.newFeature = false; });
+      } catch (e) {
+        this.featureBusy = false;
+        this.featureError = e?.message ?? String(e);
+      }
+      cx.notify();
+    });
+  }
+
   // ---- links to other cards
 
   startLinking(key, cx) {
@@ -423,7 +488,9 @@ export class CardDialog {
     if (e.key !== "escape") return;
     cx.stop_propagation();
     // Esc leaves an editor first; a second Esc closes the dialog.
-    if (this.linking) this.stopLinking(cx);
+    if (this.newFeature) this.closeNewFeature(cx);
+    else if (this.pickingFeatures) { this.pickingFeatures = false; cx.notify(); }
+    else if (this.linking) this.stopLinking(cx);
     else if (this.editingNote !== null) this.cancelNote(cx);
     else if (this.editingDesc) this.cancelDescription(cx);
     else closeOverlay(props().overlay);
@@ -522,6 +589,63 @@ export class CardDialog {
           .child(div().flex_none().text_color(t.dim).child(c.id))
           .child(div().min_w(0).truncate().text_color(t.foreground).child(c.title))))
         .when(!choices.length, (el) => el.child(div().px(8).py(4).text_size(12).text_color(t.dim).child("No cards found"))));
+  }
+
+  // The card's features, each with a cross to take it out, and the picker of
+  // the project's unarchived features with New feature at its foot.
+  featureSection(t, card) {
+    const all = this.board?.features ?? [];
+    const mine = featuresOfCard(card, all);
+    const editable = !card.archived;
+    const rows = mine.map((feature) => h_flex().id(`card-feature-${feature.id}`).flex_none().pl(10).pr(4).py(7).gap(8)
+      .items_center().rounded(8).bg(t.surface).border(1).border_color(t.border)
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(feature.title))
+        .child(div().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(feature.slug)))
+      .when(editable, (el) => el.child(button(t, `card-feature-x-${feature.id}`, svg("mods/workspace-chrome/x.svg").size(12),
+        (cx) => this.toggleFeature(feature.slug, cx), "ghost").tooltip(`Remove from ${feature.title}`))));
+    const section = v_flex().flex_none().gap(6)
+      .child(this.label(t, "Features", mine.length || undefined))
+      .children(rows)
+      .when(!mine.length, (el) => el.child(div().text_size(12).text_color(t.dim).child("Not in a feature.")));
+    if (!editable) return section;
+    if (this.newFeature) {
+      return section.child(v_flex().flex_none().p(12).rounded(8).border(1).border_color(t.border).bg(t.background)
+        .child(featureForm(t, "card-feature-new", this.featureFields, this.featureError,
+          (cx) => this.closeNewFeature(cx), (cx) => this.createFeature(cx))));
+    }
+    const picking = this.pickingFeatures;
+    const toggle = button(t, "card-features-pick",
+      h_flex().gap(6).items_center()
+        .child(svg(`mods/workspace-chrome/${picking ? "chevron-down" : "plus"}.svg`).size(14))
+        .child(picking ? "Done" : "Add to a feature"),
+      (cx) => { this.pickingFeatures = !picking; this.featureError = ""; cx.notify(); });
+    const slugs = new Set(card.features ?? []);
+    const choices = orderFeatures(all).map((feature) => {
+      const on = slugs.has(feature.slug);
+      return h_flex().id(`card-feature-pick-${feature.id}`).flex_none().px(8).py(6).gap(8).items_start().rounded(6).cursor_pointer()
+        .hover((st) => st.bg(t.hover))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFeature(feature.slug, cx); })
+        .child(h_flex().size(14).mt(2).flex_none().items_center().justify_center().rounded(4)
+          .border(1.5).border_color(on ? t.accent : t.dim).when(on, (el) => el.bg(t.accent))
+          .when(on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(10).text_color(t.chrome))))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(feature.title))
+          .child(div().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(feature.slug))
+          .child(div().text_size(11.5).text_color(t.dim).child(stateText(feature))));
+    });
+    choices.push(h_flex().id("card-feature-pick-new").flex_none().px(8).py(6).gap(8).items_center().rounded(6).cursor_pointer()
+      .text_size(12.5).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.openNewFeature(cx); })
+      .child(h_flex().size(14).flex_none().items_center().justify_center().child(svg("mods/workspace-chrome/plus.svg").size(14)))
+      .child("New feature"));
+    return section
+      .child(h_flex().flex_none().items_center().child(toggle))
+      .when(picking, (el) => el
+        .child(v_flex().flex_none().p(4).rounded(8).border(1).border_color(t.border).bg(t.background).children(choices))
+        .when((this.board?.archived_features ?? []).length > 0, (el) => el.child(div().text_size(11.5).line_height("16px")
+          .text_color(t.dim).whitespace_normal().child("Archived features can't be picked. Restore one first."))))
+      .when(this.featureError !== "", (el) => el.child(div().text_size(12).text_color(t.blocked).whitespace_normal().child(this.featureError)));
   }
 
   agentSection(t, card, cx) {
@@ -655,6 +779,8 @@ export class CardDialog {
       side.push(v_flex().flex_none().gap(6).child(this.label(t, "Priority")).child(this.prioritySection(t, card)));
       side.push(v_flex().flex_none().gap(6).child(this.label(t, "Column")).child(this.columnList(t, card)));
     }
+    // An older server has no features, and then the section stays away.
+    if (Array.isArray(this.board?.features)) side.push(this.featureSection(t, card));
     const ways = card.archived ? LINKS.filter((way) => (card.links ?? []).some((l) => way.mine(l, card.id))) : LINKS;
     if (ways.length) {
       side.push(v_flex().flex_none().gap(8)

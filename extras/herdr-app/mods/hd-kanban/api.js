@@ -59,6 +59,9 @@ export function moveCard(id, columnId, position) {
 export const addLink = (kind, from, to) => request("POST", "/links", { kind, from, to });
 export const deleteLink = (id) => request("DELETE", `/links/${enc(id)}`);
 export const deleteCard = (id) => request("DELETE", `/cards/${enc(id)}`);
+export const createFeature = (projectId, slug, title) =>
+  request("POST", `/projects/${enc(projectId)}/features`, { slug, title });
+export const updateFeature = (id, patch) => request("PATCH", `/features/${enc(id)}`, patch);
 export const addNote = (cardId, author, body) => request("POST", `/cards/${enc(cardId)}/notes`, { author, body });
 export const updateNote = (id, body) => request("PATCH", `/notes/${enc(id)}`, { body });
 export const deleteNote = (id) => request("DELETE", `/notes/${enc(id)}`);

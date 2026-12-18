@@ -296,6 +296,27 @@ export function createHttpServer(store, { version, log = () => {} } = {}) {
         return;
       }
 
+      match = url.pathname.match(/^\/projects\/([^/]+)\/features$/);
+      if (match) {
+        if (method !== 'POST') return methodNotAllowed('POST');
+        const id = decodeSegment(match[1]);
+        send(201, store.createFeature(id, body()));
+        return;
+      }
+
+      match = url.pathname.match(/^\/features\/([^/]+)$/);
+      if (match) {
+        if (method !== 'PATCH' && method !== 'DELETE') return methodNotAllowed('PATCH, DELETE');
+        const id = parseNumericId(decodeSegment(match[1]), 'Feature');
+        if (method === 'PATCH') {
+          send(200, store.updateFeature(id, body()));
+          return;
+        }
+        store.deleteFeature(id);
+        send(204);
+        return;
+      }
+
       match = url.pathname.match(/^\/columns\/([^/]+)$/);
       if (match) {
         const idText = decodeSegment(match[1]);

@@ -21,6 +21,25 @@ The interface between bridge, readers and app is in
 What exists today is tracked in
 [features/mobile/TODO.md](../../features/mobile/TODO.md).
 
+## Features on the Kanban page
+
+A card in a feature shows a layers icon and how many features it's in, on
+the line under its title. Tapping the count lists those features, and picking
+one shows only that feature's cards. The layers button in the header opens the
+Features sheet. Its badge counts the features that need a look. The sheet
+groups features into Needs a look (Nothing left, then Stale), Active and No
+cards yet, and each one shows its state and last activity. The sheet also has
+New feature, a page per feature with Archive, and Archived features with
+Restore. While a feature is picked, "Showing the cards of" and its title sit
+under the header, with Show all to go back. The card overlay lists the card's
+features, and Change features ticks them on or off.
+
+The button and the card counts are hidden when the machine's kanban server
+predates features. When the machine is offline, the list still shows the last
+board, and changes are turned off. The rules and states come from the kanban
+server ([docs/contracts/kanban.md](../contracts/kanban.md)); the phone's
+ordering and wording are in `extras/mobile/src/screens/kanban/features.ts`.
+
 ## Install the bridge
 
 On every machine you want the phone to reach:

@@ -9,6 +9,7 @@ import { checking, theme, terminals, agents, openOverlay, pickFolder } from "her
 import {
   listProjects, getBoard, createProject, updateProject, deleteProject, getChanges,
   createColumn, updateColumn, deleteColumn, createCard, moveCard, updateCard, deleteCard,
+  createFeature, updateFeature,
 } from "./api.js";
 import { ensureServer } from "./start.js";
 import { button, mark, inputField, linkLine, priorityColor, priorityName } from "./ui.js";
@@ -17,6 +18,8 @@ import { searchBoard } from "./search.js";
 import { priorityView } from "./priority.js";
 import { dependenciesView } from "./dependencies.js";
 import { renderArchived } from "./archived.js";
+import { inFeature, filterBoard, dropPosition, featuresOfCard } from "./features.js";
+import { featuresButton, filterChip, featureFields, resetFields, readFields, layers } from "./featurelist.js";
 import { openMenu, deliverPick } from "./menu.js";
 import { sky } from "./sky.js";
 import { startAgentOn } from "./agent.js";
@@ -44,6 +47,7 @@ const cardSummary = (c) => ({
   archived: Boolean(c.archived),
   updated_at: c.updated_at,
   has_description: c.description !== undefined ? Boolean(c.description) : Boolean(c.has_description),
+  features: c.features ?? [],
 });
 
 // What the board showed last. Herdr starts this mod fresh on every layout
@@ -98,6 +102,12 @@ export class Board {
     this.cardFocused = false;
     this.searching = false;
     this.searchFocused = false;
+    this.featureSlug = null; // the feature the board is filtered to
+    this.featuresOpen = false;
+    this.featurePane = "list"; // list, new, archived, or archive:<id> for the confirm
+    this.featureError = "";
+    this.featureBusy = false;
+    this.featureFields = featureFields((cx) => this.createFeature(cx));
     this.handle = cx.focus_handle();
     const last = lastShown();
     if (last && last.board.project?.id === this.projectId) {
@@ -237,7 +247,8 @@ export class Board {
     this.searching = false;
     this.searchState.set_value("");
     this.searchState.blur();
-    cx.notify();
+    this.featureSlug = null;
+    this.setFeaturesOpen(false, cx);
     const seq = this.seq;
     cx.spawn(async (cx) => {
       try {
@@ -604,7 +615,8 @@ export class Board {
   dropAtEnd(col, cx) {
     const drag = this.drag;
     if (drag?.kind !== "card") return;
-    this.setDrop(col.id, col.cards.filter((c) => c.id !== drag.id).length, cx);
+    const keep = inFeature(this.featureSlug);
+    this.setDrop(col.id, col.cards.filter((c) => c.id !== drag.id && keep(c)).length, cx);
   }
 
   windowMove(e, cx) {
@@ -657,8 +669,9 @@ export class Board {
     }
     const target = this.board?.columns.find((c) => c.id === drag.overColumn);
     if (!target) return;
-    if (target.id === drag.fromColumn && drag.overIndex === drag.fromIndex) return;
-    this.commitMove(drag.id, target.id, drag.overIndex, cx);
+    const position = dropPosition(target.cards, inFeature(this.featureSlug), drag.id, drag.overIndex);
+    if (target.id === drag.fromColumn && position === drag.fromIndex) return;
+    this.commitMove(drag.id, target.id, position, cx);
   }
 
   // Moves the card on the local board at once, then on the server. A refused
@@ -749,6 +762,85 @@ export class Board {
     return { card, toCol, at };
   }
 
+  // ---- features: the popover, the filter, and the menu behind a card's count ----
+
+  setFeaturesOpen(open, cx) {
+    this.featuresOpen = open;
+    if (!open) {
+      this.featurePane = "list";
+      this.featureError = "";
+    }
+    cx.notify();
+  }
+
+  showFeaturePane(pane, cx) {
+    this.featurePane = pane;
+    this.featureError = "";
+    if (pane === "new") resetFields(this.featureFields, cx, () => this.featuresOpen && this.featurePane === "new");
+    cx.notify();
+  }
+
+  // Shows only the cards of `slug`, or every card when it is null.
+  filterTo(slug, cx) {
+    this.featureSlug = slug;
+    if (this.searching) this.closeSearch(cx);
+    this.setFeaturesOpen(false, cx);
+  }
+
+  askArchiveFeature(feature, cx) {
+    this.showFeaturePane(`archive:${feature.id}`, cx);
+  }
+
+  // Runs a feature change, then reads the board again for the new states.
+  featureAction(cx, fn, after) {
+    if (this.featureBusy) return;
+    this.featureBusy = true;
+    const projectId = this.projectId;
+    cx.spawn(async (cx) => {
+      try {
+        await fn();
+        this.error = "";
+        this.offline = false;
+        await this.refetchBoard(projectId);
+        after?.();
+      } catch (e) {
+        if (this.featurePane === "new") this.featureError = e?.message ?? String(e);
+        else this.fail(e, cx);
+      }
+      this.featureBusy = false;
+      cx.notify();
+    });
+  }
+
+  createFeature(cx) {
+    const { slug, title, missing } = readFields(this.featureFields);
+    if (missing) { this.featureError = missing; cx.notify(); return; }
+    this.featureAction(cx, () => createFeature(this.projectId, slug, title), () => { this.featurePane = "list"; });
+  }
+
+  archiveFeature(feature, cx) {
+    this.featureAction(cx, () => updateFeature(feature.id, { archived: true }), () => {
+      if (this.featureSlug === feature.slug) this.featureSlug = null;
+      this.featurePane = "list";
+    });
+  }
+
+  restoreFeature(feature, cx) {
+    this.featureAction(cx, () => updateFeature(feature.id, { archived: false }), () => {
+      if (!this.board?.archived_features?.length) this.featurePane = "list";
+    });
+  }
+
+  // The menu behind a card's feature count: picking one filters the board to it.
+  featureMenu(card, cx) {
+    const features = featuresOfCard(card, this.board?.features);
+    openMenu(cx, {
+      title: "Show the cards of",
+      width: 240,
+      items: features.map((feature) => ({ label: feature.title, run: (cx) => this.filterTo(feature.slug, cx) })),
+    });
+  }
+
   // ---- search ----
 
   openSearch(cx) {
@@ -819,6 +911,10 @@ export class Board {
         }, "text"));
     }
 
+    const filtered = (this.board?.features ?? []).find((f) => f.slug === this.featureSlug);
+    if (filtered && !this.searching && !this.showArchived) right.push(filterChip(this, t, filtered));
+    // An older server has no features, and then the button stays away.
+    if (Array.isArray(this.board?.features)) right.push(featuresButton(this, t));
     if (this.board) right.push(this.viewSwitch(t));
     if (this.board) right.push(button(t, "kanban-search", searchIcon(), (cx) => this.openSearch(cx), "ghost"));
 
@@ -867,11 +963,11 @@ export class Board {
 
   // A column is a well with a header bar. The header is the handle that drags
   // the column; the well holds the cards.
-  columnHeader(t, col) {
+  columnHeader(t, col, count = col.cards.length) {
     return [
       div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(col.name),
       h_flex().h(18).min_w(18).px(6).flex_none().items_center().justify_center().rounded(9)
-        .bg(t.hover).text_size(11).text_color(t.muted).child(String(col.cards.length)),
+        .bg(t.hover).text_size(11).text_color(t.muted).child(String(count)),
     ];
   }
 
@@ -882,6 +978,8 @@ export class Board {
     const adding = this.addingCard === col.id;
     const cardDrag = this.drag?.kind === "card" ? this.drag : null;
     const target = cardDrag?.overColumn === col.id;
+    const keep = inFeature(this.featureSlug);
+    const cards = col.cards.filter(keep);
 
     const header = h_flex().id(`column-header-${col.id}`).h(42).flex_none().pl(12).pr(6).gap(8).items_center()
       .bg(t.surface + "cc").border_b(1).border_color(t.border)
@@ -891,11 +989,11 @@ export class Board {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.columnMenu(col.id, cx); })
       .on_click((e, cx) => { if (e.modifiers?.alt) this.columnMenu(col.id, cx); })
       .when(renaming, (el) => el.child(inputField(t, this.nameState, this.nameFocused).flex_1().min_w(0)))
-      .when(!renaming, (el) => el.children(this.columnHeader(t, col)).child(div().flex_1()))
+      .when(!renaming, (el) => el.children(this.columnHeader(t, col, cards.length)).child(div().flex_1()))
       .child(button(t, `column-add-${col.id}`, plus(), (cx) => this.openAddCard(col.id, cx), "ghost"))
       .child(button(t, `column-menu-${col.id}`, more(), (cx) => this.columnMenu(col.id, cx), "ghost"));
 
-    const shown = cardDrag ? col.cards.filter((c) => c.id !== cardDrag.id) : col.cards;
+    const shown = cardDrag ? cards.filter((c) => c.id !== cardDrag.id) : cards;
     const scrollChildren = [];
     shown.forEach((card, i) => {
       if (target && cardDrag.overIndex === i) scrollChildren.push(slot(t, cardDrag.h));
@@ -946,6 +1044,16 @@ export class Board {
       } else {
         meta.push(div().flex_none().text_color(t.dim).child("agent ended"));
       }
+    }
+    const features = featuresOfCard(card, this.board?.features);
+    if (features.length) {
+      meta.push(div().flex_none().child("·"));
+      meta.push(h_flex().id(`card-features-${card.id}`).flex_none().gap(4).px(4).items_center().rounded(4).cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip(features.map((f) => f.title).join(", "))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); this.featureMenu(card, cx); })
+        .child(layers()).child(String(features.length)));
     }
     return v_flex().px(12).py(10).gap(6)
       .child(div().text_size(13).text_color(t.foreground).line_height("18px")
@@ -1250,7 +1358,14 @@ export class Board {
       .children(sky(this.size));
     if (this.offline) return shell.child(this.offlineView(t, cx));
     if (!this.loaded) return shell;
-    this.model = this.board ? readBoard(this.board) : null;
+    // A feature that left the board (archived) no longer filters it.
+    if (this.featureSlug && this.board && !(this.board.features ?? []).some((f) => f.slug === this.featureSlug)) {
+      this.featureSlug = null;
+    }
+    // Priority and Dependencies show only the filtered cards. The board view
+    // filters its columns itself and keeps every link for the lines under cards.
+    this.model = this.board
+      ? readBoard(this.view === "board" ? this.board : filterBoard(this.board, this.featureSlug)) : null;
     const archivedCards = this.board?.archived?.length ?? 0;
     if (this.showArchived && archivedCards + this.archivedProjects.length === 0) this.showArchived = false;
 

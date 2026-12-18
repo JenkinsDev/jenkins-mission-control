@@ -130,7 +130,7 @@ test('initialize version negotiation, notifications and ping', async (t) => {
   assert.deepEqual(res.data, { jsonrpc: '2.0', id: 'p', result: {} });
 });
 
-test('tools/list has the eighteen tools, schemas and annotations', async (t) => {
+test('tools/list has the twenty-one tools, schemas and annotations', async (t) => {
   const { base } = await startHttp(t);
   const res = await postMcp(base, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
   assert.equal(res.status, 200);
@@ -154,6 +154,9 @@ test('tools/list has the eighteen tools, schemas and annotations', async (t) => 
       'link_cards',
       'unlink_cards',
       'archive_card',
+      'create_feature',
+      'archive_feature',
+      'set_card_features',
       'post_callout',
       'close_callout',
     ],
@@ -889,4 +892,166 @@ test('close_callout closes decisions, refuses notes and accepts an already close
     await callTool(base, 'close_callout', { callout: String(decision.id) }),
     /wrong type/,
   );
+});
+
+test('feature tools, features on new cards, and board and card text', async (t) => {
+  const { base, store } = await startHttp(t);
+  store.createProject({ name: 'Mission Control' });
+  assert.match(INSTRUCTIONS, /When you make a features\/<slug>\/ folder, record it with create_feature and give its cards that slug\.$/);
+
+  let text = assertToolSuccess(
+    await callTool(base, 'create_feature', { project: 'mc', slug: 'phone-backgrounds', title: 'Phone backgrounds' }),
+    'create_feature',
+  );
+  assert.equal(text, 'Created feature phone-backgrounds in MC.');
+  assertToolSuccess(
+    await callTool(base, 'create_feature', { project: 'MC', slug: 'feature-records', title: 'Feature records' }),
+    'create_feature 2',
+  );
+  assertToolSuccess(await callTool(base, 'create_feature', { project: 'MC', slug: 'empty', title: 'Empty one' }), 'create_feature 3');
+  assertToolError(
+    await callTool(base, 'create_feature', { project: 'MC', slug: 'phone-backgrounds', title: 'Again' }),
+    /^Feature phone-backgrounds already exists in project MC\.$/,
+  );
+  assertToolError(await callTool(base, 'create_feature', { project: 'MC', slug: 'Bad', title: 'X' }), /kebab-case/);
+
+  text = assertToolSuccess(
+    await callTool(base, 'create_card', { project: 'MC', title: 'Backgrounds', features: ['phone-backgrounds'] }),
+    'create_card with features',
+  );
+  assert.equal(text, 'Created MC-1 in To do.');
+  assert.deepEqual(store.getCard('MC-1').features, ['phone-backgrounds']);
+  // A bad slug creates nothing.
+  assertToolError(
+    await callTool(base, 'create_card', { project: 'MC', title: 'Nope', features: ['missing'] }),
+    /^Feature missing was not found in project MC\. Create it with create_feature first\.$/,
+  );
+  assert.equal(store.getBoard('MC').columns[0].cards.length, 1);
+
+  assertToolError(
+    await callTool(base, 'create_cards', {
+      project: 'MC',
+      cards: [{ title: 'Fine' }, { title: 'Bad', features: ['missing'] }],
+    }),
+    /^Feature missing was not found/,
+  );
+  assert.equal(store.getBoard('MC').columns[0].cards.length, 1);
+  text = assertToolSuccess(
+    await callTool(base, 'create_cards', {
+      project: 'MC',
+      cards: [
+        { title: 'Records', features: ['feature-records'] },
+        { title: 'Both', features: ['feature-records', 'phone-backgrounds'], column: 'in progress', priority: 'high' },
+      ],
+    }),
+    'create_cards with features',
+  );
+  assert.equal(text, '- MC-2 Records (To do)\n- MC-3 Both (In progress)');
+  assert.deepEqual(store.getCard('MC-3').features, ['feature-records', 'phone-backgrounds']);
+
+  text = assertToolSuccess(
+    await callTool(base, 'set_card_features', { card: 'mc-2', features: ['phone-backgrounds', 'feature-records'] }),
+    'set_card_features',
+  );
+  assert.equal(text, 'MC-2 is in feature-records, phone-backgrounds.');
+  text = assertToolSuccess(await callTool(base, 'set_card_features', { card: 'MC-2', features: ['feature-records'] }), 'set again');
+  assert.equal(text, 'MC-2 is in feature-records.');
+  assertToolError(await callTool(base, 'set_card_features', { card: 'MC-2', features: 'feature-records' }), /wrong type/);
+  store.updateCard('MC-3', { agent: 't9' });
+
+  text = assertToolSuccess(await callTool(base, 'get_board', { project: 'MC' }), 'get_board');
+  assert.equal(
+    text,
+    [
+      '# MC Mission Control',
+      '',
+      '## Features (3)',
+      '- empty Empty one (no cards yet)',
+      '- feature-records Feature records (active, 2 open)',
+      '- phone-backgrounds Phone backgrounds (active, 2 open)',
+      '',
+      '## To do (2)',
+      '- MC-1 Backgrounds (features: phone-backgrounds)',
+      '- MC-2 Records (features: feature-records)',
+      '',
+      '## In progress (1)',
+      '- MC-3 Both [high] @t9 (features: feature-records, phone-backgrounds)',
+      '',
+      '## Done (0, done column, not shown)',
+    ].join('\n'),
+  );
+  text = assertToolSuccess(await callTool(base, 'get_card', { card: 'MC-3' }), 'get_card');
+  assert.deepEqual(text.split('\n').slice(3, 7), [
+    'Priority: high',
+    'Agent: t9',
+    'Features: feature-records, phone-backgrounds',
+    'rev: 1',
+  ]);
+
+  text = assertToolSuccess(await callTool(base, 'archive_feature', { project: 'MC', slug: 'empty' }), 'archive_feature');
+  assert.equal(text, 'Archived feature empty.');
+  text = assertToolSuccess(await callTool(base, 'archive_feature', { project: 'MC', slug: 'empty' }), 'archive again');
+  assert.equal(text, 'Feature empty is already archived.');
+  assertToolError(
+    await callTool(base, 'archive_feature', { project: 'MC', slug: 'missing' }),
+    /^Feature missing was not found in project MC\.$/,
+  );
+  text = assertToolSuccess(await callTool(base, 'get_board', { project: 'MC' }), 'get_board after archive');
+  assert.match(text, /## Features \(2\)\n- feature-records/);
+  assert.equal(text.includes('empty'), false);
+  assertToolError(
+    await callTool(base, 'set_card_features', { card: 'MC-1', features: ['empty'] }),
+    /^Feature empty in project MC is archived\. Ask the user to restore it before adding cards to it\.$/,
+  );
+  assertToolError(
+    await callTool(base, 'create_feature', { project: 'MC', slug: 'empty', title: 'Again' }),
+    /but is archived\. Ask the user to restore it/,
+  );
+
+  text = assertToolSuccess(await callTool(base, 'set_card_features', { card: 'MC-1', features: [] }), 'clear');
+  assert.equal(text, 'MC-1 is in no features.');
+  text = assertToolSuccess(await callTool(base, 'get_card', { card: 'MC-1' }), 'get_card no features');
+  assert.equal(text.includes('Features:'), false);
+});
+
+test('finish_card prompts a close-out only when the last open card of a feature is finished', async (t) => {
+  const { base, store } = await startHttp(t);
+  const board = store.createProject({ name: 'Mission Control' });
+  for (const slug of ['alpha', 'beta']) store.createFeature('MC', { slug, title: slug });
+  const todo = board.columns[0].id;
+  const one = store.createCard(todo, { title: 'One' }).id;
+  const two = store.createCard(todo, { title: 'Two' }).id;
+  const three = store.createCard(todo, { title: 'Three' }).id;
+  store.updateCard(one, { features: ['alpha', 'beta'] });
+  store.updateCard(two, { features: ['alpha'] });
+  store.updateCard(three, { features: ['beta'] });
+  const line = (slug) =>
+    `That was the last open card of ${slug}. Propose a close-out of features/${slug}/ to the user, and archive the feature with archive_feature when it's done.`;
+
+  // Other cards of both features are still open.
+  let text = assertToolSuccess(
+    await callTool(base, 'finish_card', { card: one, agent: 't9', note: 'Done' }),
+    'finish one',
+  );
+  assert.equal(text, 'Finished MC-1: note added, moved to Done.');
+
+  // Moving to a column that isn't done adds nothing, even for the last card.
+  text = assertToolSuccess(
+    await callTool(base, 'finish_card', { card: two, agent: 't9', note: 'Parked', column: 'In progress' }),
+    'finish to in progress',
+  );
+  assert.equal(text, 'Finished MC-2: note added, moved to In progress.');
+
+  text = assertToolSuccess(await callTool(base, 'finish_card', { card: two, agent: 't9', note: 'Done' }), 'finish two');
+  assert.equal(text, `Finished MC-2: note added, moved to Done.\n\n${line('alpha')}`);
+
+  // A card that is the last open card of two features gets one line each.
+  store.updateCard(three, { features: ['alpha', 'beta'] });
+  store.moveCard(one, { column_id: todo });
+  store.updateCard(one, { features: [] });
+  store.moveCard(two, { column_id: todo });
+  store.updateCard(two, { features: [] });
+  store.updateCard(three, { agent: 't9' });
+  text = assertToolSuccess(await callTool(base, 'finish_card', { card: three, agent: 't9', note: 'Done' }), 'finish three');
+  assert.equal(text, `Finished MC-3: note added, moved to Done, released.\n\n${line('alpha')}\n${line('beta')}`);
 });

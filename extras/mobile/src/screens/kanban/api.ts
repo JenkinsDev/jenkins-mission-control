@@ -6,6 +6,8 @@ import type {
   CardPatch,
   Column,
   ColumnPatch,
+  Feature,
+  FeaturePatch,
   Link,
   Note,
   Priority,
@@ -119,6 +121,12 @@ export function createKanbanApi(request: KanbanRequest) {
     restoreCard: (cardId: string) =>
       call<Card>('PATCH', `/cards/${enc(cardId)}`, { archived: false }),
     deleteCard: (cardId: string) => call<null>('DELETE', `/cards/${enc(cardId)}`),
+    createFeature: (projectId: string, slug: string, title: string) =>
+      call<Feature>('POST', `/projects/${enc(projectId)}/features`, { slug, title }),
+    updateFeature: (id: number, patch: FeaturePatch) =>
+      call<Feature>('PATCH', `/features/${enc(String(id))}`, patch),
+    setCardFeatures: (cardId: string, features: string[]) =>
+      call<Card>('PATCH', `/cards/${enc(cardId)}`, { features }),
   };
 }
 

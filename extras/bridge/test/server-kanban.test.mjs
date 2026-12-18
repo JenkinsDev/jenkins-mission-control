@@ -246,6 +246,25 @@ test('kanban pass-through allows only REST routes with localhost Host and no Ori
     const allRead = await client.request('kanban.request', { method: 'POST', path: '/callouts/read', body: {} });
     assert.equal(allRead.status, 200);
 
+    const feature = await client.request('kanban.request', {
+      method: 'POST',
+      path: '/projects/MC/features',
+      body: { slug: 'phone-backgrounds', title: 'Phone backgrounds' },
+    });
+    assert.equal(feature.status, 200);
+    assert.deepEqual(feature.body.body, { slug: 'phone-backgrounds', title: 'Phone backgrounds' });
+    const restored = await client.request('kanban.request', {
+      method: 'PATCH',
+      path: '/features/4',
+      body: { archived: false },
+    });
+    assert.equal(restored.status, 200);
+    const featureGone = await client.request('kanban.request', { method: 'DELETE', path: '/features/4' });
+    assert.deepEqual(featureGone, { status: 204, body: null });
+    assert.ok(fake.requests.some((r) => r.method === 'POST' && r.url === '/projects/MC/features'));
+    assert.ok(fake.requests.some((r) => r.method === 'PATCH' && r.url === '/features/4'));
+    assert.ok(fake.requests.some((r) => r.method === 'DELETE' && r.url === '/features/4'));
+
     const before = fake.requests.length;
     for (const attempt of [
       { method: 'POST', path: '/mcp', body: { jsonrpc: '2.0', id: 1, method: 'ping' } },
@@ -255,6 +274,10 @@ test('kanban pass-through allows only REST routes with localhost Host and no Ori
       { method: 'GET', path: '/projects/../mcp' },
       { method: 'GET', path: '/projects?foo=1' },
       { method: 'get', path: '/projects' },
+      { method: 'GET', path: '/features/4' },
+      { method: 'POST', path: '/features' },
+      { method: 'GET', path: '/projects/MC/features' },
+      { method: 'DELETE', path: '/features/4?force=1' },
     ]) {
       await assert.rejects(
         client.request('kanban.request', attempt),

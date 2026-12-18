@@ -443,7 +443,7 @@ without case, or by numeric id. Cards by id (`MC-12`).
 | `archive_card` | `card` | `Archived MC-3.` |
 | `create_feature` | `project`, `slug`, `title` | `Created feature phone-backgrounds in MC.` |
 | `archive_feature` | `project`, `slug` | `Archived feature phone-backgrounds.` or `Feature phone-backgrounds is already archived.` |
-| `set_card_features` | `card`, `features` (0 to 10 slugs) | `MC-3 is in phone-backgrounds, feature-records.` or `MC-3 is in no features.` |
+| `set_card_features` | `card`, `features` (0 to 10 slugs) | `MC-3 is in feature-records, phone-backgrounds.` (slugs sorted) or `MC-3 is in no features.` |
 | `post_callout` | `agent`, `kind` (`note` or `decision`), `title`, `body?`, `card?`, `options?` (2 to 6 strings), `multiple?` (boolean) | `Posted decision #12.` then the agent's open decisions (below). |
 | `close_callout` | `callout` (its number) | `Closed #12.` |
 

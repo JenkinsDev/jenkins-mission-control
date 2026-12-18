@@ -20,6 +20,8 @@ import { BoardMenu, MoreMenu } from './BoardMenu';
 import { CardOverlay } from './CardOverlay';
 import { ChoiceSheet } from './ChoiceSheet';
 import { ColumnsSheet } from './ColumnsSheet';
+import { boardFeatures, featuresOfCard, filterColumns, hasFeatures, needsLookCount } from './features.ts';
+import { FeaturesSheet } from './FeaturesSheet';
 import { cardModel, cardsByPriority, cardDeleteNote, projectDeleteNote } from './model';
 import { NameSheet } from './NameSheet';
 import { ProjectSheet } from './ProjectSheet';
@@ -33,7 +35,7 @@ import {
   OfflineState,
   RetryBanner,
 } from './states';
-import type { CardSummary, ProjectWithCount } from './types';
+import type { CardSummary, Feature, ProjectWithCount } from './types';
 import { useBoardData } from './useBoardData';
 import { useNow } from './useNow';
 
@@ -48,6 +50,7 @@ type SheetName =
   | 'column-new'
   | 'column-delete-target'
   | 'archived'
+  | 'features'
   | null;
 
 type ConfirmState =
@@ -118,6 +121,9 @@ export function KanbanScreen() {
     deleteProject,
     restoreCard,
     deleteCard,
+    createFeature,
+    setFeatureArchived,
+    setCardFeatures,
   } = data;
 
   const [sheet, setSheet] = useState<SheetName>(null);
@@ -132,6 +138,9 @@ export function KanbanScreen() {
   const insets = useSafeAreaInsets();
   const [sheetCardId, setSheetCardId] = useState<string | null>(null);
   const searchBtnRef = useRef<ComponentRef<typeof Pressable>>(null);
+  // The picked feature belongs to one machine's board, so switching boards shows all cards again.
+  const [featureFilter, setFeatureFilter] = useState<{ board: string; slug: string } | null>(null);
+  const [featureMenuCardId, setFeatureMenuCardId] = useState<string | null>(null);
 
   const model = useMemo(() => (board ? cardModel(board) : null), [board]);
   const columns = useMemo<LaneColumn[]>(() => {
@@ -145,6 +154,54 @@ export function KanbanScreen() {
     }));
   }, [board]);
   const cardTotal = columns.reduce((total, column) => total + column.cards.length, 0);
+
+  const boardKey = board ? `${boardMachineId ?? activeMachineId ?? ''}:${board.project.id}` : '';
+  const features = boardFeatures(board);
+  const showFeatures = hasFeatures(board);
+  const pickedFeature =
+    featureFilter && featureFilter.board === boardKey
+      ? (features.find((feature) => feature.slug === featureFilter.slug) ?? null)
+      : null;
+  const shownColumns = useMemo(() => filterColumns(columns, pickedFeature), [columns, pickedFeature]);
+  const lookCount = needsLookCount(features);
+
+  const pickFeature = useCallback(
+    (slug: string | null) => {
+      setFeatureMenuCardId(null);
+      setFeatureFilter(slug ? { board: boardKey, slug } : null);
+    },
+    [boardKey],
+  );
+
+  const onCardFeatures = useCallback((card: CardSummary) => {
+    setMenu(null);
+    setFeatureMenuCardId(card.id);
+  }, []);
+
+  const featureMenuCard = useMemo(() => {
+    if (!board || !featureMenuCardId) return null;
+    for (const column of board.columns) {
+      const found = column.cards.find((card) => card.id === featureMenuCardId);
+      if (found) return found;
+    }
+    return null;
+  }, [board, featureMenuCardId]);
+
+  const onCreateFeature = useCallback(
+    (slug: string, title: string, card?: CardSummary) =>
+      createFeature(slug, title, card ? { cardId: card.id, features: card.features ?? [] } : undefined),
+    [createFeature],
+  );
+
+  const onSetFeatureArchived = useCallback(
+    (feature: Feature, archived: boolean) => setFeatureArchived(feature.id, archived),
+    [setFeatureArchived],
+  );
+
+  const onSetCardFeatures = useCallback(
+    (card: CardSummary, slugs: string[]) => setCardFeatures(card.id, slugs),
+    [setCardFeatures],
+  );
 
   const sheetCard = useMemo(() => {
     if (!board || !sheetCardId) return null;
@@ -477,6 +534,25 @@ export function KanbanScreen() {
             <Icon name="dots" size={20} color={rd.text} />
           </Pressable>
         </View>
+        {board && showFeatures ? (
+          <Pressable
+            style={[styles.iconButton, pickedFeature ? styles.iconButtonOn : null]}
+            onPress={() => {
+              setMenu(null);
+              openSheet('features');
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Features"
+            accessibilityHint={lookCount ? `${lookCount} need a look` : undefined}
+          >
+            <Icon name="layers" size={19} color={pickedFeature ? '#11121c' : rd.text} />
+            {lookCount ? (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{lookCount}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+        ) : null}
         {board && model ? (
           <Pressable
             ref={searchBtnRef}
@@ -509,6 +585,22 @@ export function KanbanScreen() {
         ) : null}
         {loadError ? <RetryBanner message={loadError} onRetry={retry} /> : null}
         {actionError ? <ErrorBanner message={actionError} /> : null}
+        {pickedFeature ? (
+          <View style={styles.filter}>
+            <View style={styles.filterLabelRow}>
+              <Text style={styles.filterLabel}>Showing the cards of</Text>
+              <Pressable
+                onPress={() => pickFeature(null)}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Show all cards"
+              >
+                <Text style={styles.filterShowAll}>Show all</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.filterTitle}>{pickedFeature.title}</Text>
+          </View>
+        ) : null}
       </>
     );
     body = (
@@ -519,10 +611,11 @@ export function KanbanScreen() {
         ) : (
           <Lanes
             key={`${boardMachineId ?? activeMachineId ?? ''}:${board.project.id}`}
-            columns={columns}
+            columns={shownColumns}
             model={model}
             terminals={terminals}
             onOpenCard={openCardSheet}
+            onCardFeatures={showFeatures ? onCardFeatures : undefined}
           />
         )}
       </>
@@ -708,6 +801,10 @@ export function KanbanScreen() {
                 onMove={onMoveCardFromSheet}
                 onPriority={onPriorityFromSheet}
                 onOpenAgent={onOpenAgentFromSheet}
+                features={showFeatures ? features : null}
+                onPickFeature={pickFeature}
+                onSetFeatures={onSetCardFeatures}
+                onCreateFeature={(card, slug, title) => onCreateFeature(slug, title, card)}
               />
             </SheetPortal>
           ) : null}
@@ -950,6 +1047,34 @@ export function KanbanScreen() {
           onClose={closeSheet}
         />
       ) : null}
+      {sheet === 'features' && board ? (
+        <FeaturesSheet
+          board={board}
+          pickedSlug={pickedFeature?.slug ?? null}
+          online={online}
+          busy={sheetBusy}
+          now={now}
+          onPick={(slug) => {
+            pickFeature(slug);
+            clearSheetState();
+          }}
+          onCreate={(slug, title) => onCreateFeature(slug, title)}
+          onSetArchived={onSetFeatureArchived}
+          onClose={closeSheet}
+        />
+      ) : null}
+      {featureMenuCard ? (
+        <ChoiceSheet
+          title="Show the cards of"
+          options={featuresOfCard(featureMenuCard, features).map((feature) => ({
+            value: feature.slug,
+            label: feature.title,
+          }))}
+          value={pickedFeature?.slug ?? null}
+          onPick={pickFeature}
+          onClose={() => setFeatureMenuCardId(null)}
+        />
+      ) : null}
       {confirm ? (
         <Confirm
           title={
@@ -1050,6 +1175,58 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
+  },
+  iconButtonOn: {
+    backgroundColor: rd.done,
+  },
+  badge: {
+    position: 'absolute',
+    // 17 across inside a 2 wide ring, as in the mock.
+    top: 2,
+    right: 2,
+    minWidth: 21,
+    height: 21,
+    paddingHorizontal: 4,
+    borderRadius: 11,
+    backgroundColor: rd.done,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#11121e',
+  },
+  badgeText: {
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 11,
+    lineHeight: 13,
+    color: '#11121c',
+  },
+  filter: {
+    paddingTop: 10,
+    paddingHorizontal: 16,
+  },
+  filterLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  filterLabel: {
+    flex: 1,
+    fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.faint,
+  },
+  filterShowAll: {
+    fontFamily: fontFamilies.medium,
+    fontSize: 13.5,
+    lineHeight: 18,
+    color: rd.dim,
+  },
+  filterTitle: {
+    marginTop: 2,
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 17,
+    lineHeight: 22,
+    color: rd.text,
   },
   boardEmpty: {
     marginTop: 18,

@@ -508,6 +508,42 @@ export function useBoardData() {
     [apiOn, attempt, refresh],
   );
 
+  const createFeature = useCallback(
+    (slug: string, title: string, addTo?: { cardId: string; features: string[] }) =>
+      attempt('Creating the feature', async () => {
+        const machineId = activeMachineRef.current;
+        const projectId = boardProjectRef.current ?? selectedProjectRef.current;
+        if (!machineId || !projectId) throw new Error('No board is open.');
+        const api = apiOn(machineId);
+        await api.createFeature(projectId, slug, title);
+        if (addTo) await api.setCardFeatures(addTo.cardId, [...addTo.features, slug]);
+        await refresh(machineId);
+      }),
+    [apiOn, attempt, refresh],
+  );
+
+  const setFeatureArchived = useCallback(
+    (featureId: number, archived: boolean) =>
+      attempt(archived ? 'Archiving the feature' : 'Restoring the feature', async () => {
+        const machineId = activeMachineRef.current;
+        if (!machineId) throw new Error('No machine is available.');
+        await apiOn(machineId).updateFeature(featureId, { archived });
+        await refresh(machineId);
+      }),
+    [apiOn, attempt, refresh],
+  );
+
+  const setCardFeatures = useCallback(
+    (cardId: string, features: string[]) =>
+      attempt('Changing the features', async () => {
+        const machineId = activeMachineRef.current;
+        if (!machineId) throw new Error('No machine is available.');
+        await apiOn(machineId).setCardFeatures(cardId, features);
+        await refresh(machineId);
+      }),
+    [apiOn, attempt, refresh],
+  );
+
   return {
     boards,
     lists,
@@ -550,5 +586,8 @@ export function useBoardData() {
     deleteProject,
     restoreCard,
     deleteCard,
+    createFeature,
+    setFeatureArchived,
+    setCardFeatures,
   };
 }

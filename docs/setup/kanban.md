@@ -30,7 +30,7 @@ The server never deletes or recreates a database. It refuses to start on a
 file that isn't a database or that a newer version wrote. When it opens a
 database from an older version it first saves a copy as
 `kanban.db.v<version>-<time>` in the same folder, then upgrades it. The
-current version is 5. A server from before the upgrade can't open
+current version is 6. A server from before the upgrade can't open
 the upgraded file.
 
 - A project's id is its key, such as `MC`. It is made from the name and
@@ -54,6 +54,26 @@ the upgraded file.
   that takes them. A project keeps at least one column.
 - An archived project refuses changes until it is restored. It can be
   deleted as it is.
+
+## Features
+A feature is a piece of work in one project, recorded on the board when an
+agent makes its `features/<slug>/` folder. Its slug is the folder name and
+never changes. A card can be in up to 10 features of its own project, and
+its features are always set as a whole list. The server doesn't read the
+folders; the feature-development-flow skill keeps the two in step.
+
+The server works out each feature's state from its unarchived cards:
+- **Active:** some cards are open.
+- **Nothing left:** every card is in a done column.
+- **Stale:** some cards are open and nothing changed for 7 days. Notes
+  count as a change, though they don't touch a card's `updated_at`.
+- **No cards yet:** it has no cards.
+
+Archiving a feature hides it from the board and from its cards but keeps the
+links, so restoring it brings its cards back. Agents can create and archive
+features; deleting and restoring are done in the views. Herdr and the phone
+show a count on each card, a Features list with New, Archive and Restore,
+and a filter to one feature's cards.
 
 ## Callouts
 A callout is a message an agent posts to you and then carries on. A note is
@@ -90,9 +110,10 @@ it into Claude Code, Codex, OpenCode and Antigravity.
 Tools: `list_projects`, `get_board`, `get_card`, `create_card`,
 `create_cards`, `update_card`, `move_card`, `add_note`, `claim_card`,
 `release_card`, `start_card`, `finish_card`, `set_priority`, `link_cards`,
-`unlink_cards`, `archive_card`, `post_callout`, `close_callout`. Agents
-can't delete anything and can't
-create or change projects and columns. Those are done in the view.
+`unlink_cards`, `archive_card`, `post_callout`, `close_callout`,
+`create_feature`, `archive_feature`, `set_card_features`. Agents can't
+delete anything, can't restore features, and can't create or change
+projects and columns. Those are done in the view.
 
 - `start_card` claims a card, moves it to In progress and adds a note in one
   call, then shows the card. `finish_card` adds a note, moves the card to
@@ -106,10 +127,13 @@ create or change projects and columns. Those are done in the view.
   agent's open decisions, at most five. `close_callout` closes a decision
   you answered in the chat. Callouts never appear in the card or board text
   agents read. `options` takes 2 to 6 strings for a decision,
-  `multiple` takes a boolean for a decision with options, and the database
-  is at version 5.
+  `multiple` takes a boolean for a decision with options.
 - `get_card` takes one card or a list of up to 20. `create_cards` makes up
   to 30 cards with the `needs` links between them.
+- `create_card` and `create_cards` take `features`. When `finish_card`
+  finishes a feature's last open card, its reply tells the agent to propose
+  a close-out of the feature's folder and then archive the feature. Cards
+  dragged to Done in a view get no such line; the views show the state.
 - Replies are short markdown, not JSON. `get_board` leaves out the cards in
   done columns unless it is called with `done: true`. Writes answer with one
   line. The REST API that Herdr and the phone use still answers with JSON.

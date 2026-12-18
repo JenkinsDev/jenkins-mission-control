@@ -181,6 +181,34 @@ async function main() {
     await api.deleteCard(second.id);
     await assert.rejects(api.getCard(second.id), (error) => errorFrom(error).code === 'not_found');
 
+    const feature = await api.createFeature(projectId, 'feature-flow', 'Feature flow');
+    assert.equal(feature.slug, 'feature-flow');
+    assert.equal(feature.state, 'no_cards');
+    await assert.rejects(api.createFeature(projectId, 'Not Kebab', 'Bad'), (error) => {
+      assert.equal(errorFrom(error).code, 'invalid');
+      assert.match(errorFrom(error).message, /kebab-case/);
+      return true;
+    });
+    const linked = await api.setCardFeatures(first.id, ['feature-flow']);
+    assert.deepEqual(linked.features, ['feature-flow']);
+    const withFeature = await api.getBoard(projectId);
+    assert.deepEqual(withFeature.features?.map((item) => item.slug), ['feature-flow']);
+    assert.deepEqual(withFeature.features?.[0].cards, [first.id]);
+    assert.deepEqual(
+      withFeature.columns.flatMap((column) => column.cards).find((card) => card.id === first.id)?.features,
+      ['feature-flow'],
+    );
+    const archivedFeature = await api.updateFeature(feature.id, { archived: true });
+    assert.equal(archivedFeature.archived, true);
+    const afterArchive = await api.getBoard(projectId);
+    assert.deepEqual(afterArchive.features, []);
+    assert.deepEqual(afterArchive.archived_features?.map((item) => item.slug), ['feature-flow']);
+    await assert.rejects(api.setCardFeatures(first.id, ['feature-flow']), (error) => errorFrom(error).code === 'conflict');
+    await api.updateFeature(feature.id, { archived: false });
+    const restored = await api.getBoard(projectId);
+    assert.deepEqual(restored.features?.[0].cards, [first.id]);
+    assert.deepEqual((await api.setCardFeatures(first.id, [])).features, []);
+
     const updatedProject = await api.updateProject(projectId, {
       name: 'Renamed Project',
       folder: '/tmp/real-server-test',

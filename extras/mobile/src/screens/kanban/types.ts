@@ -47,6 +47,8 @@ export interface CardSummary {
   updated_at: number;
   priority: Priority | null;
   has_description: boolean;
+  /** Slugs of its unarchived features. Missing from a server without features. */
+  features?: string[];
 }
 
 export interface Card extends Omit<CardSummary, 'notes'> {
@@ -55,6 +57,23 @@ export interface Card extends Omit<CardSummary, 'notes'> {
   created_at: number;
   links: Link[];
   notes: Note[];
+}
+
+export type FeatureState = 'no_cards' | 'nothing_left' | 'stale' | 'active';
+
+export interface Feature {
+  id: number;
+  slug: string;
+  title: string;
+  archived: boolean;
+  state: FeatureState;
+  /** Ids of its unarchived cards, in board order. */
+  cards: string[];
+  /** How many of those cards are not in a done column. */
+  open: number;
+  last_activity: number | null;
+  created_at: number;
+  updated_at: number;
 }
 
 export interface BoardColumn extends Column {
@@ -67,6 +86,9 @@ export interface Board {
   links: Link[];
   rev: number;
   archived?: CardSummary[];
+  /** Missing from a server without features. */
+  features?: Feature[];
+  archived_features?: Feature[];
 }
 
 export interface ProjectsResponse {
@@ -81,6 +103,12 @@ export interface CardPatch {
   agent?: string | null;
   archived?: boolean;
   priority?: Priority | null;
+  features?: string[];
+}
+
+export interface FeaturePatch {
+  title?: string;
+  archived?: boolean;
 }
 
 export interface ColumnPatch {

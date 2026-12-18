@@ -1,10 +1,10 @@
 # Feature flow: folders for context, cards for status
 
 ## Now
-Phase 2 is agreed: feature records on the board, built all at once on the
-server, the MCP tools, the desktop and the phone. The spec is
-notes/feature-records.md and the look is design/features-r2.html, version 3.
-Next: build it from the cards.
+Phase 2 is built: feature records on the kanban server, MCP tools, the
+desktop and phone views, and the skill. The live server on this Mac runs
+schema 6. Next: commit and push, restart david-desktop's server, and David
+checks the views in Herdr and on the phone.
 
 ## Goal
 Feature folders keep context between sessions, but they don't get cleaned up.

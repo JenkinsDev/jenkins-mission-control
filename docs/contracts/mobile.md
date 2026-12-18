@@ -119,8 +119,10 @@ desktop its size back. Revoking a device ends its open connections.
 | `file.read` | `{terminal, path}` | `{path, name, text, size, truncated}` |
 | `web.open` | `{port, path?}` | `{url}` |
 
-`kanban.request` forwards only the kanban server's board routes and its callout routes
-(`GET /callouts`, `PATCH /callouts/:id`, `POST /callouts/read`); anything else is refused.
+`kanban.request` forwards only the kanban server's board routes, its callout routes
+(`GET /callouts`, `PATCH /callouts/:id`, `POST /callouts/read`) and its feature routes
+(`POST /projects/:id/features`, `PATCH /features/:id`, `DELETE /features/:id`); anything
+else is refused.
 
 More events: `terminal.size {stream, cols, rows}`, `terminal.closed {stream,
 reason}`, `kanban {rev}`, `usage {}`.

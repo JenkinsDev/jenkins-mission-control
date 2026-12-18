@@ -46,6 +46,7 @@ function cardLine(card, board, open) {
   let line = `- ${card.id} ${card.title}`;
   if (card.priority) line += ` [${card.priority}]`;
   if (card.agent) line += ` @${card.agent}`;
+  if (card.features && card.features.length > 0) line += ` (features: ${card.features.join(', ')})`;
   const needs = board.links
     .filter((link) => link.kind === 'needs' && link.from === card.id && open.has(link.to))
     .map((link) => link.to);
@@ -57,10 +58,27 @@ function cardLine(card, board, open) {
   return line;
 }
 
+const STATE_WORDS = {
+  active: 'active',
+  stale: 'stale',
+  nothing_left: 'nothing left',
+  no_cards: 'no cards yet',
+};
+
+function featureLine(feature) {
+  const open = feature.open > 0 ? `, ${feature.open} open` : '';
+  return `- ${feature.slug} ${feature.title} (${STATE_WORDS[feature.state]}${open})`;
+}
+
 export function formatBoard(board, { done = false } = {}) {
   const lines = [`# ${board.project.id} ${board.project.name}`];
   if (board.project.folder) lines.push(`Folder: ${board.project.folder}`);
   if (board.project.archived) lines.push('Archived');
+  const features = board.features || [];
+  if (features.length > 0) {
+    lines.push('', `## Features (${features.length})`);
+    for (const feature of features) lines.push(featureLine(feature));
+  }
   const open = openCardIds(board);
   for (const column of board.columns) {
     lines.push('');
@@ -89,6 +107,7 @@ export function formatCard(card, board) {
   lines.push(`Column: ${column ? column.name : 'none'}`);
   if (card.priority) lines.push(`Priority: ${card.priority}`);
   if (card.agent) lines.push(`Agent: ${card.agent}`);
+  if (card.features && card.features.length > 0) lines.push(`Features: ${card.features.join(', ')}`);
   const waiting = waitingOn(card, board);
   if (waiting.length > 0) lines.push(`Waiting on: ${waiting.join(', ')}`);
   const needs = card.links.filter((link) => link.kind === 'needs' && link.from === card.id).map((link) => link.to);

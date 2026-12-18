@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
-import { fontFamilies, rd } from '../../ui/index';
+import { Icon, fontFamilies, rd } from '../../ui/index';
 import type { CardAgent } from './agent.ts';
 import { priorityLabel } from './model.ts';
 import { StatusDot } from './StatusDot';
@@ -17,6 +17,8 @@ export interface CardTileProps {
   /** False in a Done column, where the mock leaves the agent off. */
   showAgent?: boolean;
   onPress: (card: CardSummary) => void;
+  /** Opens the list of the card's features. Without it the count isn't shown. */
+  onFeatures?: (card: CardSummary) => void;
 }
 
 export const CardTile = memo(function CardTile({
@@ -26,8 +28,10 @@ export const CardTile = memo(function CardTile({
   waiting,
   showAgent = true,
   onPress,
+  onFeatures,
 }: CardTileProps) {
   const priority = card.priority ? priorityLabel(card.priority) : null;
+  const featureCount = onFeatures ? (card.features?.length ?? 0) : 0;
   return (
     <Pressable
       style={styles.card}
@@ -47,6 +51,19 @@ export const CardTile = memo(function CardTile({
             </Text>
           ) : null}
         </Text>
+        {featureCount ? (
+          <Pressable
+            style={styles.features}
+            onPress={() => onFeatures?.(card)}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={featureCount === 1 ? 'In 1 feature' : `In ${featureCount} features`}
+          >
+            <Text style={styles.meta}>{' · '}</Text>
+            <Icon name="layers" size={13} color={rd.faint} />
+            <Text style={[styles.meta, styles.featureCount]}>{featureCount}</Text>
+          </Pressable>
+        ) : null}
       </View>
       {showAgent && agent ? (
         <View style={styles.agentRow}>
@@ -99,6 +116,14 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 17,
     color: rd.faint,
+  },
+  features: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 0,
+  },
+  featureCount: {
+    marginLeft: 4,
   },
   urgent: {
     fontFamily: fontFamilies.semiBold,

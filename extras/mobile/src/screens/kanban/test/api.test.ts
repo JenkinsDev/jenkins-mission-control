@@ -76,6 +76,36 @@ test('named routes build the contract paths and bodies', async () => {
   assert.deepEqual(calls[21].body, { position: 0, done: true });
 });
 
+test('feature routes build the contract paths and bodies', async () => {
+  const calls: { method: string; path: string; body: unknown }[] = [];
+  const api = createKanbanApi(async (method, path, body) => {
+    calls.push({ method, path, body });
+    return { status: 200, body: null } as KanbanResponse;
+  });
+  await api.createFeature('MC', 'feature-flow', 'Feature flow');
+  await api.updateFeature(7, { archived: true });
+  await api.updateFeature(7, { archived: false });
+  await api.setCardFeatures('MC-62', ['feature-flow', 'mobile']);
+  await api.setCardFeatures('MC-62', []);
+  assert.deepEqual(
+    calls.map((call) => `${call.method} ${call.path}`),
+    [
+      'POST /projects/MC/features',
+      'PATCH /features/7',
+      'PATCH /features/7',
+      'PATCH /cards/MC-62',
+      'PATCH /cards/MC-62',
+    ],
+  );
+  assert.deepEqual(calls.map((call) => call.body), [
+    { slug: 'feature-flow', title: 'Feature flow' },
+    { archived: true },
+    { archived: false },
+    { features: ['feature-flow', 'mobile'] },
+    { features: [] },
+  ]);
+});
+
 test('error answers carry the server code and message', async () => {
   const api = createKanbanApi(async () => ({
     status: 409,

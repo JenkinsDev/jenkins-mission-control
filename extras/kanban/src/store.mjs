@@ -28,9 +28,16 @@ import {
   PRIORITIES,
   priorityValue,
   linkKind,
+  featureSlug,
+  featureTitle,
+  featureSlugs,
 } from './validate.mjs';
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
+
+const MAX_FEATURES_PER_PROJECT = 200;
+const MAX_FEATURES_PER_CARD = 10;
+const STALE_MS = 7 * 24 * 60 * 60 * 1000;
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -95,11 +102,27 @@ CREATE TABLE IF NOT EXISTS callouts (
   options    TEXT,
   multiple   INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS features (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  slug        TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  archived_at INTEGER,
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  UNIQUE (project_id, slug)
+);
+CREATE TABLE IF NOT EXISTS card_features (
+  card_id    TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  feature_id INTEGER NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+  PRIMARY KEY (card_id, feature_id)
+);
 CREATE INDEX IF NOT EXISTS cards_by_column ON cards(column_id, position);
 CREATE INDEX IF NOT EXISTS notes_by_card ON notes(card_id, id);
 CREATE INDEX IF NOT EXISTS links_by_target ON links(to_card);
 CREATE INDEX IF NOT EXISTS callouts_by_agent ON callouts(agent, id);
 CREATE INDEX IF NOT EXISTS callouts_by_card ON callouts(card_id, id);
+CREATE INDEX IF NOT EXISTS card_features_by_feature ON card_features(feature_id);
 `;
 
 // Version 1 had no priorities, links or done columns. SCHEMA_SQL makes the
@@ -121,6 +144,12 @@ UPDATE meta SET value = '4' WHERE key = 'schema_version';
 const UPGRADE_TO_5_SQL = `
 ALTER TABLE callouts ADD COLUMN multiple INTEGER NOT NULL DEFAULT 0;
 UPDATE meta SET value = '5' WHERE key = 'schema_version';
+`;
+
+// Version 5 had no features. SCHEMA_SQL makes the features and card_features
+// tables and their index; nothing else changes.
+const UPGRADE_TO_6_SQL = `
+UPDATE meta SET value = '6' WHERE key = 'schema_version';
 `;
 
 const CARD_SUMMARY_SELECT = `
@@ -213,7 +242,7 @@ function calloutFromRow(row) {
   };
 }
 
-function cardSummaryFromRow(row) {
+function cardSummaryFromRow(row, features = []) {
   return {
     id: row.id,
     column_id: row.column_id,
@@ -226,6 +255,30 @@ function cardSummaryFromRow(row) {
     updated_at: row.updated_at,
     has_description: row.description.length > 0,
     priority: priorityFromRow(row),
+    features,
+  };
+}
+
+// cards are the feature's unarchived cards in board order, each with
+// { id, done, activity }, where activity is its latest updated_at or note.
+function featureFromRow(row, cards, at) {
+  const open = cards.filter((card) => !card.done).length;
+  const lastActivity = cards.length === 0 ? null : Math.max(...cards.map((card) => card.activity));
+  let state = 'active';
+  if (cards.length === 0) state = 'no_cards';
+  else if (open === 0) state = 'nothing_left';
+  else if (lastActivity < at - STALE_MS) state = 'stale';
+  return {
+    id: row.id,
+    slug: row.slug,
+    title: row.title,
+    archived: row.archived_at !== null,
+    state,
+    cards: cards.map((card) => card.id),
+    open,
+    last_activity: lastActivity,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
   };
 }
 
@@ -301,6 +354,7 @@ export function openStore(dbPath) {
       if (oldVersion === 1) db.exec(UPGRADE_TO_2_SQL);
       if (oldVersion === 3) db.exec(UPGRADE_TO_4_SQL);
       if (oldVersion === 3 || oldVersion === 4) db.exec(UPGRADE_TO_5_SQL);
+      if (oldVersion >= 3 && oldVersion <= 5) db.exec(UPGRADE_TO_6_SQL);
       if (oldVersion !== null && oldVersion < SCHEMA_VERSION) {
         db.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(
           String(SCHEMA_VERSION),
@@ -477,6 +531,7 @@ export function openStore(dbPath) {
       description: row.description,
       created_at: row.created_at,
       priority: priorityFromRow(row),
+      features: cardFeatureSlugs(row.project_id).get(row.id) || [],
       links: db
         .prepare('SELECT * FROM links WHERE from_card = ? OR to_card = ? ORDER BY id')
         .all(row.id, row.id)
@@ -487,6 +542,104 @@ export function openStore(dbPath) {
         .all(row.id)
         .map(calloutFromRow),
     };
+  }
+
+  // Card id -> slugs of its unarchived features, by slug, for one project.
+  function cardFeatureSlugs(projectId) {
+    const map = new Map();
+    const rows = db
+      .prepare(
+        `SELECT cf.card_id, f.slug FROM card_features cf
+         JOIN features f ON f.id = cf.feature_id
+         WHERE f.project_id = ? AND f.archived_at IS NULL
+         ORDER BY f.slug`,
+      )
+      .all(projectId);
+    for (const row of rows) {
+      if (!map.has(row.card_id)) map.set(row.card_id, []);
+      map.get(row.card_id).push(row.slug);
+    }
+    return map;
+  }
+
+  // The project's features, archived or not, with their states worked out.
+  function projectFeatures(projectId, archived) {
+    const rows = db
+      .prepare(
+        `SELECT * FROM features WHERE project_id = ? AND archived_at IS ${archived ? 'NOT ' : ''}NULL
+         ORDER BY ${archived ? 'updated_at DESC, id ASC' : 'slug'}`,
+      )
+      .all(projectId);
+    if (rows.length === 0) return [];
+    const cardsByFeature = new Map();
+    const cardRows = db
+      .prepare(
+        `SELECT cf.feature_id, c.id, c.updated_at, col.done,
+                (SELECT MAX(n.created_at) FROM notes n WHERE n.card_id = c.id) AS last_note
+         FROM card_features cf
+         JOIN cards c ON c.id = cf.card_id
+         JOIN columns col ON col.id = c.column_id
+         WHERE c.project_id = ? AND c.archived_at IS NULL
+         ORDER BY col.position, c.position, c.id`,
+      )
+      .all(projectId);
+    for (const row of cardRows) {
+      if (!cardsByFeature.has(row.feature_id)) cardsByFeature.set(row.feature_id, []);
+      cardsByFeature.get(row.feature_id).push({
+        id: row.id,
+        done: row.done === 1,
+        activity: Math.max(row.updated_at, row.last_note ?? 0),
+      });
+    }
+    const at = now();
+    return rows.map((row) => featureFromRow(row, cardsByFeature.get(row.id) || [], at));
+  }
+
+  function buildFeature(featureId) {
+    const row = db.prepare('SELECT * FROM features WHERE id = ?').get(featureId);
+    const all = projectFeatures(row.project_id, row.archived_at !== null);
+    return all.find((feature) => feature.id === row.id);
+  }
+
+  function findFeature(featureId) {
+    if (!Number.isInteger(featureId) || featureId < 1) {
+      throw new KanbanError('not_found', `Feature ${featureId} was not found.`);
+    }
+    const row = db
+      .prepare(
+        `SELECT f.*, p.archived_at AS project_archived_at
+         FROM features f JOIN projects p ON p.id = f.project_id
+         WHERE f.id = ?`,
+      )
+      .get(featureId);
+    if (!row) throw new KanbanError('not_found', `Feature ${featureId} was not found.`);
+    return row;
+  }
+
+  // Looks up a card's new feature list in its project and returns the
+  // feature rows, or refuses it. Changes nothing.
+  function resolveCardFeatures(projectId, value) {
+    const slugs = featureSlugs(value);
+    if (slugs.length > MAX_FEATURES_PER_CARD) {
+      invalid(`A card can be in at most ${MAX_FEATURES_PER_CARD} features.`);
+    }
+    const find = db.prepare('SELECT * FROM features WHERE project_id = ? AND slug = ?');
+    return slugs.map((slug) => {
+      const row = find.get(projectId, slug);
+      if (!row) {
+        throw new KanbanError(
+          'not_found',
+          `Feature ${slug} was not found in project ${projectId}. Create it with create_feature first.`,
+        );
+      }
+      if (row.archived_at !== null) {
+        throw new KanbanError(
+          'conflict',
+          `Feature ${slug} in project ${projectId} is archived. Ask the user to restore it before adding cards to it.`,
+        );
+      }
+      return row;
+    });
   }
 
   function buildBoard(project, includeArchived) {
@@ -502,8 +655,9 @@ export function openStore(dbPath) {
          ORDER BY c.column_id, c.position, c.id`,
       )
       .all(project.id);
+    const slugsByCard = cardFeatureSlugs(project.id);
     for (const row of cardRows) {
-      const summary = cardSummaryFromRow(row);
+      const summary = cardSummaryFromRow(row, slugsByCard.get(row.id));
       if (!cardsByColumn.has(summary.column_id)) cardsByColumn.set(summary.column_id, []);
       cardsByColumn.get(summary.column_id).push(summary);
     }
@@ -514,6 +668,7 @@ export function openStore(dbPath) {
         cards: cardsByColumn.get(column.id) || [],
       })),
       links: projectLinks(project.id),
+      features: projectFeatures(project.id, false),
       rev: getRev(),
     };
     if (includeArchived) {
@@ -524,7 +679,8 @@ export function openStore(dbPath) {
            ORDER BY c.updated_at DESC, c.id ASC`,
         )
         .all(project.id);
-      board.archived = archivedRows.map(cardSummaryFromRow);
+      board.archived = archivedRows.map((row) => cardSummaryFromRow(row, slugsByCard.get(row.id)));
+      board.archived_features = projectFeatures(project.id, true);
     }
     return board;
   }
@@ -889,7 +1045,7 @@ export function openStore(dbPath) {
       if (!isPlainObject(patch)) invalid('Request body must be a JSON object.');
       checkFields(
         patch,
-        ['title', 'description', 'rev', 'agent', 'archived', 'priority'],
+        ['title', 'description', 'rev', 'agent', 'archived', 'priority', 'features'],
         'Card patch',
       );
       if (Object.keys(patch).length === 0) invalid('Card patch cannot be empty.');
@@ -906,6 +1062,8 @@ export function openStore(dbPath) {
       const requestedAgent = hasAgent ? agentValue(patch.agent) : undefined;
       const newPriority = 'priority' in patch ? priorityValue(patch.priority) : priorityFromRow(row);
       const requestedArchived = hasArchived ? booleanValue(patch.archived, 'archived') : undefined;
+      const hasFeatures = 'features' in patch;
+      const newFeatures = hasFeatures ? resolveCardFeatures(row.project_id, patch.features) : null;
       if ((hasTitle || hasDescription) && !hasRev) {
         invalid('Changing a card title or description requires rev.');
       }
@@ -940,16 +1098,40 @@ export function openStore(dbPath) {
           requestedArchived !== undefined && requestedArchived !== isArchived;
         const agentChanged = finalAgent !== row.agent;
         const priorityChanged = newPriority !== priorityFromRow(row);
+        let featuresChanged = false;
+        if (hasFeatures) {
+          const current = db
+            .prepare(
+              `SELECT cf.feature_id FROM card_features cf
+               JOIN features f ON f.id = cf.feature_id
+               WHERE cf.card_id = ? AND f.archived_at IS NULL`,
+            )
+            .all(row.id)
+            .map((item) => item.feature_id);
+          const wanted = newFeatures.map((feature) => feature.id);
+          featuresChanged =
+            current.length !== wanted.length || wanted.some((id) => !current.includes(id));
+        }
         if (
           !titleChanged &&
           !descChanged &&
           !archiveChanged &&
           !agentChanged &&
-          !priorityChanged
+          !priorityChanged &&
+          !featuresChanged
         ) {
           return { value: buildCard(row.id), changed: false };
         }
         const ts = now();
+        if (featuresChanged) {
+          // Links to archived features stay, so restoring one brings its cards back.
+          db.prepare(
+            `DELETE FROM card_features WHERE card_id = ?
+             AND feature_id IN (SELECT id FROM features WHERE archived_at IS NULL)`,
+          ).run(row.id);
+          const insert = db.prepare('INSERT INTO card_features (card_id, feature_id) VALUES (?, ?)');
+          for (const feature of newFeatures) insert.run(row.id, feature.id);
+        }
         let nextPosition = row.position;
         if (archiveChanged && requestedArchived) {
           const others = db
@@ -1095,6 +1277,86 @@ export function openStore(dbPath) {
       assertCardProjectActive(findCard(link.from_card));
       mutation(() => {
         db.prepare('DELETE FROM links WHERE id = ?').run(link.id);
+        return { value: undefined, changed: true };
+      });
+    },
+
+    // Refuses a card feature list the way updateCard would. Changes nothing.
+    checkCardFeatures(projectId, value) {
+      const project = findProject(projectId);
+      return resolveCardFeatures(project.id, value).map((row) => row.slug);
+    },
+
+    createFeature(projectId, input) {
+      if (!isPlainObject(input)) invalid('Request body must be a JSON object.');
+      checkFields(input, ['slug', 'title'], 'Feature');
+      if (!('slug' in input)) invalid('Feature slug is required.');
+      if (!('title' in input)) invalid('Feature title is required.');
+      const slug = featureSlug(input.slug);
+      const title = featureTitle(input.title);
+      const project = findProject(projectId);
+      assertProjectActive(project);
+      return mutation(() => {
+        const existing = db
+          .prepare('SELECT * FROM features WHERE project_id = ? AND slug = ?')
+          .get(project.id, slug);
+        if (existing && existing.archived_at !== null) {
+          throw new KanbanError(
+            'conflict',
+            `Feature ${slug} already exists in project ${project.id} but is archived. Ask the user to restore it from the board's Features list instead of creating it again.`,
+          );
+        }
+        if (existing) {
+          throw new KanbanError('conflict', `Feature ${slug} already exists in project ${project.id}.`);
+        }
+        const count = db
+          .prepare('SELECT COUNT(*) AS count FROM features WHERE project_id = ?')
+          .get(project.id).count;
+        if (count >= MAX_FEATURES_PER_PROJECT) {
+          invalid(`A project can have at most ${MAX_FEATURES_PER_PROJECT} features, archived ones included.`);
+        }
+        const ts = now();
+        const result = db
+          .prepare(
+            `INSERT INTO features (project_id, slug, title, archived_at, created_at, updated_at)
+             VALUES (?, ?, ?, NULL, ?, ?)`,
+          )
+          .run(project.id, slug, title, ts, ts);
+        return { value: buildFeature(Number(result.lastInsertRowid)), changed: true };
+      });
+    },
+
+    updateFeature(featureId, patch) {
+      if (!isPlainObject(patch)) invalid('Request body must be a JSON object.');
+      checkFields(patch, ['title', 'archived'], 'Feature patch');
+      if (Object.keys(patch).length === 0) invalid('Feature patch cannot be empty.');
+      const row = findFeature(featureId);
+      const title = 'title' in patch ? featureTitle(patch.title) : row.title;
+      const archived =
+        'archived' in patch ? booleanValue(patch.archived, 'archived') : row.archived_at !== null;
+      assertProjectActive({ id: row.project_id, archived_at: row.project_archived_at });
+      return mutation(() => {
+        const archiveChanged = archived !== (row.archived_at !== null);
+        if (title === row.title && !archiveChanged) {
+          return { value: buildFeature(row.id), changed: false };
+        }
+        const ts = now();
+        const archivedAt = archiveChanged ? (archived ? ts : null) : row.archived_at;
+        db.prepare('UPDATE features SET title = ?, archived_at = ?, updated_at = ? WHERE id = ?').run(
+          title,
+          archivedAt,
+          ts,
+          row.id,
+        );
+        return { value: buildFeature(row.id), changed: true };
+      });
+    },
+
+    deleteFeature(featureId) {
+      const row = findFeature(featureId);
+      assertProjectActive({ id: row.project_id, archived_at: row.project_archived_at });
+      mutation(() => {
+        db.prepare('DELETE FROM features WHERE id = ?').run(row.id);
         return { value: undefined, changed: true };
       });
     },

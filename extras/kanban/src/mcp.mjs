@@ -14,7 +14,7 @@ import {
 } from './validate.mjs';
 
 export const INSTRUCTIONS =
-  "Kanban boards for this machine's projects. Cards are named like MC-12. When you work from a card, call start_card before you begin and finish_card when the work is done, giving your $HC_TERMINAL_ID as the agent. Add a note with add_note when you are blocked. Check \"Waiting on\" in the card for cards that should be finished first. When the user needs to know something or has to decide something and you are carrying on, post it with post_callout.";
+  "Kanban boards for this machine's projects. Cards are named like MC-12. When you work from a card, call start_card before you begin and finish_card when the work is done, giving your $HC_TERMINAL_ID as the agent. Add a note with add_note when you are blocked. Check \"Waiting on\" in the card for cards that should be finished first. When the user needs to know something or has to decide something and you are carrying on, post it with post_callout. When you make a features/<slug>/ folder, record it with create_feature and give its cards that slug.";
 
 const SUPPORTED_PROTOCOL_VERSIONS = [
   '2025-11-25',
@@ -36,6 +36,20 @@ function columnRefSchema(description = 'Column name, matched without case, or nu
 
 const CARD_ID = { type: 'string', description: 'Card id, for example MC-12.' };
 const AGENT = { type: 'string', description: 'Your hc terminal address ($HC_TERMINAL_ID).' };
+const PROJECT_ID = { type: 'string', description: 'Project id, for example MC.' };
+const FEATURE_SLUG = {
+  type: 'string',
+  description: 'The feature slug: its folder name under features/, for example phone-backgrounds.',
+};
+const CARD_FEATURES = {
+  type: 'array',
+  items: { type: 'string' },
+  description: 'Slugs of features in the same project the card belongs to, up to 10.',
+};
+
+function finishedFeatureLine(slug) {
+  return `That was the last open card of ${slug}. Propose a close-out of features/${slug}/ to the user, and archive the feature with archive_feature when it's done.`;
+}
 
 const LINK_PROPERTIES = {
   card: CARD_ID,
@@ -115,10 +129,10 @@ function moveIfNeeded(store, card, column) {
 }
 
 // Checks one create_cards item and returns what to create. Nothing is created here.
-function checkNewCard(item, index, board) {
+function checkNewCard(store, item, index, board) {
   const where = `cards[${index + 1}]`;
   if (!isPlainObject(item)) invalid(`${where} must be an object.`);
-  const allowed = new Set(['title', 'description', 'priority', 'column', 'needs']);
+  const allowed = new Set(['title', 'description', 'priority', 'column', 'needs', 'features']);
   for (const key of Object.keys(item)) {
     if (!allowed.has(key)) invalid(`Unknown field "${key}" in ${where}.`);
   }
@@ -148,7 +162,9 @@ function checkNewCard(item, index, board) {
       if (!needs.some((one) => String(one).toLowerCase() === String(ref).toLowerCase())) needs.push(ref);
     }
   }
-  return { input, column, needs };
+  const features =
+    item.features === undefined ? null : store.checkCardFeatures(board.project.id, item.features);
+  return { input, column, needs, features };
 }
 
 export const TOOLS = [
@@ -220,6 +236,7 @@ export const TOOLS = [
         column: columnRefSchema(),
         description: { type: 'string', description: 'Card description.' },
         priority: { type: 'string', enum: PRIORITIES, description: 'Card priority.' },
+        features: CARD_FEATURES,
       },
       required: ['project', 'title'],
       additionalProperties: false,
@@ -236,7 +253,9 @@ export const TOOLS = [
       const input = { title: args.title };
       if (args.description !== undefined) input.description = args.description;
       if (args.priority !== undefined) input.priority = args.priority;
+      if (args.features !== undefined) store.checkCardFeatures(board.project.id, args.features);
       const card = store.createCard(column.id, input);
+      if (args.features !== undefined) store.updateCard(card.id, { features: args.features });
       return `Created ${card.id} in ${column.name}.`;
     },
   },
@@ -262,6 +281,7 @@ export const TOOLS = [
                 items: { type: ['string', 'integer'] },
                 description: 'Cards this one waits on: an existing card id, or the 1-based position of an earlier card in this list.',
               },
+              features: CARD_FEATURES,
             },
             required: ['title'],
             additionalProperties: false,
@@ -279,7 +299,7 @@ export const TOOLS = [
       if (args.cards.length < 1 || args.cards.length > MAX_CREATE_CARDS) {
         invalid(`cards must list 1 to ${MAX_CREATE_CARDS} cards.`);
       }
-      const plans = args.cards.map((item, index) => checkNewCard(item, index, board));
+      const plans = args.cards.map((item, index) => checkNewCard(store, item, index, board));
       for (const plan of plans) {
         plan.needs = plan.needs.map((ref) => {
           if (typeof ref === 'number') return ref;
@@ -296,6 +316,7 @@ export const TOOLS = [
         for (const plan of plans) {
           const card = store.createCard(plan.column.id, plan.input);
           created.push(card.id);
+          if (plan.features) store.updateCard(card.id, { features: plan.features });
           lines.push(`- ${card.id} ${card.title} (${plan.column.name})`);
         }
         plans.forEach((plan, index) => {
@@ -467,7 +488,12 @@ export const TOOLS = [
         store.updateCard(card.id, { agent: null });
         steps.push('released');
       }
-      return `Finished ${card.id}: ${steps.join(', ')}.`;
+      const head = `Finished ${card.id}: ${steps.join(', ')}.`;
+      const finished = store
+        .getBoard(card.project_id)
+        .features.filter((feature) => feature.state === 'nothing_left' && card.features.includes(feature.slug))
+        .map((feature) => finishedFeatureLine(feature.slug));
+      return finished.length > 0 ? `${head}\n\n${finished.join('\n')}` : head;
     },
   },
   {
@@ -552,6 +578,69 @@ export const TOOLS = [
     handler(store, args) {
       const card = store.updateCard(args.card, { archived: true });
       return `Archived ${card.id}.`;
+    },
+  },
+  {
+    name: 'create_feature',
+    description: 'Record a feature of a project when you make its features/<slug>/ folder, so cards can be linked to it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: PROJECT_ID,
+        slug: FEATURE_SLUG,
+        title: { type: 'string', description: 'A short title for the feature.' },
+      },
+      required: ['project', 'slug', 'title'],
+      additionalProperties: false,
+    },
+    handler(store, args) {
+      const feature = store.createFeature(args.project, { slug: args.slug, title: args.title });
+      const board = store.getBoard(args.project);
+      return `Created feature ${feature.slug} in ${board.project.id}.`;
+    },
+  },
+  {
+    name: 'archive_feature',
+    description: "Archive a feature once its close-out is done. Its cards keep their links but stop showing it.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: PROJECT_ID,
+        slug: FEATURE_SLUG,
+      },
+      required: ['project', 'slug'],
+      additionalProperties: false,
+    },
+    handler(store, args) {
+      const board = store.getBoard(args.project, { archived: true });
+      const slug = args.slug.trim();
+      const archived = board.archived_features.find((item) => item.slug === slug);
+      if (archived) return `Feature ${slug} is already archived.`;
+      const feature = board.features.find((item) => item.slug === slug);
+      if (!feature) {
+        throw new KanbanError('not_found', `Feature ${slug} was not found in project ${board.project.id}.`);
+      }
+      store.updateFeature(feature.id, { archived: true });
+      return `Archived feature ${feature.slug}.`;
+    },
+  },
+  {
+    name: 'set_card_features',
+    description: "Set the features a card belongs to. The list replaces the card's features; an empty list clears them.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        card: CARD_ID,
+        features: CARD_FEATURES,
+      },
+      required: ['card', 'features'],
+      additionalProperties: false,
+    },
+    handler(store, args) {
+      const card = store.updateCard(args.card, { features: args.features });
+      return card.features.length > 0
+        ? `${card.id} is in ${card.features.join(', ')}.`
+        : `${card.id} is in no features.`;
     },
   },
   {

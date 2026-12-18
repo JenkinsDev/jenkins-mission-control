@@ -36,6 +36,7 @@ export interface LanesProps {
   model: BoardModel;
   terminals: Map<string, Terminal>;
   onOpenCard: (card: CardSummary) => void;
+  onCardFeatures?: (card: CardSummary) => void;
 }
 
 const GAP = 14;
@@ -47,7 +48,7 @@ export function columnWidthFor(width: number): number {
   return width - EDGE * 2 - COLUMN_INSET;
 }
 
-export function Lanes({ columns, model, terminals, onOpenCard }: LanesProps) {
+export function Lanes({ columns, model, terminals, onOpenCard, onCardFeatures }: LanesProps) {
   const shell = useShell();
   const shellRef = useRef(shell);
   shellRef.current = shell;
@@ -189,6 +190,7 @@ export function Lanes({ columns, model, terminals, onOpenCard }: LanesProps) {
                     waiting={waitingOn(model, card.id)}
                     showAgent={!column.done}
                     onPress={onOpenCard}
+                    onFeatures={onCardFeatures}
                   />
                 ))
               ) : (

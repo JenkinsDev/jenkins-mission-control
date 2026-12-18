@@ -722,3 +722,85 @@ test('callout multiple: POST, list and card responses, and validation', async (t
   assert.equal(res.status, 400);
   assert.equal(res.data.error.code, 'invalid');
 });
+
+test('feature routes and features on boards and cards', async (t) => {
+  const { base, store } = await startHttp(t);
+  const board = store.createProject({ name: 'Features', key: 'FT' });
+  store.createCard(board.columns[0].id, { title: 'First' });
+
+  let res = await api(base, 'POST', '/projects/ft/features', {
+    json: { slug: 'phone-backgrounds', title: 'Phone backgrounds' },
+  });
+  assert.equal(res.status, 201);
+  const feature = res.data;
+  assert.deepEqual(feature, {
+    id: feature.id,
+    slug: 'phone-backgrounds',
+    title: 'Phone backgrounds',
+    archived: false,
+    state: 'no_cards',
+    cards: [],
+    open: 0,
+    last_activity: null,
+    created_at: feature.created_at,
+    updated_at: feature.updated_at,
+  });
+
+  res = await api(base, 'POST', '/projects/FT/features', { json: { slug: 'phone-backgrounds', title: 'Again' } });
+  assert.equal(res.status, 409);
+  assert.equal(res.data.error.code, 'conflict');
+  res = await api(base, 'POST', '/projects/FT/features', { json: { slug: 'Bad Slug', title: 'X' } });
+  assert.equal(res.status, 400);
+  res = await api(base, 'POST', '/projects/NOPE/features', { json: { slug: 'x', title: 'X' } });
+  assert.equal(res.status, 404);
+  res = await api(base, 'GET', '/projects/FT/features');
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get('allow'), 'POST');
+
+  res = await api(base, 'PATCH', '/cards/ft-1', { json: { features: ['phone-backgrounds'] } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.data.features, ['phone-backgrounds']);
+  assert.equal(res.data.rev, 1);
+  res = await api(base, 'PATCH', '/cards/FT-1', { json: { features: ['missing'] } });
+  assert.equal(res.status, 404);
+  assert.equal(res.data.error.message, 'Feature missing was not found in project FT. Create it with create_feature first.');
+
+  res = await api(base, 'GET', '/projects/FT');
+  assert.deepEqual(res.data.columns[0].cards[0].features, ['phone-backgrounds']);
+  assert.equal(res.data.features.length, 1);
+  assert.equal(res.data.features[0].state, 'active');
+  assert.deepEqual(res.data.features[0].cards, ['FT-1']);
+  assert.equal(res.data.features[0].open, 1);
+  assert.equal(typeof res.data.features[0].last_activity, 'number');
+  assert.equal('archived_features' in res.data, false);
+  res = await api(base, 'GET', '/cards/FT-1');
+  assert.deepEqual(res.data.features, ['phone-backgrounds']);
+
+  res = await api(base, 'PATCH', `/features/${feature.id}`, { json: { title: 'Backgrounds' } });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.title, 'Backgrounds');
+  res = await api(base, 'PATCH', `/features/${feature.id}`, { json: { archived: true } });
+  assert.equal(res.data.archived, true);
+  res = await api(base, 'GET', '/projects/FT?archived=1');
+  assert.deepEqual(res.data.features, []);
+  assert.deepEqual(res.data.archived_features.map((item) => item.slug), ['phone-backgrounds']);
+  assert.deepEqual(res.data.columns[0].cards[0].features, []);
+  res = await api(base, 'PATCH', `/features/${feature.id}`, { json: { archived: false } });
+  assert.equal(res.data.archived, false);
+  res = await api(base, 'PATCH', `/features/${feature.id}`, { json: {} });
+  assert.equal(res.status, 400);
+  res = await api(base, 'PATCH', `/features/${feature.id}`, { json: { slug: 'renamed' } });
+  assert.equal(res.status, 400);
+  res = await api(base, 'GET', `/features/${feature.id}`);
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get('allow'), 'PATCH, DELETE');
+
+  res = await api(base, 'DELETE', `/features/${feature.id}`);
+  assert.equal(res.status, 204);
+  res = await api(base, 'DELETE', `/features/${feature.id}`);
+  assert.equal(res.status, 404);
+  res = await api(base, 'PATCH', '/features/abc', { json: { title: 'X' } });
+  assert.equal(res.status, 404);
+  res = await api(base, 'GET', '/cards/FT-1');
+  assert.deepEqual(res.data.features, []);
+});

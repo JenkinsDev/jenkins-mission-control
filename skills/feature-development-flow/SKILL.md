@@ -33,15 +33,18 @@ features/<slug>/
 Rewrite `## Now` whenever the state changes, and don't let it grow into a
 log. Change the rest only when the approach changes.
 
-## Cards
+## Cards and the feature record
 If the project has a kanban board, each work item that someone will track
 across sessions, hand to a delegate, or look at from the phone is a card.
-- End the card's description with a line naming the folder and its spec:
-  `Feature: features/<slug>/ (spec: notes/<topic>.md)`. This line is the
-  only link between them. Don't list cards in PLAN.md, because two lists
-  drift apart.
-- Don't repeat cards in TODO.md. A card's notes and `finish_card` record how
-  it went.
+- When you make the folder, record it on the board with `create_feature`,
+  using the folder name as the slug.
+- Give each card the feature with `features` on `create_card` or
+  `create_cards`, or with `set_card_features`. A card can be in several
+  features. The board is the only link: don't list cards in PLAN.md or
+  repeat them in TODO.md, because two lists drift apart.
+- Say in the card's description which spec it follows
+  (`spec: notes/<topic>.md`).
+- A card's notes and `finish_card` record how it went.
 
 If the project has no board, the work items go in TODO.md.
 
@@ -63,8 +66,9 @@ Each note has a lifespan.
   lasts into `docs/`.
 - **How the system works today**, such as a contract or an API: write it in
   `docs/` from the start and link to it.
-- **Design rounds:** keep the chosen round and the latest one. Delete the
-  rest, and note in PLAN.md the commit that still has them.
+- **Design rounds:** keep the chosen round and the latest one. Commit the
+  rest before deleting them, and note in PLAN.md the commit that still has
+  them.
 
 ## docs/ vs features/
 `docs/` is present-tense fact about what exists: how it works today. No
@@ -73,7 +77,7 @@ decisions, open questions and what's left. Link between them; never copy.
 
 ## Workflow
 1. Create the folder from the agreed plan (plan-and-grill), with PLAN.md,
-   and create cards for the work items.
+   record it with `create_feature`, and create its cards.
 2. For each item that is more than trivial, write its spec in `notes/`
    before building it.
 3. Build it following the building and done rules. Hand cleanly split
@@ -86,9 +90,10 @@ decisions, open questions and what's left. Link between them; never copy.
    conclusions into PLAN.md and `docs/`.
 
 ## Close out
-`features/` holds only live work. When a feature's last card or step is
-done, or it has gone stale with no work planned, propose closing it out,
-then do it with the user:
+`features/` holds only live work. When `finish_card` says a feature's last
+card is done, when its last TODO step is done, or when the board shows it as
+stale with no work planned, propose closing it out, then do it with the
+user:
 
 1. Propose what moves into `docs/**/*.md`: lasting facts about how it works,
    decisions worth keeping with their reasons, and gotchas. Keep it concise.
@@ -102,3 +107,4 @@ then do it with the user:
    - <slug> (YYYY-MM-DD): <one-sentence outcome, or why it stopped>.
      Docs: docs/<page>.md. Restore: git show <hash>:features/<slug>/PLAN.md
    ```
+5. Archive the feature on the board with `archive_feature`.

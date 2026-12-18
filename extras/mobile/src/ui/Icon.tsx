@@ -82,6 +82,7 @@ const ICON_SHAPES = {
   D: { paths: ['m6 9 6 6 6-6'] },
   R: { paths: ['m9 18 6-6-6-6'] },
   check: { paths: ['M20 6 9 17l-5-5'] },
+  layers: { paths: ['m12 3 9 5-9 5-9-5 9-5z', 'm3 13 9 5 9-5'] },
   desk: {
     rects: [{ x: 3, y: 4, width: 18, height: 12, rx: 2 }],
     paths: ['M8 20h8M12 16v4'],
