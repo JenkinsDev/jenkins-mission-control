@@ -2,9 +2,9 @@
 
 ## Now
 Built and working on this Mac: schema version 5, the ask hook in Claude,
-Codex and Antigravity (tried live), the OpenCode template and the rules.
-Left: david-desktop pull and restart (MC-52), the Inbox checkboxes (MC-53),
-the phone checkboxes (MC-54), and naming `multiple` in the callouts rule.
+Codex and Antigravity (tried live), the OpenCode template, the rules and the
+Inbox check boxes (waiting on David's try, #110). Left: david-desktop pull
+and restart (MC-52), phone check boxes (MC-54), naming `multiple` in the rule.
 
 ## Goal
 Lead agents ask David questions with their harness's own question tool.
