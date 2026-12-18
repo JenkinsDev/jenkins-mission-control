@@ -14,7 +14,7 @@ import {
   useInbox,
 } from '../../app/hooks.ts';
 import { useNav } from '../../app/routes.ts';
-import type { Callout } from '../../core/callouts.ts';
+import { answeredOptions, type Callout } from '../../core/callouts.ts';
 import { terminalKey } from '../../core/index.ts';
 import {
   ProgramIcon,
@@ -74,6 +74,7 @@ export function CalloutSheet({ machineId, callout, onClose }: CalloutSheetProps)
   const state = calloutState(view);
   const open = view.kind === 'decision' && !view.closed_at;
   const options = view.options ?? [];
+  const chosen = view.answer ? answeredOptions(options, view.answer, view.multiple === true) : [];
   const program = agent.present ? programKey(agent.program) : '';
   const metaText = `${agent.present && agent.spaceName ? `${agent.spaceName} \u00b7 ` : ''}${machineName} \u00b7 ${calloutAge(view.created_at, now)}`;
 
@@ -154,6 +155,7 @@ export function CalloutSheet({ machineId, callout, onClose }: CalloutSheetProps)
             <DecisionBlock
               key={view.id}
               options={options}
+              multiple={view.multiple}
               disabled={!online}
               onAnswer={(answer) => actions.answer(machineId, view.id, answer)}
               onCloseDecision={() => actions.close(machineId, view.id)}
@@ -167,7 +169,7 @@ export function CalloutSheet({ machineId, callout, onClose }: CalloutSheetProps)
               {options.length > 0 ? (
                 <View style={styles.optsDone}>
                   {options.map((option) => {
-                    const on = option === view.answer;
+                    const on = chosen.includes(option);
                     return (
                       <View
                         key={option}
@@ -186,7 +188,7 @@ export function CalloutSheet({ machineId, callout, onClose }: CalloutSheetProps)
                   })}
                 </View>
               ) : null}
-              {options.includes(view.answer) ? null : (
+              {chosen.length > 0 ? null : (
                 <Text style={styles.ans}>{view.answer}</Text>
               )}
             </View>

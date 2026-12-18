@@ -73,8 +73,8 @@ text, so you can still write anything else.
 
 A decision with options can also set `multiple: true` when the user may pick
 more than one. It is set when the decision is posted and never changes. The
-contract says a view sends the chosen options joined with `, ` as the
-answer. The server refuses `multiple: true` on a note or on a decision
+desktop Inbox and the phone show a check box on each option and send the
+chosen options, in the decision's order, joined with `, ` as the answer. The server refuses `multiple: true` on a note or on a decision
 without options.
 
 The server only stores an answer and doesn't tell the agent. Each view

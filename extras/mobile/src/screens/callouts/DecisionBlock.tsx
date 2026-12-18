@@ -7,11 +7,14 @@ import {
   View,
 } from 'react-native';
 
-import { fontFamilies, rd } from '../../ui';
+import { Icon, fontFamilies, rd } from '../../ui';
+import { pickedAnswer, togglePick } from '../../core/callouts.ts';
 import { withAlpha } from './model';
 
 export interface DecisionBlockProps {
   options: string[];
+  /** The user may tick more than one option. */
+  multiple?: boolean;
   disabled?: boolean;
   onAnswer: (answer: string) => Promise<void> | void;
   onCloseDecision: () => Promise<void> | void;
@@ -20,12 +23,13 @@ export interface DecisionBlockProps {
 
 export function DecisionBlock({
   options,
+  multiple = false,
   disabled = false,
   onAnswer,
   onCloseDecision,
   onDone,
 }: DecisionBlockProps) {
-  const [selected, setSelected] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -38,25 +42,25 @@ export function DecisionBlock({
 
   const pickOption = (option: string) => {
     if (disabled || busy) return;
-    setSelected((current) => (current === option ? null : option));
+    setPicked((current) => togglePick(current, option, multiple));
     setWriting(false);
   };
 
   const startWriting = () => {
     if (disabled || busy) return;
     setWriting(true);
-    setSelected(null);
+    setPicked([]);
   };
 
   const cancel = () => {
     setWriting(false);
-    setSelected(null);
+    setPicked([]);
     setText('');
     inputRef.current?.blur();
   };
 
   const send = async () => {
-    const answer = writing ? text.trim() : selected;
+    const answer = writing ? text.trim() : pickedAnswer(options, picked);
     if (!answer || disabled || busy) return;
     setBusy(true);
     try {
@@ -80,7 +84,7 @@ export function DecisionBlock({
     }
   };
 
-  const active = writing || selected !== null;
+  const active = writing || picked.length > 0;
   const otherLabel = options.length > 0 ? 'Other answer' : 'Answer';
   const controlsDisabled = disabled || busy;
 
@@ -89,20 +93,31 @@ export function DecisionBlock({
       {options.length > 0 ? (
         <View style={[styles.opts, disabled ? styles.disabled : null]}>
           {options.map((option) => {
-            const on = selected === option;
+            const on = picked.includes(option);
             return (
               <Pressable
                 key={option}
-                style={[styles.opt, on ? styles.optOn : null]}
+                style={[styles.opt, multiple ? styles.optRow : null, on ? styles.optOn : null]}
                 onPress={(event) => {
                   event.stopPropagation?.();
                   pickOption(option);
                 }}
                 disabled={controlsDisabled}
-                accessibilityRole="button"
-                accessibilityState={{ selected: on, disabled: controlsDisabled }}
+                accessibilityRole={multiple ? 'checkbox' : 'button'}
+                accessibilityState={
+                  multiple
+                    ? { checked: on, disabled: controlsDisabled }
+                    : { selected: on, disabled: controlsDisabled }
+                }
               >
-                <Text style={styles.optText}>{option}</Text>
+                {multiple ? (
+                  <View style={[styles.box, on ? styles.boxOn : null]}>
+                    {on ? <Icon name="check" size={12} color={rd.phone} /> : null}
+                  </View>
+                ) : null}
+                <Text style={[styles.optText, multiple ? styles.optTextBox : null]}>
+                  {option}
+                </Text>
               </Pressable>
             );
           })}
@@ -198,6 +213,27 @@ const styles = StyleSheet.create({
   optOn: {
     borderColor: rd.needs,
     backgroundColor: withAlpha(rd.needs, 0.14),
+  },
+  optRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  box: {
+    width: 18,
+    height: 18,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  boxOn: {
+    borderColor: rd.needs,
+    backgroundColor: rd.needs,
+  },
+  optTextBox: {
+    flex: 1,
   },
   optText: {
     fontFamily: fontFamilies.medium,

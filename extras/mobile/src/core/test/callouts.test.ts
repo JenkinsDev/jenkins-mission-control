@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PENDING_PATH, RECENT_PATH, answerMessage, createCallouts } from "../callouts.ts";
+import {
+  PENDING_PATH,
+  RECENT_PATH,
+  answerMessage,
+  answeredOptions,
+  createCallouts,
+  pickedAnswer,
+  togglePick,
+} from "../callouts.ts";
 import type { Callout } from "../callouts.ts";
 import { createKanban } from "../kanban.ts";
 import type { EnvironmentInfo } from "../protocol.ts";
@@ -260,4 +268,46 @@ test("answerMessage matches the text the desktop inbox sends", () => {
     answerMessage({ id: 7, title: "Push main?" }, "Push main."),
     'Answer to your decision #7 "Push main?": Push main.',
   );
+});
+
+test("togglePick toggles on multi-select and replaces otherwise", () => {
+  assert.deepEqual(togglePick([], "Ham", true), ["Ham"]);
+  assert.deepEqual(togglePick(["Ham"], "Cheese", true), ["Ham", "Cheese"]);
+  assert.deepEqual(togglePick(["Ham", "Cheese"], "Ham", true), ["Cheese"]);
+  assert.deepEqual(togglePick(["Red"], "Blue", false), ["Blue"]);
+  assert.deepEqual(togglePick(["Red"], "Red", false), []);
+});
+
+test("pickedAnswer joins the picks in the decision's order", () => {
+  const options = ["Cheese", "Ham", "Olives"];
+  assert.equal(pickedAnswer(options, ["Olives", "Cheese"]), "Cheese, Olives");
+  assert.equal(pickedAnswer(options, []), null);
+});
+
+test("answeredOptions reads back single and multi-select answers", () => {
+  const options = ["Cheese", "Ham", "Olives"];
+  assert.deepEqual(answeredOptions(options, "Ham", false), ["Ham"]);
+  assert.deepEqual(answeredOptions(options, "Cheese, Olives", true), ["Cheese", "Olives"]);
+  assert.deepEqual(answeredOptions(options, "Cheese, Olives", false), []);
+  assert.deepEqual(answeredOptions(options, "Olives, Cheese", true), []);
+  assert.deepEqual(answeredOptions(options, "Cheese and something else", true), []);
+});
+
+test("callouts read multiple from the server, and false when it's missing", async () => {
+  const { callouts, kanban, setList, mac } = setup();
+  setList([
+    callout({ id: 1, options: ["Cheese", "Ham"], multiple: true }),
+    callout({ id: 2, options: ["Red", "Blue"] }),
+    callout({ id: 3, options: null, multiple: true }),
+  ]);
+  mac.emit("kanban", { rev: 2 });
+  await flush();
+  const byId = new Map(
+    callouts.getSnapshot().machines[0].callouts.map((entry) => [entry.id, entry.multiple]),
+  );
+  assert.equal(byId.get(1), true);
+  assert.equal(byId.get(2), false);
+  assert.equal(byId.get(3), false);
+  callouts.dispose();
+  kanban.dispose();
 });

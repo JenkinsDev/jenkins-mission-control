@@ -77,6 +77,7 @@ export function DecisionCard({
         <DecisionBlock
           key={callout.id}
           options={callout.options ?? []}
+          multiple={callout.multiple}
           disabled={!online}
           onAnswer={(answer) => actions.answer(machineId, callout.id, answer)}
           onCloseDecision={() => actions.close(machineId, callout.id)}

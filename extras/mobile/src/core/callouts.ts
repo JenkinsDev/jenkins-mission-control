@@ -12,6 +12,8 @@ export interface Callout {
   closed_at: number | null;
   answer: string | null;
   options: string[] | null;
+  /** True when the user may pick more than one option. Older servers leave it out. */
+  multiple?: boolean;
 }
 
 export interface MachineCallouts {
@@ -100,6 +102,7 @@ function parseCallout(raw: unknown): Callout | null {
   const options = Array.isArray(value.options)
     ? value.options.filter((entry): entry is string => typeof entry === "string")
     : null;
+  const multiple = value.multiple === true && options !== null;
   return {
     id: value.id,
     kind: value.kind,
@@ -112,6 +115,7 @@ function parseCallout(raw: unknown): Callout | null {
     closed_at,
     answer,
     options,
+    multiple,
   };
 }
 
@@ -337,4 +341,32 @@ export function createCallouts(
       listeners.clear();
     },
   };
+}
+
+/**
+ * The picks after a tap on `option`. A multi-select decision toggles it;
+ * otherwise it replaces the pick, and a second tap clears it.
+ */
+export function togglePick(picked: string[], option: string, multiple: boolean): string[] {
+  if (picked.includes(option)) return picked.filter((entry) => entry !== option);
+  return multiple ? [...picked, option] : [option];
+}
+
+/** The answer text for the picks: in the decision's order, joined with ", ". */
+export function pickedAnswer(options: string[], picked: string[]): string | null {
+  const chosen = options.filter((option) => picked.includes(option));
+  return chosen.length > 0 ? chosen.join(", ") : null;
+}
+
+/**
+ * The options an answer chose, for showing an answered decision. A
+ * multi-select answer counts only when it is exactly the chosen options
+ * joined with ", "; anything else is a written answer and chooses none.
+ */
+export function answeredOptions(options: string[], answer: string, multiple: boolean): string[] {
+  if (options.includes(answer)) return [answer];
+  if (!multiple) return [];
+  const parts = answer.split(", ");
+  const chosen = options.filter((option) => parts.includes(option));
+  return chosen.length > 0 && chosen.join(", ") === answer ? chosen : [];
 }
