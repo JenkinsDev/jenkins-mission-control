@@ -10,6 +10,7 @@ read it through symlinks; nothing is copied.
 | `skills/<name>/SKILL.md` | Skills, loaded when needed | Claude `~/.claude/skills/`, Codex `~/.agents/skills/`, OpenCode `~/.config/opencode/skills/`, Antigravity `~/.gemini/config/skills/` |
 | `extras/hc-templates/*.md` | Delegate roles for `hc run` | `~/.config/herdr-core/templates/` |
 | `extras/claude-hooks/*.mjs` | Hook scripts for Claude Code | Run from the repo. The `hooks` section of `config/skillshare.yaml` registers them in `~/.claude/settings.json` |
+| `extras/agent-hooks/*.mjs` | Hook scripts for Claude Code, Codex and Antigravity | Run from the repo. Registered the same way, in `~/.claude/settings.json`, `~/.codex/hooks.json` and `~/.gemini/config/hooks.json` |
 | `extras/herdr-app/*` | Herdr app settings, keys, local notes | `~/.config/herdr-app/` |
 | `extras/kanban/` | Kanban server, started by Herdr | MCP at `http://127.0.0.1:4317/mcp`, written into each agent's config by skillshare |
 | `extras/bridge/` | Server for the phone app, a login service | `http://127.0.0.1:4318`, and the phone through Tailscale Serve |
@@ -35,7 +36,20 @@ open once and asks it to check the [callouts rule](../../extras/rules/callouts.m
 It stays silent for delegates, outside Herdr and when the kanban server
 doesn't answer. It uses no model. A session picks the hook up when it
 starts. Set `CALLOUTS_HOOK_LOG` to a file path to see why it stayed silent.
-Codex and OpenCode have no hook and rely on the rule.
+Codex, Antigravity and OpenCode have no Stop hook and rely on the rule.
+
+`extras/agent-hooks/ask-callouts.mjs` is a PreToolUse hook for the native
+question tool in Claude Code (`AskUserQuestion`), Codex
+(`request_user_input`, which Codex offers only in Plan mode) and
+Antigravity (`ask_question`). In Herdr, a lead's questions become decision
+callouts, one per question with its options, and the tool call is denied
+with a reason that names the callouts and tells the agent to end its turn.
+A delegate's call is denied with a reason that tells it to ask its lead with
+`hc send`. Outside Herdr, or when hc or the kanban server doesn't answer
+for the first question, the question goes through as usual. It uses no
+model, and `CALLOUTS_HOOK_LOG` traces it too. OpenCode 2.5 has no hook for
+tool calls, so the `deepseek-flash` template switches its question tool off
+instead ([herdr.md](herdr.md)). Tests: `cd extras/agent-hooks && node --test`.
 
 ## Other folders
 - `scripts/`: `build-agents-md.sh`, `normalize-config.sh`.

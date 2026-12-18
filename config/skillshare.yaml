@@ -67,3 +67,30 @@ hooks:
                   - command: node "$HOME/.local/share/jenkins-mission-control/extras/claude-hooks/callouts-stop.mjs"
                     timeout: 10
                     type: command
+    ask-callouts:
+      description: Turns a lead agent's native question into decision callouts in Herdr, and sends a delegate's questions to its lead.
+      bindings:
+        antigravity:
+          events:
+            PreToolUse:
+              - hooks:
+                  - command: node "$HOME/.local/share/jenkins-mission-control/extras/agent-hooks/ask-callouts.mjs" antigravity
+                    timeout: 10
+                    type: command
+                matcher: ask_question
+        claude:
+          events:
+            PreToolUse:
+              - hooks:
+                  - command: node "$HOME/.local/share/jenkins-mission-control/extras/agent-hooks/ask-callouts.mjs" claude
+                    timeout: 10
+                    type: command
+                matcher: AskUserQuestion
+        codex:
+          events:
+            PreToolUse:
+              - hooks:
+                  - command: node "$HOME/.local/share/jenkins-mission-control/extras/agent-hooks/ask-callouts.mjs" codex
+                    timeout: 10
+                    type: command
+                matcher: request_user_input

@@ -9,12 +9,19 @@ It also holds the MCP servers every agent gets (`mcp.servers` in the
 config), currently the [kanban server](kanban.md). Add one with
 `skillshare mcp add <name> --url <url> --target <agent>`.
 
-Agent hooks are in the config's `hooks.entries`, currently the callouts
-Stop hook for Claude Code. `skillshare sync` writes each one into the
-agent's own settings and leaves the rest of that file alone. Add one with
-`skillshare hooks add <name> --file <entry.yaml> -g`. The entry's command
-points at a script in `extras/claude-hooks/` through the
+Agent hooks are in the config's `hooks.entries`: the callouts Stop hook
+for Claude Code, and the ask hook for Claude Code, Codex and Antigravity.
+`skillshare sync` writes each one into the agent's own settings
+(`~/.claude/settings.json`, `~/.codex/hooks.json`,
+`~/.gemini/config/hooks.json`) and leaves the rest of that file alone. Add
+one with `skillshare hooks add <name> --file <entry.yaml> -g`; an entry has
+one binding per agent. The entry's command points at a script in
+`extras/claude-hooks/` or `extras/agent-hooks/` through the
 `~/.local/share/jenkins-mission-control` link.
+
+Codex runs a hook only once it is trusted, and a changed hook needs trust
+again. `skillshare hooks sync --trust -g` records it after showing the
+commands.
 
 ## Quirks
 - **It writes absolute paths.** Every CLI change rewrites the config with
