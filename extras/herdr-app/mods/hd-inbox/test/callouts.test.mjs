@@ -4,6 +4,7 @@ import {
   ageText,
   answerMessage,
   decisionsLine,
+  pickedText,
   groupCallouts,
   hasOpenDecision,
   replyMessage,
@@ -101,4 +102,14 @@ test("answer and reply messages quote the callout number and title", () => {
     replyMessage(note, "Keep both."),
     'About your note #7 "Two things I changed": Keep both.',
   );
+});
+
+test("pickedText joins the chosen options in the decision's order", () => {
+  const c = { id: 7, options: ["Cheese", "Ham", "Olives"], multiple: true };
+  assert.equal(pickedText(c, { id: 7, indexes: [2, 0] }), "Cheese, Olives");
+  assert.equal(pickedText(c, { id: 7, indexes: [1] }), "Ham");
+  assert.equal(pickedText(c, { id: 7, indexes: [] }), null);
+  assert.equal(pickedText(c, { id: 8, indexes: [0] }), null);
+  assert.equal(pickedText(c, null), null);
+  assert.equal(pickedText({ id: 7, options: null }, { id: 7, indexes: [0] }), null);
 });

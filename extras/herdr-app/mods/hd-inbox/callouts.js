@@ -63,3 +63,11 @@ export function answerMessage(callout, text) {
 export function replyMessage(callout, text) {
   return `About your note #${callout.id} "${callout.title}": ${text}`;
 }
+
+// The chosen options as answer text, in the decision's own order and joined
+// with ", " as the contract says, or null when none is chosen.
+export function pickedText(c, selected) {
+  if (selected?.id !== c.id || !Array.isArray(c.options)) return null;
+  const chosen = c.options.filter((_option, i) => selected.indexes.includes(i));
+  return chosen.length > 0 ? chosen.join(", ") : null;
+}

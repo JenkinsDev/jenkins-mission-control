@@ -6,7 +6,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, TextareaState, Textarea, TextView } from "gpui-base";
 import { hc } from "herdr";
 import { patchCallout } from "./api.js";
-import { ageText, answerMessage, hasOpenDecision, replyMessage } from "./callouts.js";
+import { ageText, answerMessage, hasOpenDecision, pickedText, replyMessage } from "./callouts.js";
 
 // Plain UI state kept on the Inbox view. Created in an event handler, never
 // during render (the text state needs a live host call).
@@ -15,7 +15,7 @@ function uiOf(host) {
     host.calloutUi = {
       open: null,
       composing: null, // { id, kind: "answer" | "reply" }
-      selected: null, // { id, index } of a chosen option on an open decision
+      selected: null, // { id, indexes } of the chosen options on an open decision
       input: null,
       errorId: null,
       error: "",
@@ -89,7 +89,12 @@ function selectOption(host, c, index, cx) {
   const ui = uiOf(host);
   if (ui.busy) return;
   clearComposer(ui);
-  ui.selected = { id: c.id, index };
+  // A multi-select decision toggles each option; otherwise one replaces another.
+  const current = ui.selected?.id === c.id ? ui.selected.indexes : [];
+  const indexes = c.multiple
+    ? (current.includes(index) ? current.filter((i) => i !== index) : [...current, index])
+    : [index];
+  ui.selected = indexes.length > 0 ? { id: c.id, indexes } : null;
   ui.open = c.id;
   cx.notify();
 }
@@ -104,9 +109,7 @@ function removePending(host, id) {
 function send(host, c, address, cx) {
   const ui = uiOf(host);
   if (ui.busy) return;
-  const picked = ui.selected?.id === c.id && Array.isArray(c.options)
-    ? c.options[ui.selected.index]
-    : null;
+  const picked = pickedText(c, ui.selected);
   const kind = picked != null ? "answer" : ui.composing?.kind;
   const input = picked != null ? null : ui.input;
   const text = (picked != null ? picked : input?.value() ?? "").trim();
@@ -177,14 +180,22 @@ function errorLine(t, text) {
 
 // One choice of a decision: a row as wide as the panel, its label on the left
 // and free to wrap. The chosen one takes the accent border and tint.
-function optionButton(t, id, label, primary, onClick) {
-  return h_flex().id(id).w_full().min_w(0).min_h(32).px(12).py(7).items_center().rounded(8)
+// A box on a multi-select option, ticked when it's chosen.
+function checkBox(t, on) {
+  return h_flex().size(14).flex_none().items_center().justify_center().rounded(3).border(1)
+    .border_color(on ? t.accent : t.dim).bg(on ? t.accent : t.surface)
+    .when(on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(10).text_color(t.surface)));
+}
+
+function optionButton(t, id, label, primary, onClick, multiple = false) {
+  return h_flex().id(id).w_full().min_w(0).min_h(32).px(12).py(7).gap(8).items_center().rounded(8)
     .text_size(13).cursor_pointer().border(1)
     .border_color(primary ? t.accent : t.border)
     .bg(primary ? t.accent + "26" : t.surface)
     .text_color(t.foreground)
     .hover((s) => s.border_color(primary ? t.accent : t.dim))
     .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
+    .when(multiple, (el) => el.child(checkBox(t, primary)))
     .child(div().flex_1().min_w(0).whitespace_normal().line_height("18px").child(label));
 }
 
@@ -205,8 +216,8 @@ function calloutRow(t, host, c, address, now) {
   const closedAgent = !address;
   const decision = c.kind === "decision";
   const options = decision && Array.isArray(c.options) && c.options.length > 0 ? c.options : null;
-  const picked = options && ui?.selected?.id === c.id ? ui.selected.index : -1;
-  const pickedOption = options && picked >= 0 && picked < options.length ? options[picked] : null;
+  const picked = options && ui?.selected?.id === c.id ? ui.selected.indexes : [];
+  const pickedOption = options ? pickedText(c, ui?.selected) : null;
   const tone = decision ? t.blocked : t.done;
 
   const meta = h_flex().min_w(0).gap(6).flex_wrap().text_size(12).text_color(t.dim)
@@ -263,8 +274,8 @@ function calloutRow(t, host, c, address, now) {
   // phone. The buttons for acting on the decision sit in a row under them.
   const optionList = options
     ? v_flex().w_full().min_w(0).gap(6).children(options.map((option, index) =>
-      optionButton(t, `callout-option-${c.id}-${index}`, option, index === picked,
-        (cx) => selectOption(host, c, index, cx))))
+      optionButton(t, `callout-option-${c.id}-${index}`, option, picked.includes(index),
+        (cx) => selectOption(host, c, index, cx), c.multiple === true)))
     : null;
 
   const optionComposer = !composer && pickedOption != null
