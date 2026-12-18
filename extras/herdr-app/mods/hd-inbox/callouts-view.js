@@ -6,7 +6,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, TextareaState, Textarea, TextView } from "gpui-base";
 import { hc } from "herdr";
 import { patchCallout } from "./api.js";
-import { ageText, answerMessage, hasOpenDecision, pickedText, replyMessage } from "./callouts.js";
+import { ageText, answerMessage, hasOpenDecision, nextSelection, pickedText, replyMessage } from "./callouts.js";
 
 // Plain UI state kept on the Inbox view. Created in an event handler, never
 // during render (the text state needs a live host call).
@@ -88,13 +88,10 @@ function toggleOpen(host, c, cx) {
 function selectOption(host, c, index, cx) {
   const ui = uiOf(host);
   if (ui.busy) return;
+  // Read the selection before clearComposer resets it.
+  const selected = nextSelection(c, ui.selected, index);
   clearComposer(ui);
-  // A multi-select decision toggles each option; otherwise one replaces another.
-  const current = ui.selected?.id === c.id ? ui.selected.indexes : [];
-  const indexes = c.multiple
-    ? (current.includes(index) ? current.filter((i) => i !== index) : [...current, index])
-    : [index];
-  ui.selected = indexes.length > 0 ? { id: c.id, indexes } : null;
+  ui.selected = selected;
   ui.open = c.id;
   cx.notify();
 }

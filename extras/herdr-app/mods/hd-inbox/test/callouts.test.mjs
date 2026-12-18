@@ -4,6 +4,7 @@ import {
   ageText,
   answerMessage,
   decisionsLine,
+  nextSelection,
   pickedText,
   groupCallouts,
   hasOpenDecision,
@@ -112,4 +113,19 @@ test("pickedText joins the chosen options in the decision's order", () => {
   assert.equal(pickedText(c, { id: 8, indexes: [0] }), null);
   assert.equal(pickedText(c, null), null);
   assert.equal(pickedText({ id: 7, options: null }, { id: 7, indexes: [0] }), null);
+});
+
+test("nextSelection toggles on a multi-select decision and replaces otherwise", () => {
+  const multi = { id: 7, options: ["Cheese", "Ham", "Olives"], multiple: true };
+  let sel = nextSelection(multi, null, 0);
+  sel = nextSelection(multi, sel, 2);
+  assert.deepEqual(sel, { id: 7, indexes: [0, 2] });
+  assert.equal(pickedText(multi, sel), "Cheese, Olives");
+  sel = nextSelection(multi, sel, 0);
+  assert.deepEqual(sel, { id: 7, indexes: [2] });
+  assert.equal(nextSelection(multi, sel, 2), null);
+  assert.deepEqual(nextSelection(multi, { id: 8, indexes: [1] }, 0), { id: 7, indexes: [0] });
+
+  const single = { id: 9, options: ["Red", "Blue"], multiple: false };
+  assert.deepEqual(nextSelection(single, { id: 9, indexes: [0] }, 1), { id: 9, indexes: [1] });
 });

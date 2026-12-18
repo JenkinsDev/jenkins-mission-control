@@ -71,3 +71,14 @@ export function pickedText(c, selected) {
   const chosen = c.options.filter((_option, i) => selected.indexes.includes(i));
   return chosen.length > 0 ? chosen.join(", ") : null;
 }
+
+// The selection after a click on option `index` of decision `c`. A
+// multi-select decision toggles the option; otherwise it replaces the pick.
+// Null when nothing is left chosen.
+export function nextSelection(c, selected, index) {
+  const current = selected?.id === c.id ? selected.indexes : [];
+  const indexes = c.multiple === true
+    ? (current.includes(index) ? current.filter((i) => i !== index) : [...current, index])
+    : [index];
+  return indexes.length > 0 ? { id: c.id, indexes } : null;
+}
