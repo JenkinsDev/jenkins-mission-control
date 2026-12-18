@@ -1,7 +1,8 @@
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { TextInput, View } from 'react-native';
 import type { KeyboardTypeOptions } from 'react-native';
 
-import { colors, minTouch, radii, spacing, typography } from '../../ui';
+import { rd } from '../../ui';
+import { FormLabel, formStyles } from '../plus/formParts';
 
 export interface PairFieldProps {
   label: string;
@@ -12,7 +13,7 @@ export interface PairFieldProps {
   keyboardType?: KeyboardTypeOptions;
 }
 
-// Field in src/ui has no autoCapitalize or autoCorrect; addresses and codes need both off.
+// The + sheet's input, with capitals and autocorrect off for addresses and codes.
 export function PairField({
   label,
   value,
@@ -23,42 +24,21 @@ export function PairField({
 }: PairFieldProps) {
   return (
     <View>
-      <Text style={styles.label}>{label}</Text>
+      <FormLabel>{label}</FormLabel>
       <TextInput
-        style={[styles.input, editable ? null : styles.disabled]}
+        style={[formStyles.input, editable ? null : formStyles.disabled]}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={colors.dim}
+        placeholderTextColor={rd.faint}
         editable={editable}
         accessibilityLabel={label}
         autoCapitalize="none"
         autoCorrect={false}
         spellCheck={false}
         keyboardType={keyboardType}
-        selectionColor={colors.accent}
+        selectionColor={rd.text}
       />
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  label: {
-    ...typography.small,
-    color: colors.muted,
-    marginTop: spacing.x16,
-    marginBottom: 7,
-  },
-  input: {
-    ...typography.body,
-    backgroundColor: colors.terminal,
-    borderRadius: radii.field,
-    paddingHorizontal: 14,
-    color: colors.text,
-    minHeight: minTouch,
-    paddingVertical: 11,
-  },
-  disabled: {
-    opacity: 0.5,
-  },
-});

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { BackHandler, ScrollView, StyleSheet } from 'react-native';
+import { BackHandler, ScrollView } from 'react-native';
 
 import { TestScreen } from '../../app/TestScreen';
-import { TitleBar, Icon, Panel, Row, Screen, colors } from '../../ui';
+import { Icon, Screen, rd, usePageInsets } from '../../ui';
+import { Card, CardRow, PageHeader, pageStyles } from '../pairing/parts';
 import { Gallery } from '../../ui/Gallery';
 
 type DeveloperView = 'menu' | 'test' | 'gallery';
@@ -12,6 +13,7 @@ export interface DeveloperProps {
 }
 
 export function Developer({ onBack }: DeveloperProps) {
+  const insets = usePageInsets();
   const [view, setView] = useState<DeveloperView>('menu');
 
   useEffect(() => {
@@ -34,33 +36,29 @@ export function Developer({ onBack }: DeveloperProps) {
   }
 
   return (
-    <Screen>
-      <TitleBar title="Developer" onBack={onBack} />
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <Panel>
-          <Row
+    <Screen backdrop={false} scrim={false} style={pageStyles.root}>
+      <PageHeader title="Developer" onBack={onBack} topInset={insets.paddingTop} />
+      <ScrollView
+        contentContainerStyle={[pageStyles.content, { paddingBottom: insets.paddingBottom }]}
+      >
+        <Card>
+          <CardRow
+            icon="term"
             title="Test screen"
             description="Native terminal and message box checks"
-            leading={<Icon name="term" color={colors.muted} />}
-            trailing={<Icon name="ch" color={colors.dim} />}
-            divider={false}
+            trailing={<Icon name="ch" size={18} color={rd.faint} />}
             onPress={() => setView('test')}
           />
-          <Row
+          <CardRow
+            icon="eye"
             title="UI Gallery"
             description="Shared pieces with made-up content"
-            leading={<Icon name="eye" color={colors.muted} />}
-            trailing={<Icon name="ch" color={colors.dim} />}
+            trailing={<Icon name="ch" size={18} color={rd.faint} />}
+            divider
             onPress={() => setView('gallery')}
           />
-        </Panel>
+        </Card>
       </ScrollView>
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  scroll: {
-    paddingBottom: 24,
-  },
-});

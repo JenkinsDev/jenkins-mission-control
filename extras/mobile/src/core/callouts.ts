@@ -144,9 +144,15 @@ function sortNewestFirst(callouts: Callout[]): Callout[] {
   );
 }
 
-// Callout changes don't move the kanban server's rev, so each online machine is also
-// asked again on this interval.
+// Each online machine is also asked again on this interval, in case a kanban rev
+// event was missed.
 export const CALLOUT_POLL_MS = 30_000;
+
+// Every pending callout, as the desktop inbox asks for them, and the newest callouts
+// of any state for the Earlier lane. Asking only for the newest of any state would
+// drop an old open decision once enough newer callouts exist.
+export const PENDING_PATH = "/callouts?pending=1&limit=500";
+export const RECENT_PATH = "/callouts?limit=50";
 
 export interface CalloutsOptions {
   pollMs?: number;
@@ -186,20 +192,31 @@ export function createCallouts(
     for (const listener of [...listeners]) listener();
   }
 
+  async function fetchList(machineId: string, path: string): Promise<Callout[]> {
+    const response = await kanban.requestOn(machineId, "GET", path);
+    if (!response || typeof response.status !== "number") {
+      throw new Error("The kanban answer was not readable.");
+    }
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(errorFromBody(response.body, response.status));
+    }
+    return parseCalloutList(response.body);
+  }
+
   async function refresh(board: KanbanBoardMachine, rev: number | null): Promise<void> {
     const id = board.id;
     const record = records.get(id);
     if (!record) return;
     try {
-      const response = await kanban.requestOn(id, "GET", "/callouts?limit=50");
+      const [pending, recent] = await Promise.all([
+        fetchList(id, PENDING_PATH),
+        fetchList(id, RECENT_PATH),
+      ]);
       if (disposed) return;
-      if (!response || typeof response.status !== "number") {
-        throw new Error("The kanban answer was not readable.");
-      }
-      if (response.status < 200 || response.status >= 300) {
-        throw new Error(errorFromBody(response.body, response.status));
-      }
-      const callouts = parseCalloutList(response.body);
+      const byId = new Map<number, Callout>();
+      for (const callout of recent) byId.set(callout.id, callout);
+      for (const callout of pending) byId.set(callout.id, callout);
+      const callouts = sortNewestFirst([...byId.values()]);
       const current = records.get(id);
       if (!current) return;
       current.callouts = callouts;

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answerMessage, createCallouts } from "../callouts.ts";
+import { PENDING_PATH, RECENT_PATH, answerMessage, createCallouts } from "../callouts.ts";
 import type { Callout } from "../callouts.ts";
 import { createKanban } from "../kanban.ts";
 import type { EnvironmentInfo } from "../protocol.ts";
@@ -46,11 +46,18 @@ function setup(initialFail = false, pollMs?: number) {
     assert.equal(method, "kanban.request");
     const request = params as { method: string; path: string; body?: unknown };
     calls.push(request);
-    if (request.method === "GET" && request.path === "/callouts?limit=50") {
+    if (request.method === "GET" && (request.path === PENDING_PATH || request.path === RECENT_PATH)) {
       if (failGet) {
         return { status: 500, body: { error: { code: "internal", message: "Boom" } } };
       }
-      return { status: 200, body: { callouts: list, rev: 1 } };
+      const newest = [...list].sort((a, b) => b.id - a.id);
+      const answer =
+        request.path === PENDING_PATH
+          ? newest.filter((entry) =>
+              entry.kind === "decision" ? entry.closed_at === null : entry.read_at === null,
+            )
+          : newest.slice(0, 50);
+      return { status: 200, body: { callouts: answer, rev: 1 } };
     }
     if (request.method === "PATCH") {
       const match = /^\/callouts\/(\d+)$/.exec(request.path);
@@ -107,7 +114,10 @@ test("callouts load from each machine's kanban server and refresh on board rev",
     snapshot.machines[0].callouts.map((entry) => entry.id),
     [2, 1],
   );
-  assert.deepEqual(calls[0], { method: "GET", path: "/callouts?limit=50" });
+  assert.deepEqual(calls.slice(0, 2), [
+    { method: "GET", path: PENDING_PATH },
+    { method: "GET", path: RECENT_PATH },
+  ]);
 
   setList([
     callout({ id: 1, created_at: 1000 }),
@@ -116,8 +126,11 @@ test("callouts load from each machine's kanban server and refresh on board rev",
   ]);
   mac.emit("kanban", { rev: 5 });
   await flush();
-  assert.equal(calls.length, 2);
-  assert.deepEqual(calls[1], { method: "GET", path: "/callouts?limit=50" });
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls.slice(2), [
+    { method: "GET", path: PENDING_PATH },
+    { method: "GET", path: RECENT_PATH },
+  ]);
   snapshot = callouts.getSnapshot();
   assert.deepEqual(
     snapshot.machines[0].callouts.map((entry) => entry.id),
@@ -176,7 +189,7 @@ test("callouts keep the last list offline and answer, close and mark read with P
   mac.setStatus("online");
   await flush();
   assert.equal(callouts.getSnapshot().machines[0].online, true);
-  assert.deepEqual(calls.at(-1), { method: "GET", path: "/callouts?limit=50" });
+  assert.deepEqual(calls.at(-1), { method: "GET", path: RECENT_PATH });
 
   callouts.dispose();
   kanban.dispose();
@@ -208,12 +221,12 @@ test("an initial load failure reports the error with an empty list", async () =>
 test("callouts are asked for again on an interval, without a board rev change", async () => {
   const { kanban, callouts, calls, setList } = setup(false, 20);
   await flush();
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 
   setList([callout({ id: 4, kind: "note", created_at: 4000, title: "Later" })]);
   await new Promise((resolve) => setTimeout(resolve, 50));
   await flush();
-  assert.ok(calls.length >= 2);
+  assert.ok(calls.length >= 4);
   assert.deepEqual(
     callouts.getSnapshot().machines[0].callouts.map((entry) => entry.id),
     [4],
@@ -224,6 +237,22 @@ test("callouts are asked for again on an interval, without a board rev change", 
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(calls.length, after);
   kanban.dispose();
+});
+
+test("an open decision older than the newest 50 callouts still shows", async () => {
+  const fixture = setup();
+  const read = Array.from({ length: 60 }, (_, index) =>
+    callout({ id: index + 2, kind: "note", created_at: 2000 + index, read_at: 9000 }),
+  );
+  fixture.setList([callout({ id: 1, created_at: 1000 }), ...read]);
+  fixture.mac.emit("kanban", { rev: 7 });
+  await flush();
+  const ids = fixture.callouts.getSnapshot().machines[0].callouts.map((entry) => entry.id);
+  assert.equal(ids.length, 51);
+  assert.equal(ids.at(-1), 1);
+  assert.equal(ids[0], 61);
+  fixture.callouts.dispose();
+  fixture.kanban.dispose();
 });
 
 test("answerMessage matches the text the desktop inbox sends", () => {

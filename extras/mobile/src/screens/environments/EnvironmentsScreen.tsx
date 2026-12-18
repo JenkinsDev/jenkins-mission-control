@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -9,7 +9,10 @@ import {
   useUsage,
 } from '../../app/hooks';
 import { useNav } from '../../app/routes';
+import { useShell } from '../../app/shell';
 import type { Callout } from '../../core/callouts.ts';
+import { fontFamilies } from '../../ui/theme';
+import { rd } from '../../ui/tokens';
 import { CalloutSheet } from '../callouts';
 import { useNow } from '../usage/useNow';
 import { MachineBlock } from './MachineBlock';
@@ -26,6 +29,7 @@ export function EnvironmentsScreen() {
   const { meters } = useUsage();
   const calloutsSnapshot = useCallouts();
   const nav = useNav();
+  const shell = useShell();
   const now = useNow(30_000);
   const [selected, setSelected] = useState<SelectedCallout | null>(null);
 
@@ -84,6 +88,22 @@ export function EnvironmentsScreen() {
             />
           );
         })}
+        <Pressable
+          style={styles.addMachine}
+          onPress={() => shell.openPlus('machine')}
+          accessibilityRole="button"
+          accessibilityLabel="Add a machine"
+        >
+          <Text style={styles.addMachineText}>Add a machine</Text>
+        </Pressable>
+        <Pressable
+          style={styles.manage}
+          onPress={() => nav.machines()}
+          accessibilityRole="button"
+          accessibilityLabel="Manage machines"
+        >
+          <Text style={styles.manageText}>Manage machines</Text>
+        </Pressable>
       </ScrollView>
       {selectedCallout ? (
         <CalloutSheet
@@ -108,5 +128,32 @@ const styles = StyleSheet.create({
   },
   topSpacer: {
     height: 4,
+  },
+  // The + sheet's go button (formParts.tsx) in its secondary fill, lined up with the cards.
+  addMachine: {
+    height: 50,
+    marginHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addMachineText: {
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 15.5,
+    lineHeight: 21,
+    color: rd.text,
+  },
+  manage: {
+    alignSelf: 'center',
+    marginTop: 6,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  manageText: {
+    fontFamily: fontFamilies.medium,
+    fontSize: 13.5,
+    lineHeight: 18,
+    color: rd.dim,
   },
 });

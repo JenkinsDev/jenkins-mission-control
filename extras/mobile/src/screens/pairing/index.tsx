@@ -1,52 +1,43 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import type { BarcodeScanningResult } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
-import {
-  AppState,
-  Linking,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { AppState, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useCore, useEnvironments } from '../../app/hooks';
 import { useNav } from '../../app/routes';
 import type { PairLink } from '../../core/index.ts';
 import {
-  TitleBar,
-  Button,
   Confirm,
   Icon,
-  Panel,
+  KeyboardSpace,
   Screen,
   Skeleton,
-  colors,
-  radii,
-  spacing,
-  typography,
+  fontFamilies,
+  rd,
   usePageInsets,
-  KeyboardSpace,
 } from '../../ui';
+import { FormText, GoButton } from '../plus/formParts';
 import { formatPairingCode, pairingCodeForRequest } from './code';
+import { deviceName } from './device';
 import { pairErrorMessage } from './errors';
 import { PairField } from './PairField';
+import { Card, PageHeader, SecondaryButton, pageStyles } from './parts';
 
-/** What the desktop lists this phone as, for example "samsung SM-S926U". */
-function deviceName(): string {
-  if (Platform.OS !== 'android') return 'Phone';
-  const { Brand, Model } = Platform.constants;
-  return [Brand, Model].filter(Boolean).join(' ').slice(0, 80) || 'Android phone';
-}
+export { deviceName } from './device';
 
 export function FirstRunScreen() {
   const nav = useNav();
+  const insets = usePageInsets();
   return (
-    <Screen insets>
-      <View style={styles.welcome}>
+    <Screen backdrop={false} scrim={false} style={pageStyles.root}>
+      <View
+        style={[
+          styles.welcome,
+          { paddingTop: insets.paddingTop + 24, paddingBottom: insets.paddingBottom + 24 },
+        ]}
+      >
         <View style={styles.welcomeBody}>
-          <Icon name="scan" size={34} color={colors.accent} />
+          <Icon name="scan" size={34} color={rd.text} />
           <Text style={styles.welcomeTitle}>Mission Control</Text>
           <Text style={styles.welcomeText}>
             Pair this phone with a machine on your Tailnet to see its agents, Kanban and
@@ -57,13 +48,7 @@ export function FirstRunScreen() {
             code it shows.
           </Text>
         </View>
-        <Button
-          label="Scan a code"
-          variant="primary"
-          icon="scan"
-          onPress={() => nav.pair()}
-          style={styles.welcomeButton}
-        />
+        <GoButton label="Scan a code" onPress={() => nav.pair()} />
       </View>
     </Screen>
   );
@@ -208,30 +193,28 @@ export function PairScreen({ link, focused = true }: PairScreenProps) {
     if (!permission.granted) {
       return (
         <View>
-          <Text style={styles.scanText}>
+          <FormText style={styles.firstText}>
             Mission Control needs the camera to scan the pairing code.
-          </Text>
+          </FormText>
           {permission.canAskAgain ? (
-            <Button
+            <GoButton
               label="Allow camera"
-              variant="primary"
               onPress={() => {
                 void requestPermission();
               }}
-              style={styles.permissionButton}
+              style={styles.cardButton}
             />
           ) : (
             <>
-              <Text style={styles.scanText}>
+              <FormText>
                 Camera access is off. Turn it on in Android Settings, or type the address and
                 code below.
-              </Text>
-              <Button
+              </FormText>
+              <SecondaryButton
                 label="Open settings"
                 onPress={() => {
                   void Linking.openSettings().catch(() => {});
                 }}
-                style={styles.permissionButton}
               />
             </>
           )}
@@ -256,42 +239,50 @@ export function PairScreen({ link, focused = true }: PairScreenProps) {
             />
           ) : null}
         </View>
-        <Text style={styles.scanText}>
+        <FormText>
           Open Mission Control on the computer and click Phone in the title bar for a code,
           then point the camera at it.
-        </Text>
-        <Button label="Type the address and code instead" onPress={() => setScanOpen(false)} />
+        </FormText>
+        <SecondaryButton
+          label="Type the address and code instead"
+          onPress={() => setScanOpen(false)}
+        />
       </>
     );
   };
 
   return (
-    <View style={styles.root}>
-      <Screen>
-        <KeyboardSpace>
-        <ScrollView contentContainerStyle={insets} keyboardShouldPersistTaps="handled">
-        <TitleBar
+    <View style={pageStyles.root}>
+      <Screen backdrop={false} scrim={false} style={pageStyles.root}>
+        <PageHeader
           title="Pair"
           subtitle="Connect this phone to a machine"
           onBack={nav.back}
-         
+          topInset={insets.paddingTop}
         />
-          <Panel>
-            <View style={styles.panelBody}>
+        <KeyboardSpace>
+          <ScrollView
+            contentContainerStyle={[pageStyles.content, { paddingBottom: insets.paddingBottom }]}
+            keyboardShouldPersistTaps="handled"
+          >
+            <Card style={styles.cardBody}>
               {scanOpen ? (
                 cameraBox()
               ) : (
-                <Button label="Scan a code" icon="scan" onPress={openScanner} />
+                <SecondaryButton
+                  label="Scan a code"
+                  icon="scan"
+                  onPress={openScanner}
+                  style={styles.firstButton}
+                />
               )}
-            </View>
-          </Panel>
+            </Card>
 
-          <Panel>
-            <View style={styles.panelBody}>
+            <Card style={styles.cardBody}>
               {error ? (
-                <Text style={styles.error} accessibilityRole="alert">
+                <FormText tone="error" style={styles.firstText}>
                   {error}
-                </Text>
+                </FormText>
               ) : null}
               <PairField
                 label="Machine address"
@@ -308,16 +299,9 @@ export function PairScreen({ link, focused = true }: PairScreenProps) {
                 placeholder="Code from Mission Control"
                 editable={!busy}
               />
-              <Button
-                label={busy ? 'Pairing…' : 'Pair'}
-                variant="primary"
-                onPress={submit}
-                disabled={busy}
-                style={styles.pairButton}
-              />
-            </View>
-          </Panel>
-        </ScrollView>
+              <GoButton label={busy ? 'Pairing…' : 'Pair'} onPress={submit} disabled={busy} />
+            </Card>
+          </ScrollView>
         </KeyboardSpace>
       </Screen>
 
@@ -339,60 +323,49 @@ export function PairScreen({ link, focused = true }: PairScreenProps) {
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
   welcome: {
     flex: 1,
-    paddingHorizontal: spacing.x24,
-    paddingTop: spacing.x24,
-    paddingBottom: spacing.x24,
+    paddingHorizontal: 24,
     justifyContent: 'space-between',
   },
   welcomeBody: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    gap: spacing.x12,
+    gap: 12,
   },
   welcomeTitle: {
-    ...typography.title,
+    marginTop: 4,
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 22,
+    lineHeight: 28,
+    letterSpacing: -0.22,
+    color: rd.text,
     textAlign: 'center',
-    marginTop: spacing.x4,
   },
   welcomeText: {
-    ...typography.body,
-    color: colors.muted,
+    fontFamily: fontFamilies.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: rd.dim,
     textAlign: 'center',
   },
-  welcomeButton: {
-    height: 52,
-  },
-  panelBody: {
-    padding: spacing.panelPadding,
+  cardBody: {
+    padding: 14,
   },
   cameraBox: {
     height: 220,
-    borderRadius: radii.card,
+    borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: colors.terminal,
+    backgroundColor: 'rgba(255,255,255,0.06)',
   },
-  scanText: {
-    ...typography.small,
-    color: colors.muted,
-    marginTop: spacing.x12,
-    marginBottom: spacing.x12,
+  firstText: {
+    marginTop: 0,
   },
-  permissionButton: {
-    marginTop: spacing.x4,
+  firstButton: {
+    marginTop: 0,
   },
-  error: {
-    ...typography.small,
-    color: colors.urgent,
-    marginBottom: spacing.x4,
-  },
-  pairButton: {
-    height: 52,
-    marginTop: spacing.x20,
+  cardButton: {
+    marginTop: 10,
   },
 });

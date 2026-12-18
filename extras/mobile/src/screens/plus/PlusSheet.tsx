@@ -8,9 +8,10 @@ import { Sheet } from '../../ui/Sheet';
 import { rd } from '../../ui/tokens';
 import { NewAgentForm } from './NewAgentForm';
 import { NewCardForm } from './NewCardForm';
+import { NewMachineForm } from './NewMachineForm';
 import { NewSpaceForm } from './NewSpaceForm';
 
-export type PlusForm = 'agent' | 'space' | 'card';
+export type PlusForm = 'agent' | 'space' | 'card' | 'machine';
 
 export interface PlusSheetProps {
   open: boolean;
@@ -84,6 +85,31 @@ function CardIcon() {
   );
 }
 
+// Lucide "monitor".
+function MachineIcon() {
+  return (
+    <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
+      <Rect
+        x={2}
+        y={3}
+        width={20}
+        height={14}
+        rx={2}
+        stroke="#f1eff8"
+        strokeWidth={2}
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M8 21h8M12 17v4"
+        stroke="#f1eff8"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
 function ChooserRow({
   icon,
   title,
@@ -144,6 +170,13 @@ function Chooser({
         onPress={() => onFormChange('card')}
         label="New card"
       />
+      <ChooserRow
+        icon={<MachineIcon />}
+        title="New machine"
+        description="Pair a computer running Mission Control."
+        onPress={() => onFormChange('machine')}
+        label="New machine"
+      />
     </>
   );
 }
@@ -177,6 +210,8 @@ export function PlusSheet({
     content = <NewAgentForm key={agentKey} params={agentParams} onBack={back} onDone={onClose} />;
   } else if (form === 'card') {
     content = <NewCardForm onBack={back} onDone={onClose} />;
+  } else if (form === 'machine') {
+    content = <NewMachineForm onBack={back} onDone={onClose} />;
   } else if (form === 'space') {
     content = <NewSpaceForm onBack={back} onDone={onClose} />;
   } else {

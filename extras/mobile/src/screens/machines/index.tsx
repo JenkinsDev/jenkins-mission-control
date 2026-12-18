@@ -1,32 +1,20 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useConnection, useCore, useEnvironments } from '../../app/hooks';
 import { useNav } from '../../app/routes';
 import type { ConnectionStatus, EnvironmentRecord } from '../../core/index.ts';
-import {
-  TitleBar,
-  Button,
-  Confirm,
-  Field,
-  Icon,
-  Panel,
-  Row,
-  Screen,
-  Sheet,
-  colors,
-  spacing,
-  typography,
-  usePageInsets,
-} from '../../ui';
+import { Confirm, Icon, Screen, Sheet, fontFamilies, rd, usePageInsets } from '../../ui';
+import { Card, CardRow, PageHeader, SecondaryButton, pageStyles } from '../pairing/parts';
+import { FormLabel, GoButton, formStyles } from '../plus/formParts';
 import { Developer } from './Developer';
 import { STATUS_LABELS, machineDescription } from './status';
 
 const STATUS_COLORS: Record<ConnectionStatus, string> = {
-  online: colors.added,
-  connecting: colors.muted,
-  offline: colors.dim,
-  unauthorised: colors.urgent,
+  online: rd.running,
+  connecting: rd.dim,
+  offline: rd.faint,
+  unauthorised: rd.needs,
 };
 
 interface MachineRowProps {
@@ -44,16 +32,13 @@ function MachineRow({ record, now, divider, onPress }: MachineRowProps) {
   const description = machineDescription(snapshot, now);
 
   return (
-    <Row
+    <CardRow
+      icon={icon}
       title={record.name}
       description={description}
       descriptionLines={2}
-      leading={<Icon name={icon} color={colors.muted} />}
       trailing={
-        <Text
-          style={[styles.status, { color: STATUS_COLORS[status] }]}
-          numberOfLines={2}
-        >
+        <Text style={[styles.status, { color: STATUS_COLORS[status] }]} numberOfLines={2}>
           {STATUS_LABELS[status]}
         </Text>
       }
@@ -118,12 +103,15 @@ export function MachinesScreen() {
   };
 
   return (
-    <View style={styles.root}>
-      <Screen>
-        <ScrollView contentContainerStyle={insets} showsVerticalScrollIndicator={false}>
-          <TitleBar title="Machines" onBack={nav.back} />
+    <View style={pageStyles.root}>
+      <Screen backdrop={false} scrim={false} style={pageStyles.root}>
+        <PageHeader title="Machines" onBack={nav.back} topInset={insets.paddingTop} />
+        <ScrollView
+          contentContainerStyle={[pageStyles.content, { paddingBottom: insets.paddingBottom }]}
+          showsVerticalScrollIndicator={false}
+        >
           {environments.length > 0 ? (
-            <Panel>
+            <Card>
               {environments.map((record, index) => (
                 <MachineRow
                   key={record.id}
@@ -133,60 +121,60 @@ export function MachinesScreen() {
                   onPress={() => openSheet(record)}
                 />
               ))}
-            </Panel>
+            </Card>
           ) : null}
 
-          <Button
-            label="Scan a code"
-            variant="primary"
-            icon="scan"
-            onPress={() => nav.pair()}
-            style={styles.scanButton}
-          />
+          <GoButton label="Scan a code" onPress={() => nav.pair()} style={styles.scanButton} />
 
-          {__DEV__ ? <Panel>
-            <Row
-              title="Developer"
-              description="Test screen and UI Gallery"
-              leading={<Icon name="term" color={colors.muted} />}
-              trailing={<Icon name="ch" color={colors.dim} />}
-              divider={false}
-              onPress={() => setShowDeveloper(true)}
-            />
-          </Panel> : null}
+          {__DEV__ ? (
+            <Card>
+              <CardRow
+                icon="term"
+                title="Developer"
+                description="Test screen and UI Gallery"
+                trailing={<Icon name="ch" size={18} color={rd.faint} />}
+                onPress={() => setShowDeveloper(true)}
+              />
+            </Card>
+          ) : null}
         </ScrollView>
       </Screen>
 
       {sheetMachine && sheet ? (
         sheet.mode === 'actions' ? (
           <Sheet title={sheetMachine.name} onClose={closeSheet}>
-            <Row
+            <CardRow
+              icon="edit"
               title="Rename"
-              leading={<Icon name="edit" color={colors.muted} />}
-              divider={false}
               onPress={() => setSheet({ id: sheetMachine.id, mode: 'rename' })}
             />
-            <Row
+            <CardRow
+              icon="stop"
+              iconColor={rd.needs}
               title="Remove from this phone"
-              leading={<Icon name="stop" color={colors.removed} />}
+              divider
               onPress={askRemove}
             />
           </Sheet>
         ) : (
           <Sheet title="Rename machine" onClose={closeSheet}>
-            <Field
-              label="Name"
+            <FormLabel>Name</FormLabel>
+            <TextInput
+              style={formStyles.input}
               value={draftName}
               onChangeText={setDraftName}
               placeholder="Machine name"
+              placeholderTextColor={rd.faint}
+              accessibilityLabel="Name"
+              selectionColor={rd.text}
             />
             <View style={styles.sheetActions}>
-              <Button label="Cancel" variant="plain" onPress={closeSheet} />
-              <Button
+              <SecondaryButton label="Cancel" onPress={closeSheet} style={styles.sheetButton} />
+              <GoButton
                 label="Save"
-                variant="primary"
                 onPress={saveRename}
                 disabled={!draftName.trim()}
+                style={styles.sheetButton}
               />
             </View>
           </Sheet>
@@ -207,26 +195,24 @@ export function MachinesScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
-  scroll: {
-    paddingBottom: 24,
-  },
   scanButton: {
-    height: 52,
-    marginHorizontal: spacing.screenEdge,
-    marginBottom: spacing.screenEdge,
+    marginTop: 0,
   },
   status: {
-    ...typography.small,
     maxWidth: 110,
+    fontFamily: fontFamilies.medium,
+    fontSize: 12.5,
+    lineHeight: 17,
     textAlign: 'right',
   },
   sheetActions: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: spacing.x8,
-    marginTop: spacing.x16,
+    gap: 8,
+    marginTop: 18,
+  },
+  sheetButton: {
+    flex: 1,
+    width: undefined,
+    marginTop: 0,
   },
 });

@@ -145,3 +145,8 @@ Agreed 2026-12-17: fresh look from a design round, and much smoother but correct
 - [x] User picks a direction: Lanes (decision #64)
 - [x] Build: Callouts page with lanes, icon dock with badge, Agents without callouts (MC-46)
 - [ ] On the phone: dock icons and pill, badge, answer a decision inline, edge pulls between all four pages
+
+## Machines
+- [x] New machine in the + sheet; Add a machine and Manage machines on Environments; Pair, first run and Machines screens restyled (MC-47)
+- [ ] Confirm dialog (src/ui/Confirm.tsx) still uses the old kit
+- [ ] On the phone: pair from +, scan and type the code, rename and remove a machine
