@@ -1,10 +1,10 @@
 # Phone notifications
 
 ## Now
-Built on 2026-12-21 and not yet tried on a phone: the bridge's `/alerts` and
-pushes, and the phone's background task, channels, links and Machines rows.
-Next: David's Firebase project and keys (MC-72), then a build on the S24 to
-check that an empty push wakes the app (MC-73).
+Built and live on both bridges (8aea995, 2026-12-21), with the Firebase key on
+both machines; Google accepts the key. Not yet tried on a phone. Next: David
+builds the app with `google-services.json`, pairs again under the new package
+and checks the wake test and the rest (MC-73, MC-75, note #223).
 
 ## Goal
 When an agent on any machine needs David, or a lead agent finishes, the phone
