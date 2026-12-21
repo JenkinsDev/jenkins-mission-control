@@ -19,6 +19,11 @@ a REST API for the Herdr view and an MCP endpoint at `/mcp` for agents.
   The view and the MCP entry both expect port 4317.
 - It refuses requests whose `Host` isn't `127.0.0.1` or `localhost`, and
   any request with an `Origin` header, so a web page can't reach it.
+- Herdr on another computer reaches it through Herdr's own ssh link to this
+  machine. When the bar's machine switch picks this machine there, the
+  `request()` helper in `hd-kanban/api.js` and `hd-inbox/api.js` runs `curl`
+  here with Herdr's `exec(..., {on: machine})`, built by `remote.js`, so the
+  server still only listens on `127.0.0.1`. A request takes about 75 ms.
 
 ## Data
 One SQLite file, `~/.local/state/mission-control/kanban/kanban.db`, in WAL

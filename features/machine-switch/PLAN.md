@@ -1,11 +1,10 @@
 # Machine switch in the Herdr bar
 
 ## Now
-David picked variant 4 of
-[notes/machine-dropdown-r1.html](notes/machine-dropdown-r1.html). The work is
-split into cards for DeepSeek V4.1 Flash delegates: kanban routing, the
-kanban views, the Inbox and sidebar filters, and the bar control. Then
-david-desktop gets added and both machines are updated.
+Built and checked (cards MC-76 to MC-81). david-desktop is added over
+tailscale ssh and its kanban answers through Herdr's exec. Left: David
+checks the look and the switching in the app, then the desktop's clone is
+updated.
 
 ## Goal
 David runs Herdr on this MacBook and on david-desktop (Linux). He wants to
@@ -56,6 +55,9 @@ is choosing and filtering.
   machines.
 - **The bar replaces the sidebar's machine menu**, so there is one place to
   switch.
+- **Only the selected machine, everywhere** (David, 2026-12-21). No machine
+  headings or per-machine menus in the Workspace sidebar. The usage bars,
+  peek's Next waiting and the New dialog follow the choice too.
 - **The desktop is added with** `hc machine add --via 'tailscale ssh
   <user>@<host>' --name david-desktop` (David, 2026-12-21).
 

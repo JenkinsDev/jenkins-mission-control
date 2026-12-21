@@ -93,10 +93,11 @@ export default class Usage extends View {
   init(_props, cx) {
     this.readings = [];
     this.homes = {};
-    this.machine = selectedMachine();
+    // Undefined until the first render, which starts the first read: a read
+    // started from init stalls at its first file read when the view opens.
+    this.machine = undefined;
     this.gen = 0;
     if (checking()) return;
-    this.reload(cx);
     cx.timer.every(REFRESH_MS, (cx) => this.reload(cx));
     cx.timer.every(AGE_MS, (cx) => cx.notify());
   }
