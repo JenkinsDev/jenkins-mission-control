@@ -14,9 +14,9 @@ over every one of them. `hc --skill` has the full manual.
   `deepseek-flash` is the cheap implementer and `opus` is Claude Code on
   Opus for work that needs judgement. `sonnet` is Claude Code on Sonnet for
   smaller fixes and for running tests. `gemini-neon` is the Gemini default for
-  hard work, `gemini-hydrogen` is for fast, well-specified work, and
-  `gemini-carbon` is a slow second opinion for hard problems, long context and
-  security. All of them pin their model.
+  hard work, `gemini-helium` is for fast, well-specified work (replacing
+  `gemini-hydrogen`), and `gemini-carbon` is a slow second opinion for hard
+  problems, long context and security. All of them pin their model.
 - Gemini delegates stop at a folder trust question on their first launch in a
   folder. If one shows as blocked, read its screen and tell the user what it
   is asking.

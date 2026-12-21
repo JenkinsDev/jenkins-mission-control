@@ -1,6 +1,6 @@
 ---
 name: gemini-hydrogen
-description: Fast, cheaper delegate for well-specified everyday coding, such as unit tests, boilerplate, refactors, docs and codebase lookups. Antigravity with Gemini 4 Hydrogen (High), model pinned.
+description: Older fast Gemini delegate. Prefer gemini-helium for well-specified everyday coding. Antigravity with Gemini 4 Hydrogen (High), model pinned.
 command: agy --model gemini-4-hydrogen-high --settings '{"permissions":{"allow":["command(hc)"]}}'
 ---
 

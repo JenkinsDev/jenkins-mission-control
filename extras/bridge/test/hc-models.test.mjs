@@ -26,12 +26,22 @@ test("model parsers pick the newest version of each family", () => {
     "gemini-4-neon-low\tNeon Low",
     "gemini-4.1-neon-high",
     "gemini-5-carbon-low",
-    "gemini-4-hydrogen-low\tHydrogen",
+    "gemini-helium-high\tGemini Helium (High)",
+    "gemini-helium-low\tGemini Helium (Low)",
+    "gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)",
   ].join("\n");
   assert.deepEqual(parseAgyModels(agy), {
     neon: "gemini-4.1-neon-high",
     carbon: "gemini-5-carbon",
-    hydrogen: "gemini-4-hydrogen",
+    helium: "gemini-helium-high",
+  });
+
+  const agyVersionedHelium = [
+    "gemini-helium-high\tGemini Helium (High)",
+    "gemini-5-helium-low\tGemini 5 Helium (Low)",
+  ].join("\n");
+  assert.deepEqual(parseAgyModels(agyVersionedHelium), {
+    helium: "gemini-5-helium",
   });
 
   const opencode = [

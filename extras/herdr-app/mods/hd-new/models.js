@@ -6,7 +6,7 @@
 export const MODELS = {
   claude: { pick: "opus", list: [["opus", "Opus"], ["sonnet", "Sonnet"], ["fable", "Fable"]] },
   codex: { pick: "astra", list: [["luna", "Luna"], ["sol", "Sol"], ["astra", "Astra"]] },
-  agy: { pick: "neon", list: [["hydrogen", "Hydrogen"], ["neon", "Neon"], ["carbon", "Carbon"]] },
+  agy: { pick: "neon", list: [["helium", "Helium"], ["neon", "Neon"], ["carbon", "Carbon"]] },
   opencode: { pick: "deepseek-flash", list: [["deepseek-flash", "DeepSeek Flash"]] },
 };
 
@@ -45,13 +45,13 @@ export function parseCodexModels(jsonText) {
 }
 
 // `agy models` output: family -> model id. Each id is a model at one effort,
-// such as gemini-4-neon-high. High is used where the newest version has it;
-// the bare name takes the tool's default.
+// such as gemini-4-neon-high or gemini-helium-high. High is used where the
+// newest version has it; the bare name takes the tool's default.
 export function parseAgyModels(stdout) {
   const ids = stdout.split("\n").map((line) => line.split("\t")[0].trim());
   const found = newest(ids, (id) => {
-    const m = /^(gemini-(\d+(?:\.\d+)*)-(hydrogen|neon|carbon))-[a-z]+$/.exec(id);
-    return m && [m[3], m[2], m[1]];
+    const m = /^(gemini-(?:(\d+(?:\.\d+)*)-)?(helium|neon|carbon))-[a-z]+$/.exec(id);
+    return m && [m[3], m[2] ?? "0", m[1]];
   });
   for (const family of Object.keys(found)) {
     if (ids.includes(`${found[family]}-high`)) found[family] += "-high";
