@@ -12,6 +12,7 @@ import { checking, theme, terminals, agents, props, closeOverlay, openOverlay } 
 import {
   getCard, getBoard, getChanges, updateCard, moveCard, deleteCard,
   addNote, updateNote, deleteNote, addLink, deleteLink, createFeature,
+  addItems, updateItem, deleteItem,
 } from "./api.js";
 import { button, mark, inputField, priorityColor, priorityName } from "./ui.js";
 import { rankOf, PRIORITIES } from "./graph.js";
@@ -21,6 +22,7 @@ import { startAgentOn } from "./agent.js";
 import { sky } from "./sky.js";
 import { featuresOfCard, orderFeatures, stateText, toggleSlug } from "./features.js";
 import { featureFields, featureForm, resetFields, readFields } from "./featurelist.js";
+import { KIND_CHOICES, kindLabel, countText, itemStatus, historyRow } from "./items.js";
 
 const HERO = 116; // the sky strip's height
 // The three ways a card can be linked. `mine` picks the links of that kind from
@@ -93,6 +95,14 @@ export class CardDialog {
     this.note = TextareaState.new({ placeholder: "Add a note", rows: 3 });
     this.note.on("focus", (_e, cx) => { this.noteFocused = true; cx.notify(); });
     this.note.on("blur", (_e, cx) => { this.noteFocused = false; cx.notify(); });
+
+    this.hoveredItem = null;
+    this.itemFocused = false;
+    this.itemKind = "todo";
+    this.item = InputState.new({ placeholder: "Add an item" });
+    this.item.on("focus", (_e, cx) => { this.itemFocused = true; cx.notify(); });
+    this.item.on("blur", (_e, cx) => { this.itemFocused = false; cx.notify(); });
+    this.item.on("submit", (_e, cx) => this.submitItem(cx));
 
     this.pickingFeatures = false;
     this.newFeature = false;
@@ -442,6 +452,45 @@ export class CardDialog {
     });
   }
 
+  // ---- checklist items: tick, skip, reopen, remove and add
+
+  toggleItem(item, cx) {
+    this.setItemState(item, item.state === "done" ? "open" : "done", cx);
+  }
+
+  setItemState(item, state, cx) {
+    this.mutate(cx, () => updateItem(item.id, { state }), (updated) => this.applyCard(updated));
+  }
+
+  removeItem(item, cx) {
+    this.mutate(cx, () => deleteItem(item.id), () => {
+      if (this.card) {
+        this.card = { ...this.card, items: (this.card.items ?? []).filter((i) => i.id !== item.id) };
+      }
+      if (this.hoveredItem === item.id) this.hoveredItem = null;
+    });
+  }
+
+  itemMenu(item, cx) {
+    const items = [];
+    if (item.state === "open") items.push({ label: "Skip", run: (cx) => this.setItemState(item, "skipped", cx) });
+    else items.push({ label: "Reopen", run: (cx) => this.setItemState(item, "open", cx) });
+    items.push({ label: "Remove", danger: true, separated: true, run: (cx) => this.removeItem(item, cx) });
+    openMenu(cx, { items });
+  }
+
+  submitItem(cx) {
+    const card = this.card;
+    if (!card) return;
+    const text = (this.item.value() ?? "").trim();
+    if (!text) return;
+    this.mutate(cx, () => addItems(card.id, [{ text, kind: this.itemKind }]), (updated) => {
+      this.applyCard(updated);
+      this.item.set_value("");
+      this.item.focus();
+    });
+  }
+
   archive(card, cx) {
     cx.spawn(async (cx) => {
       try {
@@ -710,6 +759,50 @@ export class CardDialog {
             .child(button(t, `note-save-${note.id}`, "Save", (cx) => this.saveNote(note, cx), "primary")))));
   }
 
+  itemRow(t, item, cx) {
+    const hovered = this.hoveredItem === item.id;
+    const done = item.state === "done";
+    const skipped = item.state === "skipped";
+    const label = kindLabel(item.kind);
+    const status = itemStatus(item);
+    const tick = h_flex().id(`item-tick-${item.id}`).size(16).flex_none().items_center().justify_center().rounded(4).cursor_pointer()
+      .border(1).border_color(done ? t.accent : t.dim)
+      .when(done, (el) => el.bg(t.accent))
+      .when(skipped, (el) => el.bg(t.raised))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.toggleItem(item, cx); })
+      .when(done, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(10).text_color(t.chrome)))
+      .when(skipped, (el) => el.child(div().w(8).h(2).rounded(1).bg(t.dim)));
+    return h_flex().id(`item-${item.id}`).flex_none().gap(8).items_start().px(10).py(8).rounded(8)
+      .bg(t.background + "b3").border(1).border_color(t.border)
+      .on_hover((h, cx) => {
+        const was = this.hoveredItem;
+        this.hoveredItem = h ? item.id : (was === item.id ? null : was);
+        if (was !== this.hoveredItem) cx.notify();
+      })
+      .child(tick)
+      .when(label !== "", (el) => el.child(h_flex().h(18).px(6).flex_none().items_center().rounded(4)
+        .bg(t.raised).border(1).border_color(t.border).text_size(11).text_color(t.muted).child(label)))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(div().min_w(0).whitespace_normal().text_size(13).line_height("18px")
+          .text_color(done || skipped ? t.muted : t.foreground).child(item.text))
+        .when(status !== "", (el) => el.child(div().min_w(0).whitespace_normal().text_size(11.5).line_height("16px")
+          .text_color(t.dim).child(status))))
+      .when(hovered, (el) => el.child(
+        h_flex().id(`item-menu-${item.id}`).size(18).flex_none().items_center().justify_center().rounded(4).cursor_pointer()
+          .text_color(t.dim).hover((st) => st.bg(t.hover).text_color(t.foreground))
+          .on_click((_e, cx) => { cx.stop_propagation(); this.itemMenu(item, cx); })
+          .child(svg("mods/hd-kanban/more.svg").size(14))));
+  }
+
+  eventRow(t, event) {
+    const { who, what } = historyRow(event);
+    return h_flex().id(`card-event-${event.id}`).flex_none().gap(8).items_start().text_size(12)
+      .child(div().w(34).flex_none().text_color(t.dim).child(ago(event.created_at)))
+      .child(h_flex().flex_1().min_w(0).gap(6).items_start().flex_wrap()
+        .when(who !== "", (el) => el.child(div().flex_none().font_medium().text_color(t.foreground).child(who)))
+        .child(div().min_w(0).whitespace_normal().text_color(t.muted).child(what)));
+  }
+
   render(cx) {
     deliverPick();
     const t = theme();
@@ -762,6 +855,23 @@ export class CardDialog {
         .child(button(t, "card-keep-editing", "Keep editing", (cx) => { this.conflict = false; cx.notify(); })));
     }
 
+    // A server from before checklists sends no items, and has no route to add one.
+    const items = card.items ?? [];
+    if (Array.isArray(card.items)) main.push(v_flex().id("card-checklist").flex_none().pt(8).gap(8)
+      .child(this.label(t, "Checklist", items.length ? countText(items) : undefined))
+      .children(items.map((item) => this.itemRow(t, item, cx)))
+      .child(h_flex().flex_none().gap(8).items_center()
+        .child(field(this.itemFocused)(Input.new(this.item).flex_1().min_w(0).h(32).px(10).items_center()))
+        .child(h_flex().flex_none().gap(4).children(KIND_CHOICES.map(({ value, label }) => {
+          const on = this.itemKind === value;
+          return h_flex().id(`item-kind-${value}`).h(24).px(8).flex_none().items_center().rounded(6).cursor_pointer()
+            .text_size(11.5).border(1).border_color(on ? t.accent + "80" : t.border)
+            .bg(on ? t.accent + "26" : t.background).text_color(on ? t.foreground : t.muted)
+            .hover((st) => st.text_color(t.foreground))
+            .on_click((_e, cx) => { cx.stop_propagation(); this.itemKind = value; cx.notify(); })
+            .child(label);
+        })))));
+
     const notes = card.notes ?? [];
     main.push(v_flex().flex_none().pt(8).gap(10)
       .child(this.label(t, "Notes", notes.length || undefined))
@@ -769,6 +879,13 @@ export class CardDialog {
       .child(h_flex().flex_none().gap(8).items_end()
         .child(field(this.noteFocused)(Textarea.new(this.note).flex_1().min_w(0).h(72).px(12).py(10).text_size(13)))
         .child(button(t, "card-add-note", "Add note", (cx) => this.submitNote(cx)))));
+
+    const events = card.events ?? [];
+    if (events.length) {
+      main.push(v_flex().id("card-history").flex_none().pt(8).gap(6)
+        .child(this.label(t, "History"))
+        .children(events.map((event) => this.eventRow(t, event))));
+    }
 
     const message = this.error || this.loadError;
     if (message) main.push(div().flex_none().text_size(12).text_color(t.blocked).child(message));

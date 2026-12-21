@@ -41,10 +41,7 @@
 - [ ] Claude chats on a Linux machine: waiting on the procStart check output
 
 ## 4. Notifications
-- [x] Plan without Firebase (notes/notifications.md)
-- [x] Decided: a permanent quiet entry in the notification drawer is fine
-- [ ] Decide whether finished agents alert too
-- [ ] Needs you, finished, cleared when read
+- [ ] Content-free Firebase pushes, planned in features/phone-notifications/PLAN.md (2026-12-21)
 
 ## Callouts
 - [ ] Callouts on the phone. The desktop gets them first and the phone side

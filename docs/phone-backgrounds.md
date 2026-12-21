@@ -7,12 +7,12 @@ is the default. This is phone only: the desktop board's sky
 because Herdr mods can't run shaders.
 
 ## What the light shows
-Every background is coloured by the agents' states, using Home's four
-sections and their colours from `rd` in `src/ui/tokens.ts`: Needs you,
+Every background is coloured by the agents' states, using the Agents
+page's four lanes and their colours from `rd` in `src/ui/tokens.ts`: Needs you,
 Stalled, To read and Running. Each state's share of the agents becomes its
 share of the light.
 
-- Agents on every paired machine count, once each, the way Home counts them.
+- Agents on every paired machine count, once each, the way Agents counts them.
   Agents on a machine that's offline are left out until it's back. Idle
   agents aren't counted.
 - With no agents counted, the light turns grey and nearly still.
@@ -27,7 +27,7 @@ The background never takes a touch. The root view of the pages watches the
 finger with `onTouchStart`, `onTouchMove` and `onTouchEnd`, which don't claim
 the responder, so lists, swipes, sheets and buttons behave as they would
 without it. Holding a finger down stirs the light, and a tap sends a ring
-through it. Scrolling Home and swiping between pages move the light as well.
+through it. Scrolling a lane and swiping between pages move the light as well.
 
 ## How it's built
 - `src/app/background-store.ts` keeps the choice and the list of

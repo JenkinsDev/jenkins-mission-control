@@ -130,7 +130,7 @@ test('initialize version negotiation, notifications and ping', async (t) => {
   assert.deepEqual(res.data, { jsonrpc: '2.0', id: 'p', result: {} });
 });
 
-test('tools/list has the twenty-one tools, schemas and annotations', async (t) => {
+test('tools/list has the twenty-three tools, schemas and annotations', async (t) => {
   const { base } = await startHttp(t);
   const res = await postMcp(base, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
   assert.equal(res.status, 200);
@@ -143,6 +143,8 @@ test('tools/list has the twenty-one tools, schemas and annotations', async (t) =
       'get_card',
       'create_card',
       'create_cards',
+      'add_items',
+      'check_item',
       'update_card',
       'move_card',
       'add_note',
@@ -897,7 +899,7 @@ test('close_callout closes decisions, refuses notes and accepts an already close
 test('feature tools, features on new cards, and board and card text', async (t) => {
   const { base, store } = await startHttp(t);
   store.createProject({ name: 'Mission Control' });
-  assert.match(INSTRUCTIONS, /When you make a features\/<slug>\/ folder, record it with create_feature and give its cards that slug\.$/);
+  assert.match(INSTRUCTIONS, /When you make a features\/<slug>\/ folder, record it with create_feature and give its cards that slug\. Give a card its steps and checks as items when you create it, and tick each one with check_item as you go: finish_card is refused while any item is open\.$/);
 
   let text = assertToolSuccess(
     await callTool(base, 'create_feature', { project: 'mc', slug: 'phone-backgrounds', title: 'Phone backgrounds' }),
@@ -1054,4 +1056,563 @@ test('finish_card prompts a close-out only when the last open card of a feature 
   store.updateCard(three, { agent: 't9' });
   text = assertToolSuccess(await callTool(base, 'finish_card', { card: three, agent: 't9', note: 'Done' }), 'finish three');
   assert.equal(text, `Finished MC-3: note added, moved to Done, released.\n\n${line('alpha')}\n${line('beta')}`);
+});
+
+test('item tools, check_item note rules, create cards items and MCP actors', async (t) => {
+  const { base, store } = await startHttp(t);
+  const board = store.createProject({ name: 'Mission Control' });
+  const todo = board.columns[0].id;
+
+  let text = assertToolSuccess(
+    await callTool(base, 'create_card', {
+      project: 'MC',
+      title: 'Items card',
+      items: [
+        { text: 'Write code', kind: 'todo' },
+        { text: 'Run tests', kind: 'check' },
+        { text: 'Phone check', kind: 'human_check' },
+      ],
+    }),
+    'create_card with items',
+  );
+  assert.equal(text, 'Created MC-1 in To do.');
+  let card = store.getCard('MC-1');
+  const [todoItem, checkItem, humanItem] = card.items;
+  assert.deepEqual(card.events.map((event) => [event.kind, event.actor, event.detail]), [
+    ['created', null, null],
+  ]);
+  assert.equal(card.items[0].kind, 'todo');
+  assert.equal(card.items[1].kind, 'check');
+  assert.equal(card.items[2].kind, 'human_check');
+
+  text = assertToolSuccess(await callTool(base, 'get_card', { card: 'MC-1' }), 'get_card items');
+  assert.ok(
+    text.includes(
+      `## Checklist (0 of 3)\n- [ ] ${todoItem.id} todo: Write code\n- [ ] ${checkItem.id} check: Run tests\n- [ ] ${humanItem.id} human check: Phone check`,
+    ),
+  );
+  text = assertToolSuccess(await callTool(base, 'get_board', { project: 'MC' }), 'board items');
+  assert.ok(text.includes('- MC-1 Items card (0/3)'));
+
+  text = assertToolSuccess(
+    await callTool(base, 'add_items', { card: 'MC-1', items: [{ text: 'Update docs' }] }),
+    'add_items one',
+  );
+  card = store.getCard('MC-1');
+  const updateItem = card.items[3];
+  assert.equal(
+    text,
+    `Added 1 item to MC-1.\n\n## Checklist (0 of 4)\n- [ ] ${todoItem.id} todo: Write code\n- [ ] ${checkItem.id} check: Run tests\n- [ ] ${humanItem.id} human check: Phone check\n- [ ] ${updateItem.id} todo: Update docs`,
+  );
+  text = assertToolSuccess(
+    await callTool(base, 'add_items', {
+      card: 'MC-1',
+      items: [{ text: 'Check logs' }, { text: 'Ship it' }],
+    }),
+    'add_items two',
+  );
+  card = store.getCard('MC-1');
+  const logItem = card.items[4];
+  const shipItem = card.items[5];
+  assert.equal(text.split('\n')[0], 'Added 2 items to MC-1.');
+  assert.ok(text.includes(`\n\n## Checklist (0 of 6)\n`));
+  assert.equal(card.events.length, 1);
+
+  // check_item note rules.
+  assertToolError(
+    await callTool(base, 'check_item', { card: 'MC-1', item: checkItem.id, agent: 't9' }),
+    /^Item \d+ is a check\. Say how you verified it in note\.$/,
+  );
+  assertToolError(
+    await callTool(base, 'check_item', { card: 'MC-1', item: humanItem.id, agent: 't9' }),
+    /^Item \d+ is a check\. Say how you verified it in note\.$/,
+  );
+  assertToolError(
+    await callTool(base, 'check_item', { card: 'MC-1', item: todoItem.id, agent: 't9', state: 'skipped' }),
+    /^Say why item \d+ is skipped in note\.$/,
+  );
+  assertToolError(
+    await callTool(base, 'check_item', { card: 'MC-1', item: checkItem.id, agent: 't9', state: 'bad' }),
+    /^Item state must be open, done or skipped\.$/,
+  );
+
+  // A todo can be ticked with no note.
+  text = assertToolSuccess(
+    await callTool(base, 'check_item', { card: 'MC-1', item: todoItem.id, agent: 't9' }),
+    'check_item todo done',
+  );
+  assert.equal(text, `MC-1 item ${todoItem.id} is done. 1 of 6 done.`);
+  card = store.getCard('MC-1');
+  let item = card.items.find((one) => one.id === todoItem.id);
+  assert.equal(item.state, 'done');
+  assert.equal(item.done_by, 't9');
+  assert.equal(typeof item.done_at, 'number');
+  assert.equal(item.note, null);
+  assert.deepEqual(
+    [card.events.at(-1).kind, card.events.at(-1).actor, card.events.at(-1).detail],
+    ['item_done', 't9', { item: todoItem.id, text: 'Write code' }],
+  );
+
+  // A check needs a note; a skipped item needs a reason.
+  text = assertToolSuccess(
+    await callTool(base, 'check_item', {
+      card: 'MC-1',
+      item: checkItem.id,
+      agent: 't9',
+      note: 'node --test\n212 pass',
+    }),
+    'check_item check done',
+  );
+  assert.equal(text, `MC-1 item ${checkItem.id} is done. 2 of 6 done.`);
+  text = assertToolSuccess(
+    await callTool(base, 'check_item', {
+      card: 'MC-1',
+      item: humanItem.id,
+      agent: 't9',
+      state: 'skipped',
+      note: 'phone later',
+    }),
+    'check_item human skipped',
+  );
+  assert.equal(text, `MC-1 item ${humanItem.id} is skipped. 3 of 6 done.`);
+  card = store.getCard('MC-1');
+  assert.deepEqual(
+    [card.events.at(-1).kind, card.events.at(-1).actor, card.events.at(-1).detail],
+    ['item_skipped', 't9', { item: humanItem.id, text: 'Phone check' }],
+  );
+
+  // Reopening takes no note and clears the closing fields.
+  text = assertToolSuccess(
+    await callTool(base, 'check_item', { card: 'MC-1', item: todoItem.id, agent: 't9', state: 'open' }),
+    'check_item reopen',
+  );
+  assert.equal(text, `MC-1 item ${todoItem.id} is open again. 2 of 6 done.`);
+  card = store.getCard('MC-1');
+  item = card.items.find((one) => one.id === todoItem.id);
+  assert.equal(item.state, 'open');
+  assert.equal(item.note, null);
+  assert.equal(item.done_by, null);
+  assert.equal(item.done_at, null);
+  assert.deepEqual(
+    [card.events.at(-1).kind, card.events.at(-1).actor, card.events.at(-1).detail],
+    ['item_reopened', 't9', { item: todoItem.id, text: 'Write code' }],
+  );
+
+  // Setting the state it already has changes nothing and answers the same line.
+  const revBefore = store.getRev();
+  const eventsBefore = card.events.length;
+  text = assertToolSuccess(
+    await callTool(base, 'check_item', { card: 'MC-1', item: checkItem.id, agent: 't9' }),
+    'check_item no-op',
+  );
+  assert.equal(text, `MC-1 item ${checkItem.id} is done. 2 of 6 done.`);
+  card = store.getCard('MC-1');
+  assert.equal(store.getRev(), revBefore);
+  assert.equal(card.events.length, eventsBefore);
+  assert.equal(card.items.find((one) => one.id === checkItem.id).note, 'node --test\n212 pass');
+
+  text = assertToolSuccess(
+    await callTool(base, 'check_item', {
+      card: 'MC-1',
+      item: todoItem.id,
+      agent: 't9',
+      state: 'open',
+      note: 'ignored',
+    }),
+    'check_item open takes no note',
+  );
+  assert.equal(text, `MC-1 item ${todoItem.id} is open again. 2 of 6 done.`);
+  assert.equal(store.getCard('MC-1').items.find((one) => one.id === todoItem.id).note, null);
+
+  // An item of another card is not found on this card.
+  await callTool(base, 'create_card', {
+    project: 'MC',
+    title: 'Other card',
+    items: [{ text: 'Other item' }],
+  });
+  const otherItem = store.getCard('MC-2').items[0];
+  assertToolError(
+    await callTool(base, 'check_item', { card: 'MC-1', item: otherItem.id, agent: 't9' }),
+    new RegExp(`^Item ${otherItem.id} was not found on MC-1\\.$`),
+  );
+  assertToolError(
+    await callTool(base, 'check_item', { card: 'MC-1', item: 9999, agent: 't9' }),
+    /^Item 9999 was not found on MC-1\.$/,
+  );
+
+  // The checklist layout on the card after the changes, including note line breaks.
+  store.updateItem(updateItem.id, { state: 'skipped' }, { actor: 'user' });
+  text = assertToolSuccess(await callTool(base, 'get_card', { card: 'MC-1' }), 'get_card checklist layout');
+  assert.ok(text.includes('## Checklist (3 of 6)'));
+  assert.ok(text.includes(`- [ ] ${todoItem.id} todo: Write code`));
+  assert.ok(
+    text.includes(`- [x] ${checkItem.id} check: Run tests (t9: node --test 212 pass)`),
+  );
+  assert.ok(
+    text.includes(
+      `- [-] ${humanItem.id} human check: Phone check (skipped by t9: phone later)`,
+    ),
+  );
+  assert.ok(text.includes(`- [-] ${updateItem.id} todo: Update docs (skipped by user)`));
+  assert.ok(text.includes(`- [ ] ${logItem.id} todo: Check logs`));
+  assert.ok(text.includes(`- [ ] ${shipItem.id} todo: Ship it`));
+
+  // create_card checks items before creating the card.
+  const batch = store.createProject({ name: 'Batch', key: 'BT' });
+  const batchTodo = batch.columns[0].id;
+  assertToolError(
+    await callTool(base, 'create_card', {
+      project: 'BT',
+      title: 'Nope',
+      items: [{ text: 5 }],
+    }),
+    /^Items must be a list of 1 to 50 items, each with a text\.$/,
+  );
+  assert.equal(store.getBoard('BT').columns[0].cards.length, 0);
+
+  // create_cards checks every item before creating any card, then adds them.
+  assertToolError(
+    await callTool(base, 'create_cards', {
+      project: 'BT',
+      cards: [
+        { title: 'Good', items: [{ text: 'One' }] },
+        { title: 'Bad', items: [{ text: 'x', kind: 'bad' }] },
+      ],
+    }),
+    /^Item kind must be todo, check or human_check\.$/,
+  );
+  assert.equal(store.getBoard('BT').columns[0].cards.length, 0);
+  assertToolError(
+    await callTool(base, 'create_cards', {
+      project: 'BT',
+      cards: [
+        { title: 'Good', items: [{ text: 'One' }] },
+        { title: 'Bad', items: [] },
+      ],
+    }),
+    /^Items must be a list of 1 to 50 items, each with a text\.$/,
+  );
+  assert.equal(store.getBoard('BT').columns[0].cards.length, 0);
+  text = assertToolSuccess(
+    await callTool(base, 'create_cards', {
+      project: 'BT',
+      cards: [
+        { title: 'One', items: [{ text: 'A' }] },
+        { title: 'Two', items: [{ text: 'B', kind: 'check' }] },
+      ],
+    }),
+    'create_cards with items',
+  );
+  assert.equal(text, '- BT-1 One (To do)\n- BT-2 Two (To do)');
+  assert.deepEqual(store.getCard('BT-1').items.map((one) => [one.text, one.kind]), [['A', 'todo']]);
+  assert.deepEqual(store.getCard('BT-2').items.map((one) => [one.text, one.kind]), [['B', 'check']]);
+  assert.deepEqual(store.getCard('BT-1').events.map((event) => [event.kind, event.actor]), [
+    ['created', null],
+  ]);
+  assert.equal(store.getCard('BT-1').column_id, batchTodo);
+
+  // Actor over MCP is the tool's agent argument, or null when it has none.
+  await callTool(base, 'create_card', { project: 'MC', title: 'Actor card' });
+  await callTool(base, 'claim_card', { card: 'MC-3', agent: 't9' });
+  await callTool(base, 'move_card', { card: 'MC-3', column: 'In progress' });
+  await callTool(base, 'release_card', { card: 'MC-3' });
+  let actorCard = store.getCard('MC-3');
+  assert.deepEqual(
+    actorCard.events.map((event) => [event.kind, event.actor]),
+    [
+      ['created', null],
+      ['claimed', 't9'],
+      ['moved', null],
+      ['released', null],
+    ],
+  );
+
+  await callTool(base, 'create_card', { project: 'MC', title: 'Work card' });
+  await callTool(base, 'start_card', { card: 'MC-4', agent: 't7', note: 'Starting' });
+  await callTool(base, 'finish_card', { card: 'MC-4', agent: 't7', note: 'Done' });
+  actorCard = store.getCard('MC-4');
+  assert.deepEqual(
+    actorCard.events.map((event) => [event.kind, event.actor]),
+    [
+      ['created', null],
+      ['claimed', 't7'],
+      ['moved', 't7'],
+      ['moved', 't7'],
+      ['released', 't7'],
+    ],
+  );
+  await callTool(base, 'archive_card', { card: 'MC-3' });
+  actorCard = store.getCard('MC-3');
+  assert.deepEqual([actorCard.events.at(-1).kind, actorCard.events.at(-1).actor], ['archived', null]);
+  assert.equal(card.id, 'MC-1');
+});
+
+test('finish_card refuses open items with both messages and passes when all are closed', async (t) => {
+  const { base, store } = await startHttp(t);
+  const board = store.createProject({ name: 'Mission Control' });
+  const [todo, done] = [board.columns[0].id, board.columns[2].id];
+
+  // A todo (or check) open lists every open item, human checks included.
+  const twoOpen = store.createCard(todo, {
+    title: 'Two open',
+    items: [
+      { text: 'Do the work', kind: 'todo' },
+      { text: 'User check', kind: 'human_check' },
+    ],
+  });
+  store.updateCard(twoOpen.id, { agent: 't9' });
+  const [todoItem, humanItem] = store.getCard(twoOpen.id).items;
+  const before = store.getCard(twoOpen.id);
+  const revBefore = store.getRev();
+  const expectedTwo = `${twoOpen.id} can't be finished: 2 items are open (${todoItem.id}, ${humanItem.id}). Tick each one with check_item, or skip it with a reason, then call finish_card again.`;
+  for (const extra of [{}, { column: 'Done' }, { column: 'In progress' }]) {
+    const result = await callTool(base, 'finish_card', {
+      card: twoOpen.id,
+      agent: 't9',
+      note: 'Trying to finish',
+      ...extra,
+    });
+    assertToolError(result, /can't be finished/);
+    assert.equal(result.content[0].text, expectedTwo);
+    const after = store.getCard(twoOpen.id);
+    assert.equal(store.getRev(), revBefore);
+    assert.equal(after.notes.length, before.notes.length);
+    assert.equal(after.column_id, todo);
+    assert.equal(after.agent, 't9');
+    assert.equal(after.events.length, before.events.length);
+    assert.deepEqual(after.items.map((item) => item.state), ['open', 'open']);
+  }
+
+  // One open item uses the singular.
+  const oneOpen = store.createCard(todo, {
+    title: 'One open',
+    items: [{ text: 'Only step', kind: 'todo' }],
+  });
+  const oneItem = store.getCard(oneOpen.id).items[0];
+  let result = await callTool(base, 'finish_card', {
+    card: oneOpen.id,
+    agent: 't9',
+    note: 'Done',
+  });
+  assertToolError(result, /1 item is open/);
+  assert.equal(
+    result.content[0].text,
+    `${oneOpen.id} can't be finished: 1 item is open (${oneItem.id}). Tick each one with check_item, or skip it with a reason, then call finish_card again.`,
+  );
+  assert.equal(store.getCard(oneOpen.id).notes.length, 0);
+  assert.equal(store.getCard(oneOpen.id).column_id, todo);
+
+  // Only human checks open gets the other message.
+  const humanOnly = store.createCard(todo, {
+    title: 'Human only',
+    items: [{ text: 'Check on the phone', kind: 'human_check' }],
+  });
+  const humanOnlyItem = store.getCard(humanOnly.id).items[0];
+  result = await callTool(base, 'finish_card', {
+    card: humanOnly.id,
+    agent: 't9',
+    note: 'Done',
+  });
+  assertToolError(result, /waits for the user's checks/);
+  assert.equal(
+    result.content[0].text,
+    `${humanOnly.id} can't be finished: it waits for the user's checks (${humanOnlyItem.id}). Add a note saying what to look at, and release the card with release_card. Tick them yourself only if the user told you to.`,
+  );
+  assert.equal(store.getCard(humanOnly.id).notes.length, 0);
+  assert.equal(store.getCard(humanOnly.id).column_id, todo);
+
+  // Once every item is done or skipped, finish_card passes.
+  assertToolSuccess(
+    await callTool(base, 'check_item', { card: twoOpen.id, item: todoItem.id, agent: 't9' }),
+    'tick todo',
+  );
+  assertToolSuccess(
+    await callTool(base, 'check_item', {
+      card: twoOpen.id,
+      item: humanItem.id,
+      agent: 't9',
+      state: 'skipped',
+      note: 'User said skip',
+    }),
+    'skip human',
+  );
+  let text = assertToolSuccess(
+    await callTool(base, 'finish_card', { card: twoOpen.id, agent: 't9', note: 'All done' }),
+    'finish two open',
+  );
+  assert.equal(text, `Finished ${twoOpen.id}: note added, moved to Done, released.`);
+  let finished = store.getCard(twoOpen.id);
+  assert.equal(finished.column_id, done);
+  assert.equal(finished.agent, null);
+  assert.equal(finished.notes.at(-1).body, 'All done');
+  assert.deepEqual(
+    finished.events.slice(-2).map((event) => [event.kind, event.actor]),
+    [
+      ['moved', 't9'],
+      ['released', 't9'],
+    ],
+  );
+
+  assertToolSuccess(
+    await callTool(base, 'check_item', {
+      card: oneOpen.id,
+      item: oneItem.id,
+      agent: 't9',
+      state: 'skipped',
+      note: 'Not needed',
+    }),
+    'skip one open',
+  );
+  text = assertToolSuccess(
+    await callTool(base, 'finish_card', { card: oneOpen.id, agent: 't9', note: 'Closed' }),
+    'finish one open',
+  );
+  assert.equal(text, `Finished ${oneOpen.id}: note added, moved to Done.`);
+  assert.equal(store.getCard(oneOpen.id).column_id, done);
+
+  assertToolSuccess(
+    await callTool(base, 'check_item', {
+      card: humanOnly.id,
+      item: humanOnlyItem.id,
+      agent: 't9',
+      note: 'User said it is checked',
+    }),
+    'tick human',
+  );
+  text = assertToolSuccess(
+    await callTool(base, 'finish_card', { card: humanOnly.id, agent: 't9', note: 'Done' }),
+    'finish human only',
+  );
+  assert.equal(text, `Finished ${humanOnly.id}: note added, moved to Done.`);
+  finished = store.getCard(humanOnly.id);
+  assert.equal(finished.column_id, done);
+  assert.equal(finished.items[0].state, 'done');
+});
+
+test('checklist and tag layouts on the card and the board', async (t) => {
+  const { base, store } = await startHttp(t);
+  store.createProject({ name: 'Mission Control' });
+
+  assertToolSuccess(
+    await callTool(base, 'create_card', {
+      project: 'MC',
+      title: 'Layout card',
+      items: [
+        { text: 'Add the item routes', kind: 'todo' },
+        { text: 'Tests pass', kind: 'check' },
+        { text: 'Update the changelog', kind: 'todo' },
+        { text: 'Call each route on a spare port', kind: 'check' },
+        { text: 'Tick an item on the phone', kind: 'human_check' },
+      ],
+    }),
+    'create layout card',
+  );
+  const card = store.getCard('MC-1');
+  const [first, second, third, fourth, fifth] = card.items;
+  assertToolSuccess(
+    await callTool(base, 'check_item', { card: 'MC-1', item: first.id, agent: 't9' }),
+    'done without note',
+  );
+  assertToolSuccess(
+    await callTool(base, 'check_item', {
+      card: 'MC-1',
+      item: second.id,
+      agent: 't9',
+      note: 'node --test, 212 pass',
+    }),
+    'done with note',
+  );
+  assertToolSuccess(
+    await callTool(base, 'check_item', {
+      card: 'MC-1',
+      item: third.id,
+      agent: 't9',
+      state: 'skipped',
+      note: 'there is no changelog',
+    }),
+    'skipped with note',
+  );
+
+  let text = assertToolSuccess(await callTool(base, 'get_card', { card: 'MC-1' }), 'get_card layout');
+  const checklist = [
+    '## Checklist (3 of 5)',
+    `- [x] ${first.id} todo: Add the item routes`,
+    `- [x] ${second.id} check: Tests pass (t9: node --test, 212 pass)`,
+    `- [-] ${third.id} todo: Update the changelog (skipped by t9: there is no changelog)`,
+    `- [ ] ${fourth.id} check: Call each route on a spare port`,
+    `- [ ] ${fifth.id} human check: Tick an item on the phone`,
+  ].join('\n');
+  assert.ok(text.includes(checklist), text);
+  text = assertToolSuccess(await callTool(base, 'get_board', { project: 'MC' }), 'board layout');
+  assert.ok(text.includes('- MC-1 Layout card (3/5)'), text);
+
+  // A skipped item without a note ends with just who skipped it.
+  assertToolSuccess(
+    await callTool(base, 'create_card', {
+      project: 'MC',
+      title: 'Bare skip',
+      items: [{ text: 'Skip me', kind: 'todo' }],
+    }),
+    'create bare skip',
+  );
+  const bareCard = store.getCard('MC-2');
+  store.updateItem(bareCard.items[0].id, { state: 'skipped' }, { actor: 'user' });
+  text = assertToolSuccess(await callTool(base, 'get_card', { card: 'MC-2' }), 'bare skip layout');
+  assert.ok(
+    text.includes(
+      `## Checklist (1 of 1)\n- [-] ${bareCard.items[0].id} todo: Skip me (skipped by user)`,
+    ),
+    text,
+  );
+
+  // Tags on the card and board: needs verification and decision.
+  assertToolSuccess(
+    await callTool(base, 'create_card', {
+      project: 'MC',
+      title: 'Tags card',
+      items: [{ text: 'Check it', kind: 'human_check' }],
+    }),
+    'create tags card',
+  );
+  const tagCard = store.getCard('MC-3');
+  assertToolSuccess(await callTool(base, 'claim_card', { card: 'MC-3', agent: 't9' }), 'claim tags card');
+  const posted = await callTool(base, 'post_callout', {
+    agent: 't9',
+    kind: 'decision',
+    title: 'Pick one',
+    card: 'MC-3',
+  });
+  const calloutId = Number(/Posted decision #(\d+)\./.exec(assertToolSuccess(posted, 'post decision'))[1]);
+  text = assertToolSuccess(await callTool(base, 'get_card', { card: 'MC-3' }), 'get_card tags');
+  assert.ok(
+    text.includes(
+      `Column: To do\nAgent: t9\nTags: needs verification, decision\nrev: 1\n\n## Checklist (0 of 1)\n- [ ] ${tagCard.items[0].id} human check: Check it`,
+    ),
+    text,
+  );
+  text = assertToolSuccess(await callTool(base, 'get_board', { project: 'MC' }), 'board tags');
+  assert.ok(
+    text.includes('- MC-3 Tags card @t9 (0/1) (tags: needs verification, decision)'),
+    text,
+  );
+
+  // Closing the decision and ticking the check removes both tags.
+  assertToolSuccess(
+    await callTool(base, 'close_callout', { callout: calloutId }),
+    'close decision',
+  );
+  assertToolSuccess(
+    await callTool(base, 'check_item', {
+      card: 'MC-3',
+      item: tagCard.items[0].id,
+      agent: 't9',
+      note: 'Checked on the phone',
+    }),
+    'tick human check',
+  );
+  text = assertToolSuccess(await callTool(base, 'get_card', { card: 'MC-3' }), 'get_card no tags');
+  assert.equal(text.includes('Tags:'), false);
+  text = assertToolSuccess(await callTool(base, 'get_board', { project: 'MC' }), 'board no tags');
+  assert.ok(text.includes('- MC-3 Tags card @t9 (1/1)'));
+  assert.equal(text.includes('(tags:'), false);
 });

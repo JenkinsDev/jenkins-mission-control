@@ -4,6 +4,9 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 import { Icon, fontFamilies, rd } from '../../ui/index';
 import type { CardAgent } from './agent.ts';
+import { CardTagPill } from './CardMeta';
+import { ChecklistGlyph } from './ChecklistBar';
+import { checklistCount, tagLabels } from './items.ts';
 import { priorityLabel } from './model.ts';
 import { StatusDot } from './StatusDot';
 import type { CardSummary } from './types.ts';
@@ -32,6 +35,8 @@ export const CardTile = memo(function CardTile({
 }: CardTileProps) {
   const priority = card.priority ? priorityLabel(card.priority) : null;
   const featureCount = onFeatures ? (card.features?.length ?? 0) : 0;
+  const countText = checklistCount(card.items);
+  const tags = tagLabels(card.tags);
   return (
     <Pressable
       style={styles.card}
@@ -80,6 +85,19 @@ export const CardTile = memo(function CardTile({
             <Path d="M12 8v4l3 2" />
           </Svg>
           <Text style={styles.waitText}>{`Waiting on ${waiting.join(', ')}`}</Text>
+        </View>
+      ) : null}
+      {countText || tags.length ? (
+        <View style={styles.countRow}>
+          {countText ? (
+            <View style={styles.count}>
+              <ChecklistGlyph size={14} color={rd.dim} />
+              <Text style={styles.countText}>{countText}</Text>
+            </View>
+          ) : null}
+          {tags.map((tag, index) => (
+            <CardTagPill key={`${tag}-${index}`} label={tag} />
+          ))}
         </View>
       ) : null}
     </Pressable>
@@ -151,6 +169,24 @@ const styles = StyleSheet.create({
   waitText: {
     flexShrink: 1,
     fontFamily: fontFamilies.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: rd.dim,
+  },
+  countRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 7,
+  },
+  count: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  countText: {
+    fontFamily: fontFamilies.medium,
     fontSize: 12.5,
     lineHeight: 17,
     color: rd.dim,

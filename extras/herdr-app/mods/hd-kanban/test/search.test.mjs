@@ -20,6 +20,17 @@ test("matchesCard does not match across fields", () => {
   assert.equal(matchesCard(c, "", "title second"), false);
 });
 
+test("matchesCard matches tag labels, including cards without tags", () => {
+  const tagged = { id: "MC-1", title: "Untitled", tags: ["needs_verification", "decision"] };
+  const plain = { id: "MC-2", title: "Untitled" };
+  assert.equal(matchesCard(tagged, "", "needs verification"), true);
+  assert.equal(matchesCard(tagged, "", "NEEDS VERIFICATION"), true);
+  assert.equal(matchesCard(tagged, "", "decision"), true);
+  assert.equal(matchesCard(tagged, "", "verification"), true);
+  assert.equal(matchesCard(plain, "", "decision"), false);
+  assert.equal(matchesCard(plain, "", "needs verification"), false);
+});
+
 test("matchesCard treats an empty query as matching every card", () => {
   const c = card("VO-17", "Title", "t8t");
   assert.equal(matchesCard(c, "", ""), true);

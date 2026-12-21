@@ -487,7 +487,7 @@ test('reopening keeps data and bad or newer files are refused untouched', () => 
 
   // Higher schema version leaves the file bytes alone.
   const db = new DatabaseSync(dbPath);
-  db.prepare("UPDATE meta SET value = '7' WHERE key = 'schema_version'").run();
+  db.prepare("UPDATE meta SET value = '8' WHERE key = 'schema_version'").run();
   db.close();
   const beforeNewer = fs.readFileSync(dbPath);
   assert.throws(() => openStore(dbPath), /schema_version/);
@@ -633,7 +633,7 @@ test('a version 1 database is copied, then upgraded with its data', (t) => {
   copy.close();
 
   const check = new DatabaseSync(dbPath);
-  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '6');
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '7');
   check.close();
 
   store = openStore(dbPath);
@@ -984,7 +984,7 @@ test('a version 2 database is copied, then upgraded with its data kept', (t) => 
   store.close();
 
   const check = new DatabaseSync(dbPath);
-  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '6');
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '7');
   assert.equal(check.prepare('SELECT COUNT(*) AS n FROM callouts').get().n, 1);
   check.close();
   assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v1-')).length, 0);
@@ -1213,7 +1213,7 @@ test('a version 3 database is copied, then upgraded with callouts kept', (t) => 
   copy.close();
 
   const check = new DatabaseSync(dbPath);
-  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '6');
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '7');
   assert.equal(check.prepare('SELECT COUNT(*) AS n FROM callouts').get().n, 2);
   assert.equal(
     check.prepare('PRAGMA table_info(callouts)').all().some((column) => column.name === 'options'),
@@ -1302,7 +1302,7 @@ test('a version 4 database is copied, then upgraded with callouts kept', (t) => 
   copy.close();
 
   const check = new DatabaseSync(dbPath);
-  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '6');
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '7');
   assert.equal(check.prepare('SELECT multiple FROM callouts WHERE id = 1').get().multiple, 0);
   assert.equal(check.prepare('SELECT COUNT(*) AS n FROM callouts').get().n, 2);
   check.close();
@@ -1401,7 +1401,7 @@ test('callout multiple: rules, types and round trips', () => {
   }
 });
 
-test('a version 5 database is copied, then upgraded to version 6 with its data kept', (t) => {
+test('a version 5 database is copied, then upgraded to version 7 with its data kept', (t) => {
   const dir = tempDir(t);
   const dbPath = path.join(dir, 'kanban.db');
   const old = new DatabaseSync(dbPath);
@@ -1468,7 +1468,7 @@ test('a version 5 database is copied, then upgraded to version 6 with its data k
   copy.close();
 
   const check = new DatabaseSync(dbPath);
-  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '6');
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '7');
   assert.ok(
     check
       .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'card_features_by_feature'")
@@ -1775,4 +1775,556 @@ test('feature states, last_activity reading notes, and board order', (t) => {
   // Archived cards don't count: the feature has no cards left.
   store.updateCard(s1, { archived: true });
   assert.equal(store.getBoard('MC').features.find((item) => item.slug === 'stale-one').state, 'no_cards');
+});
+
+test('a version 6 database is copied, then upgraded to version 7 with its data kept', (t) => {
+  const dir = tempDir(t);
+  const dbPath = path.join(dir, 'kanban.db');
+  const old = new DatabaseSync(dbPath);
+  old.exec(`
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, folder TEXT,
+      next_number INTEGER NOT NULL DEFAULT 1, archived_at INTEGER,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE columns (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, position INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE cards (id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      column_id INTEGER NOT NULL REFERENCES columns(id), position INTEGER NOT NULL,
+      title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', agent TEXT,
+      rev INTEGER NOT NULL DEFAULT 1, archived_at INTEGER,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, priority INTEGER);
+    CREATE TABLE links (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
+      from_card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      to_card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      UNIQUE (kind, from_card, to_card));
+    CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      author TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
+    CREATE TABLE callouts (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL, agent TEXT NOT NULL,
+      card_id TEXT REFERENCES cards(id) ON DELETE SET NULL,
+      title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL, read_at INTEGER, closed_at INTEGER, answer TEXT,
+      options TEXT, multiple INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE features (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      slug TEXT NOT NULL, title TEXT NOT NULL, archived_at INTEGER,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+      UNIQUE (project_id, slug));
+    CREATE TABLE card_features (card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      feature_id INTEGER NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+      PRIMARY KEY (card_id, feature_id));
+    CREATE INDEX cards_by_column ON cards(column_id, position);
+    INSERT INTO meta VALUES ('schema_version', '6'), ('rev', '7');
+    INSERT INTO projects VALUES ('V6', 'Version Six', '/tmp/v6', 2, NULL, 1, 1);
+    INSERT INTO columns VALUES (1, 'V6', 'To do', 0, 0);
+    INSERT INTO cards VALUES ('V6-1', 'V6', 1, 0, 'Kept card', 'Text', NULL, 1, NULL, 1, 1, NULL);
+    INSERT INTO notes VALUES (1, 'V6-1', 't9', 'Kept note', 2);
+    INSERT INTO callouts (id, kind, agent, card_id, title, created_at)
+      VALUES (1, 'note', 't9', 'V6-1', 'Just so you know', 5);
+    INSERT INTO features VALUES (1, 'V6', 'kept-feature', 'Kept feature', NULL, 1, 1);
+    INSERT INTO card_features VALUES ('V6-1', 1);
+  `);
+  old.close();
+
+  let store = openStore(dbPath);
+  assert.equal(store.getRev(), 7);
+  const card = store.getCard('V6-1');
+  assert.equal(card.title, 'Kept card');
+  assert.deepEqual(card.items, []);
+  assert.deepEqual(card.events, []);
+  assert.deepEqual(card.tags, []);
+  assert.deepEqual(card.features, ['kept-feature']);
+  assert.equal(card.notes[0].body, 'Kept note');
+  assert.equal(card.callouts.length, 1);
+  const summary = store.getBoard('V6').columns[0].cards[0];
+  assert.deepEqual(summary.items, { done: 0, total: 0 });
+  assert.deepEqual(summary.tags, []);
+
+  const added = store.addItems('V6-1', { items: [{ text: 'After upgrade' }] });
+  assert.equal(added.items[0].text, 'After upgrade');
+  assert.deepEqual(store.getCard('V6-1').events, []);
+  store.updateItem(added.items[0].id, { state: 'done' }, { actor: 't9' });
+  assert.deepEqual(store.getCard('V6-1').events.map((event) => event.kind), ['item_done']);
+  store.close();
+
+  const copies = fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v6-'));
+  assert.equal(copies.length, 1);
+  const copy = new DatabaseSync(path.join(dir, copies[0]));
+  assert.equal(copy.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '6');
+  assert.equal(
+    copy.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'card_items'").get(),
+    undefined,
+  );
+  assert.equal(copy.prepare('SELECT COUNT(*) AS n FROM card_features').get().n, 1);
+  copy.close();
+
+  const check = new DatabaseSync(dbPath);
+  assert.equal(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '7');
+  for (const name of ['card_items_by_card', 'card_events_by_card']) {
+    assert.ok(
+      check.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?").get(name),
+      name,
+    );
+  }
+  check.close();
+
+  store = openStore(dbPath);
+  assert.equal(store.getCard('V6-1').items[0].state, 'done');
+  assert.deepEqual(store.getCard('V6-1').events.map((event) => event.kind), ['item_done']);
+  store.close();
+  assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('kanban.db.v6-')).length, 1);
+});
+
+test('checklist items: add, tick, skip, reopen, edit, move and delete with dense positions', () => {
+  const store = openStore(':memory:');
+  try {
+    const board = store.createProject({ name: 'Checklist' });
+    const todo = board.columns[0].id;
+    const card = store.createCard(todo, { title: 'Work' });
+    const added = store.addItems(card.id, {
+      items: [
+        { text: 'A' },
+        { text: 'B', kind: 'check' },
+        { text: 'C', kind: 'human_check' },
+      ],
+    });
+    assert.deepEqual(
+      added.items.map((item) => [item.position, item.kind, item.state, item.note, item.done_by, item.done_at]),
+      [
+        [0, 'todo', 'open', null, null, null],
+        [1, 'check', 'open', null, null, null],
+        [2, 'human_check', 'open', null, null, null],
+      ],
+    );
+    assert.equal(added.rev, 1);
+    const [a, b, c] = added.items;
+    let summary = store.getBoard(board.project.id).columns[0].cards[0];
+    assert.deepEqual(summary.items, { done: 0, total: 3 });
+    assert.deepEqual(summary.tags, []);
+
+    let updated = store.updateItem(b.id, { state: 'done', note: 'ran tests  ' }, { actor: 't9' });
+    let item = updated.items.find((entry) => entry.id === b.id);
+    assert.equal(item.state, 'done');
+    assert.equal(item.note, 'ran tests');
+    assert.equal(item.done_by, 't9');
+    assert.equal(typeof item.done_at, 'number');
+    summary = store.getBoard(board.project.id).columns[0].cards[0];
+    assert.deepEqual(summary.items, { done: 1, total: 3 });
+    let events = updated.events;
+    assert.deepEqual(events.at(-1).kind, 'item_done');
+    assert.deepEqual(events.at(-1).detail, { item: b.id, text: 'B' });
+    assert.equal(events.at(-1).actor, 't9');
+
+    updated = store.updateItem(c.id, { state: 'skipped', note: 'later' }, { actor: 'user' });
+    item = updated.items.find((entry) => entry.id === c.id);
+    assert.equal(item.state, 'skipped');
+    assert.equal(item.note, 'later');
+    assert.equal(item.done_by, 'user');
+    summary = store.getBoard(board.project.id).columns[0].cards[0];
+    assert.deepEqual(summary.items, { done: 2, total: 3 });
+
+    updated = store.updateItem(b.id, { state: 'open' }, { actor: 't9' });
+    item = updated.items.find((entry) => entry.id === b.id);
+    assert.equal(item.state, 'open');
+    assert.equal(item.note, null);
+    assert.equal(item.done_by, null);
+    assert.equal(item.done_at, null);
+    events = updated.events;
+    assert.equal(events.at(-1).kind, 'item_reopened');
+    assert.deepEqual(events.at(-1).detail, { item: b.id, text: 'B' });
+
+    // Editing text and kind does not change the state or add an event.
+    const revBefore = store.getRev();
+    updated = store.updateItem(a.id, { text: '  A edited  ', kind: 'todo' });
+    assert.equal(updated.items.find((entry) => entry.id === a.id).text, 'A edited');
+    assert.equal(store.getRev(), revBefore + 1);
+    assert.equal(updated.events.length, events.length);
+    assert.equal(updated.rev, 1);
+
+    // Moving renumbers densely and adds no event.
+    updated = store.updateItem(c.id, { position: 0 });
+    assert.deepEqual(updated.items.map((entry) => [entry.id, entry.position]), [
+      [c.id, 0],
+      [a.id, 1],
+      [b.id, 2],
+    ]);
+    updated = store.updateItem(a.id, { position: 99 });
+    assert.deepEqual(updated.items.map((entry) => [entry.id, entry.position]), [
+      [c.id, 0],
+      [b.id, 1],
+      [a.id, 2],
+    ]);
+    assert.equal(updated.events.length, events.length);
+
+    // Moving to the place it already has changes nothing.
+    const revBeforeNoop = store.getRev();
+    store.updateItem(b.id, { position: 1 });
+    assert.equal(store.getRev(), revBeforeNoop);
+
+    // Deleting keeps the rest dense and adds no event.
+    store.deleteItem(a.id);
+    updated = store.getCard(card.id);
+    assert.deepEqual(updated.items.map((entry) => [entry.id, entry.position]), [
+      [c.id, 0],
+      [b.id, 1],
+    ]);
+    assert.equal(updated.events.length, events.length);
+    assert.deepEqual(
+      updated.events.map((event) => event.kind),
+      ['created', 'item_done', 'item_skipped', 'item_reopened'],
+    );
+  } finally {
+    store.close();
+  }
+});
+
+test('item limits, refusals, archived rules and validation', () => {
+  const store = openStore(':memory:');
+  try {
+    const board = store.createProject({ name: 'Items' });
+    const projectId = board.project.id;
+    const todo = board.columns[0].id;
+    const card = store.createCard(todo, { title: 'Work' });
+    const listMessage = 'Items must be a list of 1 to 50 items, each with a text.';
+    const toListCases = [
+      undefined,
+      [],
+      'x',
+      {},
+      [null],
+      [{}],
+      [{ text: 5 }],
+      Array.from({ length: 51 }, (_, i) => ({ text: `item ${i}` })),
+    ];
+    for (const items of toListCases) {
+      assert.throws(
+        () => store.addItems(card.id, { items }),
+        (err) => err.code === 'invalid' && err.message === listMessage,
+      );
+    }
+    assert.throws(
+      () => store.addItems(card.id, { items: [{ text: 'x', kind: 'wrong' }] }),
+      (err) => err.code === 'invalid' && err.message === 'Item kind must be todo, check or human_check.',
+    );
+    assert.throws(
+      () => store.addItems(card.id, { items: [{ text: 'x', extra: 1 }] }),
+      (err) => err.code === 'invalid' && /Unknown field/.test(err.message),
+    );
+    expectCode(() => store.addItems(card.id, { items: [{ text: '' }] }), 'invalid');
+    expectCode(() => store.addItems(card.id, { items: [{ text: 'A\nB' }] }), 'invalid');
+    assert.throws(
+      () => store.addItems(card.id, { items: [{ text: 'a'.repeat(301) }] }),
+      (err) => err.code === 'invalid' && err.message === 'Item text must be 1 to 300 characters.',
+    );
+    expectCode(() => store.addItems(card.id, { items: [{ text: 'ok' }], extra: 1 }), 'invalid');
+    assert.equal(store.getCard(card.id).items.length, 0);
+
+    const added = store.addItems(card.id, { items: [{ text: 'a'.repeat(300) }] });
+    const item = added.items[0];
+    assert.equal(item.text.length, 300);
+    expectCode(() => store.updateItem(item.id, {}), 'invalid');
+    expectCode(() => store.updateItem(item.id, { extra: 1 }), 'invalid');
+    assert.throws(
+      () => store.updateItem(item.id, { state: 'wrong' }),
+      (err) => err.code === 'invalid' && err.message === 'Item state must be open, done or skipped.',
+    );
+    assert.throws(
+      () => store.updateItem(item.id, { kind: 'wrong' }),
+      (err) => err.code === 'invalid' && err.message === 'Item kind must be todo, check or human_check.',
+    );
+    expectCode(() => store.updateItem(item.id, { position: -1 }), 'invalid');
+    expectCode(() => store.updateItem(item.id, { position: '0' }), 'invalid');
+    assert.throws(
+      () => store.updateItem(99999, { text: 'x' }),
+      (err) => err.code === 'not_found' && err.message === 'Item 99999 was not found.',
+    );
+    assert.throws(
+      () => store.deleteItem(99999),
+      (err) => err.code === 'not_found' && err.message === 'Item 99999 was not found.',
+    );
+
+    // Notes trim only trailing whitespace, store an empty note as null and
+    // have a 2000 character limit.
+    let noted = store.updateItem(item.id, { state: 'done' }, { actor: 't9' });
+    assert.equal(noted.items[0].note, null);
+    assert.throws(
+      () => store.updateItem(item.id, { note: 'n'.repeat(2001) }),
+      (err) => err.code === 'invalid' && err.message === 'Item note can be at most 2000 characters.',
+    );
+    expectCode(() => store.updateItem(item.id, { note: 5 }), 'invalid');
+    noted = store.updateItem(item.id, { note: `${'n'.repeat(2000)}   ` });
+    assert.equal(noted.items[0].note.length, 2000);
+    assert.equal(noted.items[0].done_by, 't9');
+    noted = store.updateItem(item.id, { note: '   ' });
+    assert.equal(noted.items[0].note, null);
+
+    // 50 items per card, checked before anything is added.
+    const fill = store.createCard(todo, { title: 'Fill' });
+    store.addItems(fill.id, {
+      items: Array.from({ length: 25 }, (_, i) => ({ text: `a${i}` })),
+    });
+    assert.throws(
+      () => store.addItems(fill.id, {
+        items: Array.from({ length: 26 }, (_, i) => ({ text: `b${i}` })),
+      }),
+      (err) => err.code === 'invalid' && err.message === 'A card can have at most 50 checklist items.',
+    );
+    assert.equal(store.getCard(fill.id).items.length, 25);
+    const full = store.addItems(fill.id, {
+      items: Array.from({ length: 25 }, (_, i) => ({ text: `c${i}` })),
+    });
+    assert.equal(full.items.length, 50);
+    assert.throws(
+      () => store.addItems(fill.id, { items: [{ text: 'the 51st' }] }),
+      (err) => err.code === 'invalid' && err.message === 'A card can have at most 50 checklist items.',
+    );
+
+    // Items on a new card are checked before the card is created.
+    assert.throws(
+      () => store.createCard(todo, { title: 'Bad', items: [{ text: 'ok' }, { text: 5 }] }),
+      (err) => err.code === 'invalid' && err.message === listMessage,
+    );
+    assert.equal(store.getBoard(projectId).columns[0].cards.some((one) => one.title === 'Bad'), false);
+    const withItems = store.createCard(todo, {
+      title: 'With items',
+      items: [{ text: 'one' }, { text: 'two', kind: 'human_check' }],
+    });
+    assert.deepEqual(withItems.items.map((entry) => entry.text), ['one', 'two']);
+    assert.equal(withItems.id, `${projectId}-3`);
+
+    // Item changes are allowed on an archived card, refused in an archived project.
+    const archivedCard = store.createCard(todo, { title: 'Archived card' });
+    const archivedItem = store.addItems(archivedCard.id, { items: [{ text: 'inside' }] }).items[0];
+    store.updateCard(archivedCard.id, { archived: true });
+    store.updateItem(archivedItem.id, { state: 'done' }, { actor: 'user' });
+    assert.equal(store.getCard(archivedCard.id).items[0].state, 'done');
+    store.addItems(archivedCard.id, { items: [{ text: 'more' }] });
+    store.deleteItem(archivedItem.id);
+    const next = store.createCard(todo, { title: 'Later' });
+    const nextItem = store.addItems(next.id, { items: [{ text: 'blocked' }] }).items[0];
+    store.updateProject(projectId, { archived: true });
+    expectCode(() => store.addItems(next.id, { items: [{ text: 'x' }] }), 'conflict');
+    expectCode(() => store.updateItem(nextItem.id, { state: 'done' }), 'conflict');
+    expectCode(() => store.deleteItem(nextItem.id), 'conflict');
+  } finally {
+    store.close();
+  }
+});
+
+test('card summary items and tags, with needs_verification conditions and decisions', (t) => {
+  const dir = tempDir(t);
+  const store = openStore(path.join(dir, 'kanban.db'));
+  const side = new DatabaseSync(path.join(dir, 'kanban.db'));
+  t.after(() => {
+    side.close();
+    store.close();
+  });
+  const board = store.createProject({ name: 'Tags' });
+  const projectId = board.project.id;
+  const todo = board.columns[0].id;
+
+  // An open human check alone is not enough: the card needs an agent.
+  const human = store.createCard(todo, {
+    title: 'Human',
+    items: [{ text: 'Check phone', kind: 'human_check' }],
+  });
+  assert.deepEqual(store.getCard(human.id).tags, []);
+  // Its agent is set directly, with no claimed event.
+  side.prepare('UPDATE cards SET agent = ? WHERE id = ?').run('t9', human.id);
+  assert.deepEqual(store.getCard(human.id).tags, ['needs_verification']);
+  let summary = store.getBoard(projectId).columns[0].cards.find((one) => one.id === human.id);
+  assert.deepEqual(summary.tags, ['needs_verification']);
+  assert.deepEqual(summary.items, { done: 0, total: 1 });
+
+  // An open todo or check blocks the tag, even for a claimed card.
+  const mixed = store.createCard(todo, {
+    title: 'Mixed',
+    items: [
+      { text: 'Do it', kind: 'todo' },
+      { text: 'User check', kind: 'human_check' },
+    ],
+  });
+  store.updateCard(mixed.id, { agent: 't9' });
+  assert.deepEqual(store.getCard(mixed.id).tags, []);
+  store.updateItem(mixed.items[0].id, { state: 'skipped' }, { actor: 't9' });
+  assert.deepEqual(store.getCard(mixed.id).tags, ['needs_verification']);
+  // The claimed event keeps it after the agent is cleared.
+  store.updateCard(mixed.id, { agent: null });
+  assert.deepEqual(store.getCard(mixed.id).tags, ['needs_verification']);
+  // Closing the human check removes the tag.
+  store.updateItem(mixed.items[1].id, { state: 'done', note: 'ok' }, { actor: 'user' });
+  assert.deepEqual(store.getCard(mixed.id).tags, []);
+  assert.deepEqual(store.getCard(mixed.id).items.length, 2);
+  summary = store.getBoard(projectId).columns[0].cards.find((one) => one.id === mixed.id);
+  assert.deepEqual(summary.items, { done: 2, total: 2 });
+
+  const withCheck = store.createCard(todo, {
+    title: 'With check',
+    items: [
+      { text: 'Verify', kind: 'check' },
+      { text: 'User', kind: 'human_check' },
+    ],
+  });
+  store.updateCard(withCheck.id, { agent: 't9' });
+  assert.deepEqual(store.getCard(withCheck.id).tags, []);
+  store.updateItem(withCheck.items[0].id, { state: 'skipped', note: 'later' }, { actor: 't9' });
+  assert.deepEqual(store.getCard(withCheck.id).tags, ['needs_verification']);
+
+  // Decision tags open and close with a decision callout, not a note.
+  const decide = store.createCard(todo, { title: 'Decide' });
+  store.addCallout({ kind: 'note', agent: 't9', title: 'FYI', card: decide.id });
+  assert.deepEqual(store.getCard(decide.id).tags, []);
+  const decision = store.addCallout({ kind: 'decision', agent: 't9', title: 'Pick one', card: decide.id });
+  assert.deepEqual(store.getCard(decide.id).tags, ['decision']);
+  summary = store.getBoard(projectId).columns[0].cards.find((one) => one.id === decide.id);
+  assert.deepEqual(summary.tags, ['decision']);
+  store.updateCallout(decision.id, { closed: true });
+  assert.deepEqual(store.getCard(decide.id).tags, []);
+  summary = store.getBoard(projectId).columns[0].cards.find((one) => one.id === decide.id);
+  assert.deepEqual(summary.tags, []);
+
+  const answered = store.addCallout({ kind: 'decision', agent: 't9', title: 'Pick again', card: decide.id });
+  store.updateCallout(answered.id, { answer: 'yes' });
+  assert.deepEqual(store.getCard(decide.id).tags, []);
+
+  // Tags come in order: needs_verification, then decision.
+  const both = store.createCard(todo, {
+    title: 'Both',
+    items: [{ text: 'User check', kind: 'human_check' }],
+  });
+  store.updateCard(both.id, { agent: 't9' });
+  store.addCallout({ kind: 'decision', agent: 't9', title: 'Choose', card: both.id });
+  assert.deepEqual(store.getCard(both.id).tags, ['needs_verification', 'decision']);
+  summary = store.getBoard(projectId).columns[0].cards.find((one) => one.id === both.id);
+  assert.deepEqual(summary.tags, ['needs_verification', 'decision']);
+});
+
+test('card history writes one event per change and none for a no-op', () => {
+  const store = openStore(':memory:');
+  try {
+    const board = store.createProject({ name: 'History' });
+    const [todo, doing, done] = board.columns.map((column) => column.id);
+    const card = store.createCard(todo, { title: 'Card' }, { actor: 't9' });
+    const history = (id = card.id) => store.getCard(id).events;
+    assert.deepEqual(
+      history(card.id).map((event) => [event.kind, event.actor, event.detail]),
+      [['created', 't9', null]],
+    );
+
+    // A patch that changes nothing writes no event and bumps no rev.
+    let rev = store.getRev();
+    store.updateCard(card.id, { title: 'Card', rev: 1 });
+    store.updateCard(card.id, { agent: null });
+    store.updateCard(card.id, { priority: null });
+    assert.equal(store.getRev(), rev);
+    assert.equal(history().length, 1);
+
+    // Title, priority, notes, callouts, features and item edits are not history.
+    store.updateCard(card.id, { title: 'Renamed', rev: 1 });
+    store.updateCard(card.id, { priority: 'high' });
+    store.addNote(card.id, { author: 't9', body: 'Note' });
+    store.addCallout({ kind: 'note', agent: 't9', title: 'FYI', card: card.id });
+    store.createFeature('HI', { slug: 'one-feature', title: 'One' });
+    store.updateCard(card.id, { features: ['one-feature'] });
+    let cardNow = store.addItems(card.id, {
+      items: [{ text: 'One' }, { text: 'Two' }],
+    });
+    const [first, second] = cardNow.items;
+    rev = store.getRev();
+    store.updateItem(first.id, { state: 'open' });
+    assert.equal(store.getRev(), rev);
+    store.updateItem(first.id, { text: 'One edited', kind: 'check' });
+    store.updateItem(first.id, { position: 1 });
+    store.updateItem(second.id, { text: 'Two edited' });
+    store.deleteItem(second.id);
+    assert.equal(history().length, 1);
+
+    // Item state changes write their event with the item number and text.
+    store.updateItem(first.id, { state: 'done', note: 'ok' }, { actor: 't9' });
+    assert.deepEqual(history().at(-1), {
+      ...history().at(-1),
+      kind: 'item_done',
+      actor: 't9',
+      detail: { item: first.id, text: 'One edited' },
+    });
+    rev = store.getRev();
+    store.updateItem(first.id, { state: 'done' });
+    assert.equal(store.getRev(), rev);
+    assert.equal(history().length, 2);
+    store.updateItem(first.id, { state: 'skipped', note: 'skip' }, { actor: 't9' });
+    assert.equal(history().at(-1).kind, 'item_skipped');
+    store.updateItem(first.id, { state: 'open' }, { actor: 't9' });
+    assert.equal(history().at(-1).kind, 'item_reopened');
+    assert.deepEqual(history().at(-1).detail, { item: first.id, text: 'One edited' });
+
+    // Agent changes: claimed, released then claimed, released.
+    store.updateCard(card.id, { agent: 't9' }, { actor: 'user' });
+    assert.deepEqual(
+      [history().at(-1).kind, history().at(-1).actor, history().at(-1).detail],
+      ['claimed', 'user', { agent: 't9' }],
+    );
+    store.updateCard(card.id, { agent: 't10' }, { actor: 'user' });
+    assert.deepEqual(
+      history().slice(-2).map((event) => [event.kind, event.detail]),
+      [
+        ['released', { agent: 't9' }],
+        ['claimed', { agent: 't10' }],
+      ],
+    );
+    store.updateCard(card.id, { agent: null }, { actor: 'user' });
+    assert.deepEqual(
+      [history().at(-1).kind, history().at(-1).detail],
+      ['released', { agent: 't10' }],
+    );
+
+    // Archiving with an agent writes released and archived; restoring writes restored.
+    store.updateCard(card.id, { agent: 't9' });
+    store.updateCard(card.id, { archived: true }, { actor: 'user' });
+    assert.deepEqual(
+      history().slice(-2).map((event) => event.kind).sort(),
+      ['archived', 'released'],
+    );
+    assert.equal(history().at(-1).actor, 'user');
+    store.updateCard(card.id, { archived: false }, { actor: 'user' });
+    assert.equal(history().at(-1).kind, 'restored');
+    assert.equal(history().at(-1).detail, null);
+
+    // Moving to another column writes moved; moving within one does not.
+    store.updateCard(card.id, { agent: null });
+    store.moveCard(card.id, { column_id: doing }, { actor: 'user' });
+    assert.deepEqual(
+      [history().at(-1).kind, history().at(-1).actor, history().at(-1).detail],
+      ['moved', 'user', { from: 'To do', to: 'In progress' }],
+    );
+    const other = store.createCard(doing, { title: 'Other' });
+    const countBefore = history().length;
+    store.moveCard(card.id, { column_id: doing, position: 1 });
+    assert.equal(history().length, countBefore);
+
+    // Deleting a column with move_to writes moved for each of its cards,
+    // archived ones included.
+    store.updateCard(other.id, { archived: true });
+    store.deleteColumn(doing, { moveTo: done, actor: 'user' });
+    assert.deepEqual(
+      [history().at(-1).kind, history().at(-1).actor, history().at(-1).detail],
+      ['moved', 'user', { from: 'In progress', to: 'Done' }],
+    );
+    assert.deepEqual(
+      [history(other.id).at(-1).kind, history(other.id).at(-1).actor, history(other.id).at(-1).detail],
+      ['moved', 'user', { from: 'In progress', to: 'Done' }],
+    );
+
+    // Default actor is null.
+    const noActor = store.createCard(todo, { title: 'No actor' });
+    assert.equal(history(noActor.id)[0].kind, 'created');
+    assert.equal(history(noActor.id)[0].actor, null);
+    store.updateCard(noActor.id, { agent: 't9' });
+    assert.equal(history(noActor.id).at(-1).kind, 'claimed');
+    assert.equal(history(noActor.id).at(-1).actor, null);
+  } finally {
+    store.close();
+  }
 });

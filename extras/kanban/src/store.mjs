@@ -31,12 +31,18 @@ import {
   featureSlug,
   featureTitle,
   featureSlugs,
+  itemText,
+  itemNote,
+  itemKind,
+  itemState,
+  itemsList,
 } from './validate.mjs';
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 const MAX_FEATURES_PER_PROJECT = 200;
 const MAX_FEATURES_PER_CARD = 10;
+const MAX_ITEMS_PER_CARD = 50;
 const STALE_MS = 7 * 24 * 60 * 60 * 1000;
 
 const SCHEMA_SQL = `
@@ -117,7 +123,28 @@ CREATE TABLE IF NOT EXISTS card_features (
   feature_id INTEGER NOT NULL REFERENCES features(id) ON DELETE CASCADE,
   PRIMARY KEY (card_id, feature_id)
 );
+CREATE TABLE IF NOT EXISTS card_items (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  card_id  TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  kind     TEXT NOT NULL,
+  text     TEXT NOT NULL,
+  state    TEXT NOT NULL DEFAULT 'open',
+  note     TEXT,
+  done_by  TEXT,
+  done_at  INTEGER
+);
+CREATE TABLE IF NOT EXISTS card_events (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  card_id    TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL,
+  actor      TEXT,
+  detail     TEXT,
+  created_at INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS cards_by_column ON cards(column_id, position);
+CREATE INDEX IF NOT EXISTS card_items_by_card ON card_items(card_id, position);
+CREATE INDEX IF NOT EXISTS card_events_by_card ON card_events(card_id, id);
 CREATE INDEX IF NOT EXISTS notes_by_card ON notes(card_id, id);
 CREATE INDEX IF NOT EXISTS links_by_target ON links(to_card);
 CREATE INDEX IF NOT EXISTS callouts_by_agent ON callouts(agent, id);
@@ -152,10 +179,22 @@ const UPGRADE_TO_6_SQL = `
 UPDATE meta SET value = '6' WHERE key = 'schema_version';
 `;
 
+// Version 6 had no checklist items or card history. SCHEMA_SQL makes the
+// card_items and card_events tables and their indexes; nothing else changes.
+const UPGRADE_TO_7_SQL = `
+UPDATE meta SET value = '7' WHERE key = 'schema_version';
+`;
+
 const CARD_SUMMARY_SELECT = `
   SELECT c.id, c.project_id, c.column_id, c.position, c.title, c.agent, c.rev,
          c.archived_at, c.updated_at, c.description, c.priority,
-         (SELECT COUNT(*) FROM notes n WHERE n.card_id = c.id) AS note_count
+         (SELECT COUNT(*) FROM notes n WHERE n.card_id = c.id) AS note_count,
+         (SELECT COUNT(*) FROM card_items i WHERE i.card_id = c.id) AS item_total,
+         (SELECT COUNT(*) FROM card_items i WHERE i.card_id = c.id AND i.state IN ('done', 'skipped')) AS item_done,
+         (SELECT COUNT(*) FROM card_items i WHERE i.card_id = c.id AND i.kind = 'human_check' AND i.state = 'open') AS human_check_open,
+         (SELECT COUNT(*) FROM card_items i WHERE i.card_id = c.id AND i.kind IN ('todo', 'check') AND i.state = 'open') AS agent_check_open,
+         (c.agent IS NOT NULL OR EXISTS (SELECT 1 FROM card_events e WHERE e.card_id = c.id AND e.kind = 'claimed')) AS held_by_agent,
+         EXISTS (SELECT 1 FROM callouts cl WHERE cl.card_id = c.id AND cl.kind = 'decision' AND cl.closed_at IS NULL) AS open_decision
   FROM cards c
 `;
 
@@ -242,6 +281,36 @@ function calloutFromRow(row) {
   };
 }
 
+function itemFromRow(row) {
+  return {
+    id: row.id,
+    position: row.position,
+    kind: row.kind,
+    text: row.text,
+    state: row.state,
+    note: row.note,
+    done_by: row.done_by,
+    done_at: row.done_at,
+  };
+}
+
+function eventFromRow(row) {
+  return {
+    id: row.id,
+    kind: row.kind,
+    actor: row.actor,
+    detail: row.detail === null ? null : JSON.parse(row.detail),
+    created_at: row.created_at,
+  };
+}
+
+function tagsFromParts({ humanOpen, agentOpen, held, openDecision }) {
+  const tags = [];
+  if (humanOpen && !agentOpen && held) tags.push('needs_verification');
+  if (openDecision) tags.push('decision');
+  return tags;
+}
+
 function cardSummaryFromRow(row, features = []) {
   return {
     id: row.id,
@@ -256,6 +325,13 @@ function cardSummaryFromRow(row, features = []) {
     has_description: row.description.length > 0,
     priority: priorityFromRow(row),
     features,
+    items: { done: row.item_done, total: row.item_total },
+    tags: tagsFromParts({
+      humanOpen: row.human_check_open > 0,
+      agentOpen: row.agent_check_open > 0,
+      held: Boolean(row.held_by_agent),
+      openDecision: Boolean(row.open_decision),
+    }),
   };
 }
 
@@ -355,6 +431,7 @@ export function openStore(dbPath) {
       if (oldVersion === 3) db.exec(UPGRADE_TO_4_SQL);
       if (oldVersion === 3 || oldVersion === 4) db.exec(UPGRADE_TO_5_SQL);
       if (oldVersion >= 3 && oldVersion <= 5) db.exec(UPGRADE_TO_6_SQL);
+      if (oldVersion >= 3 && oldVersion <= 6) db.exec(UPGRADE_TO_7_SQL);
       if (oldVersion !== null && oldVersion < SCHEMA_VERSION) {
         db.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(
           String(SCHEMA_VERSION),
@@ -481,6 +558,54 @@ export function openStore(dbPath) {
     }
   }
 
+  function actorOf(options) {
+    return options && options.actor !== undefined ? options.actor : null;
+  }
+
+  function insertEvent(cardId, kind, actor, detail, ts) {
+    db.prepare(
+      'INSERT INTO card_events (card_id, kind, actor, detail, created_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(cardId, kind, actor === undefined ? null : actor, detail === null ? null : JSON.stringify(detail), ts);
+  }
+
+  function findItem(itemId) {
+    if (!Number.isInteger(itemId) || itemId < 1) {
+      throw new KanbanError('not_found', `Item ${itemId} was not found.`);
+    }
+    const row = db
+      .prepare(
+        `SELECT i.*, c.project_id, p.archived_at AS project_archived_at
+         FROM card_items i
+         JOIN cards c ON c.id = i.card_id
+         JOIN projects p ON p.id = c.project_id
+         WHERE i.id = ?`,
+      )
+      .get(itemId);
+    if (!row) throw new KanbanError('not_found', `Item ${itemId} was not found.`);
+    return row;
+  }
+
+  function assertItemProjectActive(item) {
+    if (item.project_archived_at !== null) {
+      throw new KanbanError(
+        'conflict',
+        `Project ${item.project_id} is archived. Unarchive it before changing it.`,
+      );
+    }
+  }
+
+  function cardItemIds(cardId) {
+    return db
+      .prepare('SELECT id FROM card_items WHERE card_id = ? ORDER BY position, id')
+      .all(cardId)
+      .map((row) => row.id);
+  }
+
+  function setItemPositions(ids) {
+    const update = db.prepare('UPDATE card_items SET position = ? WHERE id = ?');
+    ids.forEach((id, index) => update.run(index, id));
+  }
+
   function keyTaken(id) {
     return Boolean(db.prepare('SELECT 1 AS found FROM projects WHERE id = ?').get(id));
   }
@@ -517,6 +642,26 @@ export function openStore(dbPath) {
       .prepare('SELECT id, author, body, created_at FROM notes WHERE card_id = ? ORDER BY id ASC')
       .all(row.id)
       .map(noteFromRow);
+    const items = db
+      .prepare('SELECT * FROM card_items WHERE card_id = ? ORDER BY position, id')
+      .all(row.id)
+      .map(itemFromRow);
+    const events = db
+      .prepare('SELECT * FROM card_events WHERE card_id = ? ORDER BY id ASC')
+      .all(row.id)
+      .map(eventFromRow);
+    const callouts = db
+      .prepare('SELECT * FROM callouts WHERE card_id = ? ORDER BY id ASC')
+      .all(row.id)
+      .map(calloutFromRow);
+    const tags = tagsFromParts({
+      humanOpen: items.some((item) => item.kind === 'human_check' && item.state === 'open'),
+      agentOpen: items.some(
+        (item) => (item.kind === 'todo' || item.kind === 'check') && item.state === 'open',
+      ),
+      held: row.agent !== null || events.some((event) => event.kind === 'claimed'),
+      openDecision: callouts.some((callout) => callout.kind === 'decision' && callout.closed_at === null),
+    });
     return {
       id: row.id,
       column_id: row.column_id,
@@ -527,20 +672,20 @@ export function openStore(dbPath) {
       archived: row.archived_at !== null,
       updated_at: row.updated_at,
       has_description: row.description.length > 0,
+      priority: priorityFromRow(row),
+      features: cardFeatureSlugs(row.project_id).get(row.id) || [],
+      tags,
       project_id: row.project_id,
       description: row.description,
       created_at: row.created_at,
-      priority: priorityFromRow(row),
-      features: cardFeatureSlugs(row.project_id).get(row.id) || [],
       links: db
         .prepare('SELECT * FROM links WHERE from_card = ? OR to_card = ? ORDER BY id')
         .all(row.id, row.id)
         .map(linkFromRow),
       notes,
-      callouts: db
-        .prepare('SELECT * FROM callouts WHERE card_id = ? ORDER BY id ASC')
-        .all(row.id)
-        .map(calloutFromRow),
+      callouts,
+      items,
+      events,
     };
   }
 
@@ -940,13 +1085,14 @@ export function openStore(dbPath) {
       });
     },
 
-    deleteColumn(columnId, options = {}) {
+    deleteColumn(columnId, options = {}, actorOptions = {}) {
       const column = findColumn(columnId);
       assertProjectActive({
         id: column.project_id,
         archived_at: column.project_archived_at,
       });
       const moveTo = options.moveTo;
+      const actor = actorOptions.actor !== undefined ? actorOptions.actor : actorOf(options);
       if (moveTo !== undefined && moveTo !== null) positiveId(moveTo, 'move_to');
       mutation(() => {
         const columns = db
@@ -983,7 +1129,10 @@ export function openStore(dbPath) {
           const moveCardRow = db.prepare(
             'UPDATE cards SET column_id = ?, updated_at = ? WHERE id = ?',
           );
-          for (const card of cards) moveCardRow.run(target.id, ts, card.id);
+          for (const card of cards) {
+            moveCardRow.run(target.id, ts, card.id);
+            insertEvent(card.id, 'moved', actor, { from: column.name, to: target.name }, ts);
+          }
           setCardPositions([...targetActive, ...sourceActive]);
         }
         db.prepare('DELETE FROM columns WHERE id = ?').run(column.id);
@@ -994,9 +1143,9 @@ export function openStore(dbPath) {
       });
     },
 
-    createCard(columnId, input) {
+    createCard(columnId, input, options = {}) {
       if (!isPlainObject(input)) invalid('Request body must be a JSON object.');
-      checkFields(input, ['title', 'description', 'position', 'priority'], 'Card');
+      checkFields(input, ['title', 'description', 'position', 'priority', 'items'], 'Card');
       if (!('title' in input)) invalid('Card title is required.');
       const title = cardTitle(input.title);
       const description =
@@ -1004,11 +1153,13 @@ export function openStore(dbPath) {
       const position =
         input.position === undefined ? undefined : positionValue(input.position);
       const priority = input.priority === undefined ? null : priorityValue(input.priority);
+      const items = input.items === undefined ? [] : itemsList(input.items);
       const column = findColumn(columnId);
       assertProjectActive({
         id: column.project_id,
         archived_at: column.project_archived_at,
       });
+      const actor = actorOf(options);
       return mutation(() => {
         const project = findProject(column.project_id);
         const id = `${project.id}-${project.next_number}`;
@@ -1031,6 +1182,14 @@ export function openStore(dbPath) {
           priority === null ? null : PRIORITIES.indexOf(priority),
         );
         db.prepare('UPDATE projects SET next_number = next_number + 1 WHERE id = ?').run(project.id);
+        insertEvent(id, 'created', actor, null, ts);
+        if (items.length > 0) {
+          const insertItem = db.prepare(
+            `INSERT INTO card_items (card_id, position, kind, text, state, note, done_by, done_at)
+             VALUES (?, ?, ?, ?, 'open', NULL, NULL, NULL)`,
+          );
+          items.forEach((item, itemIndex) => insertItem.run(id, itemIndex, item.kind, item.text));
+        }
         existing.splice(index, 0, id);
         setCardPositions(existing);
         return { value: buildCard(id), changed: true };
@@ -1041,7 +1200,7 @@ export function openStore(dbPath) {
       return buildCard(cardId);
     },
 
-    updateCard(cardId, patch) {
+    updateCard(cardId, patch, options = {}) {
       if (!isPlainObject(patch)) invalid('Request body must be a JSON object.');
       checkFields(
         patch,
@@ -1169,11 +1328,19 @@ export function openStore(dbPath) {
           newPriority === null ? null : PRIORITIES.indexOf(newPriority),
           row.id,
         );
+        const actor = actorOf(options);
+        if (agentChanged) {
+          if (row.agent !== null) insertEvent(row.id, 'released', actor, { agent: row.agent }, ts);
+          if (finalAgent !== null) insertEvent(row.id, 'claimed', actor, { agent: finalAgent }, ts);
+        }
+        if (archiveChanged) {
+          insertEvent(row.id, requestedArchived ? 'archived' : 'restored', actor, null, ts);
+        }
         return { value: buildCard(row.id), changed: true };
       });
     },
 
-    moveCard(cardId, input) {
+    moveCard(cardId, input, options = {}) {
       if (!isPlainObject(input)) invalid('Request body must be a JSON object.');
       checkFields(input, ['column_id', 'position'], 'Move');
       if (!('column_id' in input)) invalid('column_id is required.');
@@ -1192,6 +1359,8 @@ export function openStore(dbPath) {
       if (target.project_id !== row.project_id) {
         invalid(`Column ${target.id} belongs to another project.`);
       }
+      const fromColumn = findColumn(row.column_id);
+      const actor = actorOf(options);
       return mutation(() => {
         const source = unarchivedCardIds(row.column_id);
         if (target.id === row.column_id) {
@@ -1206,6 +1375,7 @@ export function openStore(dbPath) {
           db.prepare('UPDATE cards SET updated_at = ? WHERE id = ?').run(now(), row.id);
           return { value: buildCard(row.id), changed: true };
         }
+        const ts = now();
         const targetList = unarchivedCardIds(target.id);
         const newSource = source.filter((id) => id !== row.id);
         setCardPositions(newSource);
@@ -1213,10 +1383,11 @@ export function openStore(dbPath) {
         targetList.splice(index, 0, row.id);
         db.prepare('UPDATE cards SET column_id = ?, updated_at = ? WHERE id = ?').run(
           target.id,
-          now(),
+          ts,
           row.id,
         );
         setCardPositions(targetList);
+        insertEvent(row.id, 'moved', actor, { from: fromColumn.name, to: target.name }, ts);
         return { value: buildCard(row.id), changed: true };
       });
     },
@@ -1357,6 +1528,121 @@ export function openStore(dbPath) {
       assertProjectActive({ id: row.project_id, archived_at: row.project_archived_at });
       mutation(() => {
         db.prepare('DELETE FROM features WHERE id = ?').run(row.id);
+        return { value: undefined, changed: true };
+      });
+    },
+
+    addItems(cardId, input, options = {}) {
+      if (!isPlainObject(input)) invalid('Request body must be a JSON object.');
+      checkFields(input, ['items'], 'Items');
+      const items = itemsList(input.items);
+      const row = findCard(cardId);
+      assertCardProjectActive(row);
+      return mutation(() => {
+        const ids = cardItemIds(row.id);
+        if (ids.length + items.length > MAX_ITEMS_PER_CARD) {
+          invalid(`A card can have at most ${MAX_ITEMS_PER_CARD} checklist items.`);
+        }
+        const ts = now();
+        const insert = db.prepare(
+          `INSERT INTO card_items (card_id, position, kind, text, state, note, done_by, done_at)
+           VALUES (?, ?, ?, ?, 'open', NULL, NULL, NULL)`,
+        );
+        items.forEach((item, index) => insert.run(row.id, ids.length + index, item.kind, item.text));
+        db.prepare('UPDATE cards SET updated_at = ? WHERE id = ?').run(ts, row.id);
+        return { value: buildCard(row.id), changed: true };
+      });
+    },
+
+    updateItem(itemId, patch, options = {}) {
+      if (!isPlainObject(patch)) invalid('Request body must be a JSON object.');
+      checkFields(patch, ['text', 'kind', 'state', 'note', 'position'], 'Item patch');
+      if (Object.keys(patch).length === 0) invalid('Item patch cannot be empty.');
+      const row = findItem(itemId);
+      assertItemProjectActive(row);
+      const hasText = 'text' in patch;
+      const hasKind = 'kind' in patch;
+      const hasState = 'state' in patch;
+      const hasNote = 'note' in patch;
+      const hasPosition = 'position' in patch;
+      const newText = hasText ? itemText(patch.text) : row.text;
+      const newKind = hasKind ? itemKind(patch.kind) : row.kind;
+      const newState = hasState ? itemState(patch.state) : row.state;
+      const requestedNote = hasNote ? itemNote(patch.note) : undefined;
+      const newPosition = hasPosition ? positionValue(patch.position) : undefined;
+      const actor = actorOf(options);
+      return mutation(() => {
+        const ts = now();
+        const stateChanged = newState !== row.state;
+        let newNote = hasNote ? requestedNote : row.note;
+        let newDoneBy = row.done_by;
+        let newDoneAt = row.done_at;
+        if (stateChanged) {
+          if (newState === 'open') {
+            newNote = null;
+            newDoneBy = null;
+            newDoneAt = null;
+          } else {
+            newDoneBy = actor;
+            newDoneAt = ts;
+          }
+        }
+        const textChanged = newText !== row.text;
+        const kindChanged = newKind !== row.kind;
+        const noteChanged = newNote !== row.note;
+        const doneByChanged = newDoneBy !== row.done_by;
+        const doneAtChanged = newDoneAt !== row.done_at;
+        let order = null;
+        let orderChanged = false;
+        let resultingPosition = row.position;
+        if (hasPosition) {
+          const original = cardItemIds(row.card_id);
+          const without = original.filter((id) => id !== row.id);
+          const index = Math.min(newPosition, without.length);
+          without.splice(index, 0, row.id);
+          orderChanged = without.some((id, i) => id !== original[i]);
+          if (orderChanged) {
+            order = without;
+            resultingPosition = index;
+          }
+        }
+        const changed =
+          textChanged ||
+          kindChanged ||
+          noteChanged ||
+          stateChanged ||
+          doneByChanged ||
+          doneAtChanged ||
+          orderChanged;
+        if (!changed) return { value: buildCard(row.card_id), changed: false };
+        db.prepare(
+          `UPDATE card_items
+           SET text = ?, kind = ?, state = ?, note = ?, done_by = ?, done_at = ?, position = ?
+           WHERE id = ?`,
+        ).run(newText, newKind, newState, newNote, newDoneBy, newDoneAt, resultingPosition, row.id);
+        if (orderChanged) setItemPositions(order);
+        db.prepare('UPDATE cards SET updated_at = ? WHERE id = ?').run(ts, row.card_id);
+        if (stateChanged) {
+          const kind =
+            newState === 'done'
+              ? 'item_done'
+              : newState === 'skipped'
+                ? 'item_skipped'
+                : 'item_reopened';
+          insertEvent(row.card_id, kind, actor, { item: row.id, text: newText }, ts);
+        }
+        return { value: buildCard(row.card_id), changed: true };
+      });
+    },
+
+    deleteItem(itemId) {
+      const row = findItem(itemId);
+      assertItemProjectActive(row);
+      mutation(() => {
+        const ts = now();
+        db.prepare('DELETE FROM card_items WHERE id = ?').run(row.id);
+        setItemPositions(cardItemIds(row.card_id));
+        db.prepare('UPDATE cards SET updated_at = ? WHERE id = ?').run(ts, row.card_id);
         return { value: undefined, changed: true };
       });
     },

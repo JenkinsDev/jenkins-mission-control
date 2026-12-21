@@ -106,6 +106,44 @@ test('feature routes build the contract paths and bodies', async () => {
   ]);
 });
 
+test('checklist item routes build the contract paths and bodies', async () => {
+  const calls: { method: string; path: string; body: unknown }[] = [];
+  const api = createKanbanApi(async (method, path, body) => {
+    calls.push({ method, path, body });
+    return { status: method === 'DELETE' ? 204 : 200, body: null } as KanbanResponse;
+  });
+  await api.addItems('MC-69', [
+    { text: 'Add the item routes' },
+    { text: 'Tick an item on the phone', kind: 'human_check' },
+  ]);
+  await api.updateItem(41, { state: 'done', note: 'Tests pass' });
+  await api.updateItem(41, { state: 'open' });
+  await api.updateItem(41, { text: 'Renamed', kind: 'check', position: 0 });
+  assert.equal(await api.deleteItem(41), null);
+  assert.deepEqual(
+    calls.map((call) => `${call.method} ${call.path}`),
+    [
+      'POST /cards/MC-69/items',
+      'PATCH /items/41',
+      'PATCH /items/41',
+      'PATCH /items/41',
+      'DELETE /items/41',
+    ],
+  );
+  assert.deepEqual(calls.map((call) => call.body), [
+    {
+      items: [
+        { text: 'Add the item routes' },
+        { text: 'Tick an item on the phone', kind: 'human_check' },
+      ],
+    },
+    { state: 'done', note: 'Tests pass' },
+    { state: 'open' },
+    { text: 'Renamed', kind: 'check', position: 0 },
+    undefined,
+  ]);
+});
+
 test('error answers carry the server code and message', async () => {
   const api = createKanbanApi(async () => ({
     status: 409,

@@ -36,6 +36,49 @@ export interface Note {
   created_at: number;
 }
 
+export type ItemKind = 'todo' | 'check' | 'human_check';
+
+export type ItemState = 'open' | 'done' | 'skipped';
+
+export interface Item {
+  id: number;
+  position: number;
+  kind: ItemKind;
+  text: string;
+  state: ItemState;
+  note: string | null;
+  done_by: string | null;
+  done_at: number | null;
+}
+
+export interface ItemCount {
+  done: number;
+  total: number;
+}
+
+export interface ItemInput {
+  text: string;
+  kind?: ItemKind;
+}
+
+export interface ItemPatch {
+  text?: string;
+  kind?: ItemKind;
+  state?: ItemState;
+  note?: string | null;
+  position?: number;
+}
+
+export interface Event {
+  id: number;
+  kind: string;
+  actor: string | null;
+  detail: Record<string, unknown> | null;
+  created_at: number;
+}
+
+export type CardTag = 'needs_verification' | 'decision';
+
 export interface CardSummary {
   id: string;
   column_id: number;
@@ -49,14 +92,22 @@ export interface CardSummary {
   has_description: boolean;
   /** Slugs of its unarchived features. Missing from a server without features. */
   features?: string[];
+  /** Checklist progress. Missing from a server without checklists. */
+  items?: ItemCount;
+  /** Server tags. Missing from a server without tags. */
+  tags?: CardTag[];
 }
 
-export interface Card extends Omit<CardSummary, 'notes'> {
+export interface Card extends Omit<CardSummary, 'notes' | 'items'> {
   project_id: string;
   description: string;
   created_at: number;
   links: Link[];
   notes: Note[];
+  /** Checklist items in position order. Missing from a server without checklists. */
+  items?: Item[];
+  /** Card history, oldest first. Missing from a server without history. */
+  events?: Event[];
 }
 
 export type FeatureState = 'no_cards' | 'nothing_left' | 'stale' | 'active';

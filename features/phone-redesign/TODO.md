@@ -88,7 +88,7 @@
 - [ ] Review every diff against the mock; full type check and tests
 - [x] Links in callouts and questions (phone, by rd-home; desktop Inbox not checked yet): markdown links, file paths and local html links open the File or Web screen like in the chat (asked mid-build; sent to rd-home); check the desktop Inbox does the same
 - [ ] Decide on the old Inbox, Spaces and Usage screens
-- [ ] Docs: phone app pages and the callouts path through kanban.request
+- [x] Docs: phone app pages and the callouts path through kanban.request (`docs/phone-app.md`, MC-38)
 - [ ] User checks it on the phone after a native rebuild (Skia)
 - [ ] Callouts: the states round 26 doesn't show (five open from one agent, question plus decisions, offline queue, block in the chat)
 - [ ] Callouts round: decisions and notes in all the states in `notes/callouts.md`

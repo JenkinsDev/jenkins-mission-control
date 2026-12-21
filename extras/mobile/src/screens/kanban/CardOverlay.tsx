@@ -26,6 +26,7 @@ import { Confirm, Icon, Sheet, curves, fontFamilies, rd } from '../../ui/index';
 import { useCountOverlay } from '../../ui/page';
 import { useSheetDrag } from '../../ui/useSheetDrag';
 import { cardAgent, type CardAgent } from './agent.ts';
+import { useCardExtras } from './CardExtras';
 import { CardFeaturesSheet } from './CardFeaturesSheet';
 import { FeatureRow, SheetButton } from './FeatureParts';
 import { featuresOfCard } from './features.ts';
@@ -224,6 +225,17 @@ export function CardOverlay({
   const editingNote = notes.find((note) => note.id === data.editingNoteId) ?? null;
   const canEdit = online && data.canEdit;
   const editing = data.editing && data.edit !== null;
+  const extras = useCardExtras({
+    card: detail,
+    canEdit,
+    busy: data.busy,
+    error: data.actionError,
+    now,
+    onClearError: data.clearActionError,
+    onAddItem: data.addItem,
+    onSetItemState: data.setItemState,
+    onRemoveItem: data.removeItem,
+  });
 
   const archive = useCallback(async () => {
     setMenuOpen(false);
@@ -275,6 +287,8 @@ export function CardOverlay({
         ) : (
           <Text style={styles.ct}>{detail?.title ?? card.title}</Text>
         )}
+
+        {extras.top}
 
         <Crow label="Column">
           <Segments
@@ -424,6 +438,7 @@ export function CardOverlay({
             onMenu={setNoteMenu}
           />
         </Crow>
+        {extras.historyRow}
       </ScrollView>
 
       {menuOpen ? (
@@ -528,6 +543,8 @@ export function CardOverlay({
         onConfirm={() => void remove()}
         onCancel={() => setConfirmDelete(false)}
       />
+
+      {extras.sheets}
     </Animated.View>
   );
 }

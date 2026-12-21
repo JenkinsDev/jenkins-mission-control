@@ -804,3 +804,216 @@ test('feature routes and features on boards and cards', async (t) => {
   res = await api(base, 'GET', '/cards/FT-1');
   assert.deepEqual(res.data.features, []);
 });
+
+test('item routes, REST actors and the item summary and tag shapes', async (t) => {
+  const { base } = await startHttp(t);
+  let res = await api(base, 'POST', '/projects', { json: { name: 'Checklist' } });
+  const board = res.data;
+  const projectId = board.project.id;
+  const todo = board.columns[0].id;
+  const doing = board.columns[1].id;
+
+  res = await api(base, 'POST', `/columns/${todo}/cards`, {
+    json: {
+      title: 'With items',
+      items: [
+        { text: 'Step one' },
+        { text: 'Run tests', kind: 'check' },
+        { text: 'Phone check', kind: 'human_check' },
+      ],
+    },
+  });
+  assert.equal(res.status, 201);
+  const card = res.data;
+  assert.deepEqual(
+    card.items.map((item) => [item.position, item.kind, item.state, item.note, item.done_by, item.done_at]),
+    [
+      [0, 'todo', 'open', null, null, null],
+      [1, 'check', 'open', null, null, null],
+      [2, 'human_check', 'open', null, null, null],
+    ],
+  );
+  assert.deepEqual(
+    card.events.map((event) => [event.kind, event.actor, event.detail]),
+    [['created', 'user', null]],
+  );
+  assert.deepEqual(card.tags, []);
+  const [step, check, human] = card.items;
+
+  res = await api(base, 'GET', `/projects/${projectId}`);
+  let summary = res.data.columns[0].cards[0];
+  assert.deepEqual(summary.items, { done: 0, total: 3 });
+  assert.deepEqual(summary.tags, []);
+
+  res = await api(base, 'POST', `/cards/${card.id}/items`, {
+    json: { items: [{ text: 'One more' }] },
+  });
+  assert.equal(res.status, 201);
+  assert.equal(res.data.items.length, 4);
+  assert.equal(res.data.events.length, 1);
+  const extra = res.data.items[3];
+  assert.equal(extra.position, 3);
+
+  res = await api(base, 'PATCH', `/items/${check.id}`, {
+    json: { state: 'done', note: 'node --test' },
+  });
+  assert.equal(res.status, 200);
+  const checkItem = res.data.items.find((item) => item.id === check.id);
+  assert.equal(checkItem.state, 'done');
+  assert.equal(checkItem.note, 'node --test');
+  assert.equal(checkItem.done_by, 'user');
+  assert.equal(typeof checkItem.done_at, 'number');
+  assert.deepEqual(
+    [res.data.events.at(-1).kind, res.data.events.at(-1).actor, res.data.events.at(-1).detail],
+    ['item_done', 'user', { item: check.id, text: 'Run tests' }],
+  );
+
+  // Over REST a note is optional for skipping.
+  res = await api(base, 'PATCH', `/items/${step.id}`, { json: { state: 'skipped' } });
+  assert.equal(res.status, 200);
+  let stepItem = res.data.items.find((item) => item.id === step.id);
+  assert.equal(stepItem.state, 'skipped');
+  assert.equal(stepItem.note, null);
+  assert.equal(stepItem.done_by, 'user');
+  assert.deepEqual(res.data.events.at(-1).detail, { item: step.id, text: 'Step one' });
+  assert.equal(res.data.events.at(-1).kind, 'item_skipped');
+  res = await api(base, 'PATCH', `/items/${extra.id}`, { json: { state: 'skipped' } });
+  assert.equal(res.status, 200);
+
+  // With only the human check open and an agent set, the tag appears.
+  res = await api(base, 'PATCH', `/cards/${card.id}`, { json: { agent: 't9' } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.data.tags, ['needs_verification']);
+  assert.deepEqual(
+    [res.data.events.at(-1).kind, res.data.events.at(-1).actor, res.data.events.at(-1).detail],
+    ['claimed', 'user', { agent: 't9' }],
+  );
+  res = await api(base, 'GET', `/projects/${projectId}`);
+  summary = res.data.columns[0].cards[0];
+  assert.deepEqual(summary.items, { done: 3, total: 4 });
+  assert.deepEqual(summary.tags, ['needs_verification']);
+
+  // A decision callout adds the decision tag until it closes.
+  res = await api(base, 'POST', '/callouts', {
+    json: { kind: 'decision', agent: 't9', title: 'Pick one', card: card.id },
+  });
+  const decision = res.data;
+  res = await api(base, 'GET', `/cards/${card.id}`);
+  assert.deepEqual(res.data.tags, ['needs_verification', 'decision']);
+  await api(base, 'PATCH', `/callouts/${decision.id}`, { json: { closed: true } });
+  res = await api(base, 'GET', `/projects/${projectId}`);
+  assert.deepEqual(res.data.columns[0].cards[0].tags, ['needs_verification']);
+
+  // Reopening clears the note and closing fields, and writes its event.
+  res = await api(base, 'PATCH', `/items/${check.id}`, { json: { state: 'open' } });
+  assert.equal(res.status, 200);
+  const reopened = res.data.items.find((item) => item.id === check.id);
+  assert.equal(reopened.state, 'open');
+  assert.equal(reopened.note, null);
+  assert.equal(reopened.done_by, null);
+  assert.equal(reopened.done_at, null);
+  assert.deepEqual(
+    [res.data.events.at(-1).kind, res.data.events.at(-1).actor, res.data.events.at(-1).detail],
+    ['item_reopened', 'user', { item: check.id, text: 'Run tests' }],
+  );
+  assert.deepEqual(res.data.tags, []);
+
+  // Editing and moving an item keeps done_by and adds no event.
+  const eventCount = res.data.events.length;
+  res = await api(base, 'PATCH', `/items/${extra.id}`, {
+    json: { text: 'Extra edited', kind: 'check', position: 0 },
+  });
+  assert.equal(res.status, 200);
+  assert.deepEqual(
+    res.data.items.map((item) => [item.id, item.position]),
+    [
+      [extra.id, 0],
+      [step.id, 1],
+      [check.id, 2],
+      [human.id, 3],
+    ],
+  );
+  const moved = res.data.items.find((item) => item.id === extra.id);
+  assert.equal(moved.text, 'Extra edited');
+  assert.equal(moved.kind, 'check');
+  assert.equal(moved.state, 'skipped');
+  assert.equal(moved.done_by, 'user');
+  assert.equal(res.data.events.length, eventCount);
+
+  // A patch that changes nothing bumps no rev.
+  const revNoop = (await api(base, 'GET', '/health')).data.rev;
+  res = await api(base, 'PATCH', `/items/${check.id}`, { json: { state: 'open' } });
+  assert.equal(res.status, 200);
+  assert.equal((await api(base, 'GET', '/health')).data.rev, revNoop);
+  assert.equal(res.data.events.length, eventCount);
+
+  // Refusals and schema rules on the item routes.
+  res = await api(base, 'PATCH', '/items/9999', { json: { state: 'done' } });
+  assert.equal(res.status, 404);
+  assert.equal(res.data.error.code, 'not_found');
+  assert.equal(res.data.error.message, 'Item 9999 was not found.');
+  res = await api(base, 'PATCH', `/items/${human.id}`, { json: { state: 'bad' } });
+  assert.equal(res.status, 400);
+  assert.equal(res.data.error.message, 'Item state must be open, done or skipped.');
+  res = await api(base, 'PATCH', `/items/${human.id}`, { json: {} });
+  assert.equal(res.status, 400);
+  res = await api(base, 'PATCH', `/items/${human.id}`, { json: { extra: 1 } });
+  assert.equal(res.status, 400);
+  res = await api(base, 'POST', `/cards/${card.id}/items`, { json: { items: [] } });
+  assert.equal(res.status, 400);
+  assert.equal(res.data.error.message, 'Items must be a list of 1 to 50 items, each with a text.');
+  res = await api(base, 'POST', `/cards/${card.id}/items`, { json: { items: [{ text: 'x', extra: 1 }] } });
+  assert.equal(res.status, 400);
+  res = await api(base, 'POST', `/cards/${card.id}/items`, {
+    json: { items: Array.from({ length: 47 }, (_, i) => ({ text: `too many ${i}` })) },
+  });
+  assert.equal(res.status, 400);
+  assert.equal(res.data.error.message, 'A card can have at most 50 checklist items.');
+  res = await api(base, 'GET', `/cards/${card.id}/items`);
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get('allow'), 'POST');
+  res = await api(base, 'GET', `/items/${human.id}`);
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get('allow'), 'PATCH, DELETE');
+
+  // Delete renumbers the rest, then unknown item is not found.
+  res = await api(base, 'DELETE', `/items/${human.id}`);
+  assert.equal(res.status, 204);
+  assert.equal(res.raw, '');
+  res = await api(base, 'GET', `/cards/${card.id}`);
+  assert.deepEqual(res.data.items.map((item) => [item.position, item.id]), [
+    [0, extra.id],
+    [1, step.id],
+    [2, check.id],
+  ]);
+  res = await api(base, 'DELETE', `/items/${human.id}`);
+  assert.equal(res.status, 404);
+
+  // Move and archive events over REST carry actor user.
+  res = await api(base, 'POST', `/cards/${card.id}/move`, { json: { column_id: doing } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(
+    [res.data.events.at(-1).kind, res.data.events.at(-1).actor, res.data.events.at(-1).detail],
+    ['moved', 'user', { from: 'To do', to: 'In progress' }],
+  );
+  res = await api(base, 'PATCH', `/cards/${card.id}`, { json: { archived: true } });
+  assert.equal(res.status, 200);
+  const archiveKinds = res.data.events.slice(-2).map((event) => event.kind).sort();
+  assert.deepEqual(archiveKinds, ['archived', 'released']);
+  assert.equal(res.data.events.at(-1).actor, 'user');
+  res = await api(base, 'PATCH', `/cards/${card.id}`, { json: { archived: false } });
+  assert.equal(res.data.events.at(-1).kind, 'restored');
+  assert.equal(res.data.events.at(-1).actor, 'user');
+
+  // Deleting a column with move_to writes moved for its cards with actor user.
+  const extraCard = await api(base, 'POST', `/columns/${doing}/cards`, { json: { title: 'Moved' } });
+  res = await api(base, 'DELETE', `/columns/${doing}?move_to=${todo}`);
+  assert.equal(res.status, 204);
+  res = await api(base, 'GET', `/cards/${projectId}-2`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(
+    [res.data.events.at(-1).kind, res.data.events.at(-1).actor, res.data.events.at(-1).detail],
+    ['moved', 'user', { from: 'In progress', to: 'To do' }],
+  );
+  assert.equal(extraCard.status, 201);
+});

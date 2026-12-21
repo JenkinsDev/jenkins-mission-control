@@ -1,11 +1,14 @@
 import { KanbanError } from './errors.mjs';
-import { formatBoard, formatCard, formatOpenDecisions, formatProjects } from './format.mjs';
+import { formatBoard, formatCard, formatChecklist, formatOpenDecisions, formatProjects } from './format.mjs';
 import {
   agentValue,
   cardTitle,
   description as descriptionValue,
   invalid,
   isPlainObject,
+  itemNote,
+  itemState,
+  itemsList,
   noteAuthor,
   noteBody,
   PRIORITIES,
@@ -14,7 +17,7 @@ import {
 } from './validate.mjs';
 
 export const INSTRUCTIONS =
-  "Kanban boards for this machine's projects. Cards are named like MC-12. When you work from a card, call start_card before you begin and finish_card when the work is done, giving your $HC_TERMINAL_ID as the agent. Add a note with add_note when you are blocked. Check \"Waiting on\" in the card for cards that should be finished first. When the user needs to know something or has to decide something and you are carrying on, post it with post_callout. When you make a features/<slug>/ folder, record it with create_feature and give its cards that slug.";
+  "Kanban boards for this machine's projects. Cards are named like MC-12. When you work from a card, call start_card before you begin and finish_card when the work is done, giving your $HC_TERMINAL_ID as the agent. Add a note with add_note when you are blocked. Check \"Waiting on\" in the card for cards that should be finished first. When the user needs to know something or has to decide something and you are carrying on, post it with post_callout. When you make a features/<slug>/ folder, record it with create_feature and give its cards that slug. Give a card its steps and checks as items when you create it, and tick each one with check_item as you go: finish_card is refused while any item is open.";
 
 const SUPPORTED_PROTOCOL_VERSIONS = [
   '2025-11-25',
@@ -45,6 +48,24 @@ const CARD_FEATURES = {
   type: 'array',
   items: { type: 'string' },
   description: 'Slugs of features in the same project the card belongs to, up to 10.',
+};
+const ITEM_KIND = {
+  type: 'string',
+  enum: ['todo', 'check', 'human_check'],
+  description: 'todo for a step of the work, check for an agent verification, human_check for a check the user does.',
+};
+const ITEMS_INPUT = {
+  type: 'array',
+  description: 'Checklist items in order, 1 to 50.',
+  items: {
+    type: 'object',
+    properties: {
+      text: { type: 'string', description: 'What the item is.' },
+      kind: ITEM_KIND,
+    },
+    required: ['text'],
+    additionalProperties: false,
+  },
 };
 
 function finishedFeatureLine(slug) {
@@ -122,9 +143,9 @@ function checkWork(store, args) {
   return { card, board, agent, column };
 }
 
-function moveIfNeeded(store, card, column) {
+function moveIfNeeded(store, card, column, actor) {
   if (!column || column.id === card.column_id) return null;
-  store.moveCard(card.id, { column_id: column.id });
+  store.moveCard(card.id, { column_id: column.id }, { actor });
   return `moved to ${column.name}`;
 }
 
@@ -132,7 +153,7 @@ function moveIfNeeded(store, card, column) {
 function checkNewCard(store, item, index, board) {
   const where = `cards[${index + 1}]`;
   if (!isPlainObject(item)) invalid(`${where} must be an object.`);
-  const allowed = new Set(['title', 'description', 'priority', 'column', 'needs', 'features']);
+  const allowed = new Set(['title', 'description', 'priority', 'column', 'needs', 'features', 'items']);
   for (const key of Object.keys(item)) {
     if (!allowed.has(key)) invalid(`Unknown field "${key}" in ${where}.`);
   }
@@ -164,6 +185,10 @@ function checkNewCard(store, item, index, board) {
   }
   const features =
     item.features === undefined ? null : store.checkCardFeatures(board.project.id, item.features);
+  if (item.items !== undefined) {
+    itemsList(item.items);
+    input.items = item.items;
+  }
   return { input, column, needs, features };
 }
 
@@ -237,6 +262,7 @@ export const TOOLS = [
         description: { type: 'string', description: 'Card description.' },
         priority: { type: 'string', enum: PRIORITIES, description: 'Card priority.' },
         features: CARD_FEATURES,
+        items: ITEMS_INPUT,
       },
       required: ['project', 'title'],
       additionalProperties: false,
@@ -253,6 +279,7 @@ export const TOOLS = [
       const input = { title: args.title };
       if (args.description !== undefined) input.description = args.description;
       if (args.priority !== undefined) input.priority = args.priority;
+      if (args.items !== undefined) input.items = args.items;
       if (args.features !== undefined) store.checkCardFeatures(board.project.id, args.features);
       const card = store.createCard(column.id, input);
       if (args.features !== undefined) store.updateCard(card.id, { features: args.features });
@@ -282,6 +309,7 @@ export const TOOLS = [
                 description: 'Cards this one waits on: an existing card id, or the 1-based position of an earlier card in this list.',
               },
               features: CARD_FEATURES,
+              items: ITEMS_INPUT,
             },
             required: ['title'],
             additionalProperties: false,
@@ -331,6 +359,78 @@ export const TOOLS = [
         throw new KanbanError(err.code, `Created ${created.join(', ')}. Then: ${err.message}`);
       }
       return lines.join('\n');
+    },
+  },
+  {
+    name: 'add_items',
+    description: "Add checklist items to the end of a card's list.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        card: CARD_ID,
+        items: ITEMS_INPUT,
+      },
+      required: ['card', 'items'],
+      additionalProperties: false,
+    },
+    handler(store, args) {
+      const card = store.addItems(args.card, { items: args.items });
+      const count = args.items.length;
+      const noun = count === 1 ? 'item' : 'items';
+      return `Added ${count} ${noun} to ${card.id}.\n\n${formatChecklist(card.items)}`;
+    },
+  },
+  {
+    name: 'check_item',
+    description: "Tick, skip or reopen one checklist item of a card. Tick a human check only when the user told you to do it.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        card: CARD_ID,
+        item: { type: 'integer', description: 'The item number.' },
+        agent: AGENT,
+        state: {
+          type: 'string',
+          enum: ['done', 'skipped', 'open'],
+          description: 'done when left out, skipped, or open to reopen it.',
+        },
+        note: { type: 'string', description: 'How it was verified, or why it is skipped.' },
+      },
+      required: ['card', 'item', 'agent'],
+      additionalProperties: false,
+    },
+    handler(store, args) {
+      const agent = agentValue(args.agent);
+      if (agent.length === 0) invalid('Agent cannot be empty.');
+      noteAuthor(agent);
+      const state = args.state === undefined ? 'done' : itemState(args.state);
+      const card = store.getCard(args.card);
+      const item = card.items.find((entry) => entry.id === args.item);
+      if (!item) {
+        throw new KanbanError('not_found', `Item ${args.item} was not found on ${card.id}.`);
+      }
+      const note = args.note === undefined ? undefined : itemNote(args.note);
+      const lineFor = (shownCard) => {
+        const total = shownCard.items.length;
+        const done = shownCard.items.filter((entry) => entry.state !== 'open').length;
+        const phrase = state === 'done' ? 'is done.' : state === 'skipped' ? 'is skipped.' : 'is open again.';
+        return `${shownCard.id} item ${item.id} ${phrase} ${done} of ${total} done.`;
+      };
+      if (item.state === state) return lineFor(card);
+      if (state === 'skipped' && (note === undefined || note === null)) {
+        invalid(`Say why item ${item.id} is skipped in note.`);
+      }
+      if (
+        state === 'done' &&
+        (item.kind === 'check' || item.kind === 'human_check') &&
+        (note === undefined || note === null)
+      ) {
+        invalid(`Item ${item.id} is a check. Say how you verified it in note.`);
+      }
+      const patch = { state };
+      if (state !== 'open' && note !== undefined) patch.note = note;
+      const updated = store.updateItem(item.id, patch, { actor: agent });
+      return lineFor(updated);
     },
   },
   {
@@ -413,7 +513,7 @@ export const TOOLS = [
       additionalProperties: false,
     },
     handler(store, args) {
-      const card = store.updateCard(args.card, { agent: args.agent });
+      const card = store.updateCard(args.card, { agent: args.agent }, { actor: args.agent });
       return card.agent ? `${card.id} is claimed by ${card.agent}.` : `${card.id} has no agent.`;
     },
   },
@@ -451,9 +551,9 @@ export const TOOLS = [
       const { card, board, agent, column } = checkWork(store, args);
       const target =
         column || board.columns.find((item) => item.name.toLowerCase() === 'in progress');
-      store.updateCard(card.id, { agent });
+      store.updateCard(card.id, { agent }, { actor: agent });
       const steps = [`claimed by ${agent}`];
-      const moved = moveIfNeeded(store, card, target);
+      const moved = moveIfNeeded(store, card, target, agent);
       if (moved) steps.push(moved);
       store.addNote(card.id, { author: agent, body: args.note });
       steps.push('note added');
@@ -480,12 +580,28 @@ export const TOOLS = [
       if (!target) {
         invalid(`Project ${board.project.id} has no done column. Name one with column.`);
       }
+      const openItems = card.items.filter((item) => item.state === 'open');
+      if (openItems.length > 0) {
+        const ids = openItems.map((item) => item.id).join(', ');
+        const onlyHuman = openItems.every((item) => item.kind === 'human_check');
+        if (onlyHuman) {
+          throw new KanbanError(
+            'conflict',
+            `${card.id} can't be finished: it waits for the user's checks (${ids}). Add a note saying what to look at, and release the card with release_card. Tick them yourself only if the user told you to.`,
+          );
+        }
+        const count = openItems.length === 1 ? '1 item is open' : `${openItems.length} items are open`;
+        throw new KanbanError(
+          'conflict',
+          `${card.id} can't be finished: ${count} (${ids}). Tick each one with check_item, or skip it with a reason, then call finish_card again.`,
+        );
+      }
       store.addNote(card.id, { author: agent, body: args.note });
       const steps = ['note added'];
-      const moved = moveIfNeeded(store, card, target);
+      const moved = moveIfNeeded(store, card, target, agent);
       if (moved) steps.push(moved);
       if (card.agent) {
-        store.updateCard(card.id, { agent: null });
+        store.updateCard(card.id, { agent: null }, { actor: agent });
         steps.push('released');
       }
       const head = `Finished ${card.id}: ${steps.join(', ')}.`;

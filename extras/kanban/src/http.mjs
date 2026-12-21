@@ -334,7 +334,7 @@ export function createHttpServer(store, { version, log = () => {} } = {}) {
             }
             moveTo = Number(moveRaw);
           }
-          store.deleteColumn(id, { moveTo });
+          store.deleteColumn(id, { moveTo, actor: 'user' });
           send(204);
           return;
         }
@@ -345,7 +345,7 @@ export function createHttpServer(store, { version, log = () => {} } = {}) {
       if (match) {
         if (method !== 'POST') return methodNotAllowed('POST');
         const id = parseNumericId(decodeSegment(match[1]), 'Column');
-        send(201, store.createCard(id, body()));
+        send(201, store.createCard(id, body(), { actor: 'user' }));
         return;
       }
 
@@ -357,7 +357,7 @@ export function createHttpServer(store, { version, log = () => {} } = {}) {
           return;
         }
         if (method === 'PATCH') {
-          send(200, store.updateCard(id, body()));
+          send(200, store.updateCard(id, body(), { actor: 'user' }));
           return;
         }
         if (method === 'DELETE') {
@@ -372,7 +372,7 @@ export function createHttpServer(store, { version, log = () => {} } = {}) {
       if (match) {
         if (method !== 'POST') return methodNotAllowed('POST');
         const id = decodeSegment(match[1]);
-        send(200, store.moveCard(id, body()));
+        send(200, store.moveCard(id, body(), { actor: 'user' }));
         return;
       }
 
@@ -381,6 +381,27 @@ export function createHttpServer(store, { version, log = () => {} } = {}) {
         if (method !== 'POST') return methodNotAllowed('POST');
         const id = decodeSegment(match[1]);
         send(201, store.addNote(id, body()));
+        return;
+      }
+
+      match = url.pathname.match(/^\/cards\/([^/]+)\/items$/);
+      if (match) {
+        if (method !== 'POST') return methodNotAllowed('POST');
+        const id = decodeSegment(match[1]);
+        send(201, store.addItems(id, body(), { actor: 'user' }));
+        return;
+      }
+
+      match = url.pathname.match(/^\/items\/([^/]+)$/);
+      if (match) {
+        if (method !== 'PATCH' && method !== 'DELETE') return methodNotAllowed('PATCH, DELETE');
+        const id = parseNumericId(decodeSegment(match[1]), 'Item');
+        if (method === 'PATCH') {
+          send(200, store.updateItem(id, body(), { actor: 'user' }));
+          return;
+        }
+        store.deleteItem(id);
+        send(204);
         return;
       }
 

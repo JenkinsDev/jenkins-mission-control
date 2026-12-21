@@ -30,7 +30,7 @@ The server never deletes or recreates a database. It refuses to start on a
 file that isn't a database or that a newer version wrote. When it opens a
 database from an older version it first saves a copy as
 `kanban.db.v<version>-<time>` in the same folder, then upgrades it. The
-current version is 6. A server from before the upgrade can't open
+current version is 7. A server from before the upgrade can't open
 the upgraded file.
 
 - A project's id is its key, such as `MC`. It is made from the name and
@@ -75,6 +75,36 @@ features; deleting and restoring are done in the views. Herdr and the phone
 show a count on each card, a Features list with New, Archive and Restore,
 and a filter to one feature's cards.
 
+## Checklists, tags and history
+A card can hold a checklist of up to 50 items. Each item is one of three
+kinds: a to-do is a step of the work, a check is a verification step the
+agent performs, and a human check is a verification step for you. A card
+needs no items, and checks are optional. An item is open, done or skipped.
+
+`finish_card` is refused while any item is open, your checks included, so
+a card is never finished while it still needs verification. An agent ticks
+its items with `check_item`. Ticking a check needs a note that says how it
+was verified, and skipping any item needs a reason. Both stay on the card.
+When only your checks are left, the refusal tells the agent to add a note
+on what to look at and release the card. You tick your checks in Herdr or
+on the phone, or tell an agent to do them. The server never moves a card to
+Done by itself: you drag it, or an agent finishes it.
+
+The server works out two tags for each card. Nobody sets them.
+- **Needs verification:** one of your checks is open, every to-do and
+  agent check is closed, and an agent has held the card.
+- **Decision:** the card has an open decision callout. A decision doesn't
+  move the card.
+
+Every card keeps a history: created, moved to another column, claimed,
+released, archived, restored, and each item ticked, skipped or reopened,
+with the time and who did it. Changes from the views are recorded as you.
+Cards made before schema 7 start with an empty history.
+
+Herdr and the phone show the count and the tags on each card, the
+checklist and the history on the open card, and find cards by tag in
+search.
+
 ## Callouts
 A callout is a message an agent posts to you and then carries on. A note is
 something you should know, and it is unread until it is marked read. A
@@ -111,9 +141,10 @@ Tools: `list_projects`, `get_board`, `get_card`, `create_card`,
 `create_cards`, `update_card`, `move_card`, `add_note`, `claim_card`,
 `release_card`, `start_card`, `finish_card`, `set_priority`, `link_cards`,
 `unlink_cards`, `archive_card`, `post_callout`, `close_callout`,
-`create_feature`, `archive_feature`, `set_card_features`. Agents can't
-delete anything, can't restore features, and can't create or change
-projects and columns. Those are done in the view.
+`create_feature`, `archive_feature`, `set_card_features`, `add_items`,
+`check_item`. Agents can't delete anything, can't restore features, can't
+edit or remove a checklist item, and can't create or change projects and
+columns. Those are done in the view.
 
 - `start_card` claims a card, moves it to In progress and adds a note in one
   call, then shows the card. `finish_card` adds a note, moves the card to
@@ -134,6 +165,10 @@ projects and columns. Those are done in the view.
   finishes a feature's last open card, its reply tells the agent to propose
   a close-out of the feature's folder and then archive the feature. Cards
   dragged to Done in a view get no such line; the views show the state.
+- `create_card` and `create_cards` take `items`, and `add_items` adds more
+  to a card. `check_item` ticks, skips or reopens one item by its number.
+  `get_card` shows the checklist with each item's number. `finish_card` is
+  refused while an item is open and names the open ones.
 - Replies are short markdown, not JSON. `get_board` leaves out the cards in
   done columns unless it is called with `done: true`. Writes answer with one
   line. The REST API that Herdr and the phone use still answers with JSON.

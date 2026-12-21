@@ -65,3 +65,6 @@ export const updateFeature = (id, patch) => request("PATCH", `/features/${enc(id
 export const addNote = (cardId, author, body) => request("POST", `/cards/${enc(cardId)}/notes`, { author, body });
 export const updateNote = (id, body) => request("PATCH", `/notes/${enc(id)}`, { body });
 export const deleteNote = (id) => request("DELETE", `/notes/${enc(id)}`);
+export const addItems = (cardId, items) => request("POST", `/cards/${enc(cardId)}/items`, { items });
+export const updateItem = (itemId, patch) => request("PATCH", `/items/${enc(itemId)}`, patch);
+export const deleteItem = (itemId) => request("DELETE", `/items/${enc(itemId)}`);

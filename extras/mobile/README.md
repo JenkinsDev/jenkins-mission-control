@@ -1,6 +1,6 @@
 # Mission Control mobile
 
-Expo SDK 58 Android app, TypeScript, package `com.jenkins.missioncontrol`.
+Expo SDK 58 Android app, TypeScript, package `us.jenkinsdev.missioncontrol`.
 `src/core/` is the data layer, `src/ui/` the shared pieces, and the rest is
 the test app and its native modules, `modules/t3-terminal` and
 `modules/t3-composer-editor` copied from pingdotgg/t3code (MIT, T3 Tools Inc.).

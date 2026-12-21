@@ -232,6 +232,36 @@ test('kanban pass-through allows only REST routes with localhost Host and no Ori
     assert.equal(noteRequest.headers['content-type'], 'application/json');
     assert.deepEqual(JSON.parse(noteRequest.body), { author: 'me', body: 'hi' });
 
+    const itemsAdded = await client.request('kanban.request', {
+      method: 'POST',
+      path: '/cards/MC-1/items',
+      body: { items: [{ text: 'Check the bridge' }] },
+    });
+    assert.equal(itemsAdded.status, 200);
+    assert.deepEqual(itemsAdded.body.body, { items: [{ text: 'Check the bridge' }] });
+    const itemPatched = await client.request('kanban.request', {
+      method: 'PATCH',
+      path: '/items/9',
+      body: { state: 'done' },
+    });
+    assert.equal(itemPatched.status, 200);
+    assert.deepEqual(itemPatched.body.body, { state: 'done' });
+    const itemRemoved = await client.request('kanban.request', {
+      method: 'DELETE',
+      path: '/items/9',
+    });
+    assert.deepEqual(itemRemoved, { status: 204, body: null });
+    const itemRequests = [
+      fake.requests.find((r) => r.method === 'POST' && r.url === '/cards/MC-1/items'),
+      fake.requests.find((r) => r.method === 'PATCH' && r.url === '/items/9'),
+      fake.requests.find((r) => r.method === 'DELETE' && r.url === '/items/9'),
+    ];
+    for (const capture of itemRequests) {
+      assert.ok(capture);
+      assert.equal(capture.headers.host, `127.0.0.1:${fake.port}`);
+      assert.equal(capture.headers.origin, undefined);
+    }
+
     const callouts = await client.request('kanban.request', {
       method: 'GET',
       path: '/callouts?limit=50',
@@ -278,6 +308,9 @@ test('kanban pass-through allows only REST routes with localhost Host and no Ori
       { method: 'POST', path: '/features' },
       { method: 'GET', path: '/projects/MC/features' },
       { method: 'DELETE', path: '/features/4?force=1' },
+      { method: 'GET', path: '/cards/MC-1/items' },
+      { method: 'POST', path: '/items/9' },
+      { method: 'GET', path: '/items/9' },
     ]) {
       await assert.rejects(
         client.request('kanban.request', attempt),

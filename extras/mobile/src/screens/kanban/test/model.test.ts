@@ -156,3 +156,10 @@ test('the brief follows the desktop message exactly', () => {
     'The card is on the mc-kanban MCP server. Begin with start_card, giving your $HC_TERMINAL_ID as the agent and a note on what you will do. It claims the card, moves it to In progress and shows it to you. If you get blocked, say why with add_note. When the work is done, call finish_card with a note on what you did. It moves the card to Done and releases it.',
   ].join('\n\n'));
 });
+
+test('search also matches a card by its tag labels', () => {
+  const card = { title: 'Desktop card', id: 'MC-67', tags: ['needs_verification' as const] };
+  assert.equal(cardMatches(card, 'needs verif', null), true);
+  assert.equal(cardMatches(card, 'decision', null), false);
+  assert.equal(cardMatches({ title: 'Desktop card', id: 'MC-67' }, 'needs verif', null), false);
+});

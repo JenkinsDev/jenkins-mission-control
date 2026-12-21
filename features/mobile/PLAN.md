@@ -45,7 +45,8 @@ What we learned from T3 Code is in [notes/t3code.md](notes/t3code.md).
 - **Two locks on the bridge**: the user's own Tailscale login, and a token
   from pairing. Anyone past both has a shell on the machine.
 - **Notifications carry no content.** Firebase wakes the phone, which fetches
-  the details over Tailscale. Needs the user's approval before setup.
+  the details over Tailscale. Approved on 2026-12-21; the plan is in
+  [../phone-notifications/PLAN.md](../phone-notifications/PLAN.md).
 
 - **Look: Valley.** The night valley picture fills the screen behind dark
   panels, and the last lines of the live terminal sit above the message box.

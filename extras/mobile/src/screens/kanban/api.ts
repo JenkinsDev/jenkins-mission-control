@@ -8,6 +8,8 @@ import type {
   ColumnPatch,
   Feature,
   FeaturePatch,
+  ItemInput,
+  ItemPatch,
   Link,
   Note,
   Priority,
@@ -114,6 +116,11 @@ export function createKanbanApi(request: KanbanRequest) {
     updateNote: (id: number, body: string) =>
       call<Note>('PATCH', `/notes/${enc(String(id))}`, { body }),
     deleteNote: (id: number) => call<null>('DELETE', `/notes/${enc(String(id))}`),
+    addItems: (cardId: string, items: ItemInput[]) =>
+      call<Card>('POST', `/cards/${enc(cardId)}/items`, { items }),
+    updateItem: (id: number, patch: ItemPatch) =>
+      call<Card>('PATCH', `/items/${enc(String(id))}`, patch),
+    deleteItem: (id: number) => call<null>('DELETE', `/items/${enc(String(id))}`),
     setPriority: (cardId: string, priority: Priority | null) =>
       call<Card>('PATCH', `/cards/${enc(cardId)}`, { priority }),
     archiveCard: (cardId: string) =>

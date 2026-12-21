@@ -119,7 +119,8 @@ desktop its size back. Revoking a device ends its open connections.
 | `file.read` | `{terminal, path}` | `{path, name, text, size, truncated}` |
 | `web.open` | `{port, path?}` | `{url}` |
 
-`kanban.request` forwards only the kanban server's board routes, its callout routes
+`kanban.request` forwards only the kanban server's board routes, its checklist item routes
+(`POST /cards/:id/items`, `PATCH /items/:id`, `DELETE /items/:id`), its callout routes
 (`GET /callouts`, `PATCH /callouts/:id`, `POST /callouts/read`) and its feature routes
 (`POST /projects/:id/features`, `PATCH /features/:id`, `DELETE /features/:id`); anything
 else is refused.
@@ -308,6 +309,10 @@ Plain TypeScript with the socket, storage and clock passed in. It runs under
   unauthorised. On return to the foreground it probes the socket, opens a second
   after 150 ms without an answer, and keeps whichever answers first. Backoff from
   250 ms to 30 s with jitter. A dead machine never delays another.
+- `callouts`: one record per machine, loaded and changed through
+  `kanban.request` (`GET /callouts`, `PATCH /callouts/:id`). It reloads when a
+  machine's kanban `rev` changes and every 30 s. How the phone uses it is in
+  [docs/phone-app.md](../phone-app.md#how-callouts-reach-the-phone).
 - `inbox`: merges every machine. Sections Needs you, Finished, Working, Idle, as
   in `extras/herdr-app/mods/hd-inbox/main.js`, with helpers under their lead. A
   terminal is identified by environment id plus address. Keeps the last known

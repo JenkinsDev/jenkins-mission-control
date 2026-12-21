@@ -196,6 +196,47 @@ export function featureSlugs(value) {
   return [...new Set(value.map(featureSlug))];
 }
 
+export function itemText(value) {
+  const text = singleLine(string(value, 'Item text').trim(), 'Item text');
+  if (text.length < 1 || text.length > 300) invalid('Item text must be 1 to 300 characters.');
+  return text;
+}
+
+export function itemNote(value) {
+  if (value === null) return null;
+  const text = string(value, 'Item note').trimEnd();
+  if (text.length > 2000) invalid('Item note can be at most 2000 characters.');
+  return text.length === 0 ? null : text;
+}
+
+export function itemKind(value) {
+  if (value !== 'todo' && value !== 'check' && value !== 'human_check') {
+    invalid('Item kind must be todo, check or human_check.');
+  }
+  return value;
+}
+
+export function itemState(value) {
+  if (value !== 'open' && value !== 'done' && value !== 'skipped') {
+    invalid('Item state must be open, done or skipped.');
+  }
+  return value;
+}
+
+// A list of new checklist items. Each object has a text and an optional kind.
+export function itemsList(value) {
+  const message = 'Items must be a list of 1 to 50 items, each with a text.';
+  if (!Array.isArray(value) || value.length < 1 || value.length > 50) invalid(message);
+  return value.map((item) => {
+    if (!isPlainObject(item) || typeof item.text !== 'string') invalid(message);
+    checkFields(item, ['text', 'kind'], 'Item');
+    return {
+      text: itemText(item.text),
+      kind: item.kind === undefined ? 'todo' : itemKind(item.kind),
+    };
+  });
+}
+
 export function positiveId(value, field) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
     invalid(`${field} must be a positive integer.`);

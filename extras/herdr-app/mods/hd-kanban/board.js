@@ -23,6 +23,7 @@ import { featuresButton, filterChip, featureFields, resetFields, readFields, lay
 import { openMenu, deliverPick } from "./menu.js";
 import { sky } from "./sky.js";
 import { startAgentOn } from "./agent.js";
+import { countText, tagLabel } from "./items.js";
 
 const wait = (cx, ms) => new Promise((resolve) => cx.timer.after(ms, () => resolve()));
 const plus = () => svg("mods/workspace-chrome/plus.svg").size(14);
@@ -48,6 +49,8 @@ const cardSummary = (c) => ({
   updated_at: c.updated_at,
   has_description: c.description !== undefined ? Boolean(c.description) : Boolean(c.has_description),
   features: c.features ?? [],
+  items: c.items ?? { done: 0, total: 0 },
+  tags: c.tags ?? [],
 });
 
 // What the board showed last. Herdr starts this mod fresh on every layout
@@ -1034,6 +1037,11 @@ export class Board {
       meta.push(div().flex_none().child("·"));
       meta.push(div().flex_none().child(`${card.notes} ${card.notes === 1 ? "note" : "notes"}`));
     }
+    const count = countText(card.items);
+    if (count) {
+      meta.push(div().flex_none().child("·"));
+      meta.push(h_flex().id(`card-items-${card.id}`).flex_none().items_center().child(count));
+    }
     if (card.agent) {
       meta.push(div().flex_none().child("·"));
       const term = liveTerminal(card.agent);
@@ -1055,10 +1063,19 @@ export class Board {
         .on_click((_e, cx) => { cx.stop_propagation(); this.featureMenu(card, cx); })
         .child(layers()).child(String(features.length)));
     }
+    // Both tags mean the card waits on the user, so both take the needs-you
+    // colour, as on the phone.
+    const tags = (card.tags ?? []).map((tag) => {
+      const color = t.blocked;
+      return h_flex().id(`card-tag-${card.id}-${tag}`).h(18).px(6).flex_none().items_center().rounded(4)
+        .bg(color + "1f").border(1).border_color(color + "80").text_size(10.5).text_color(color)
+        .child(tagLabel(tag));
+    });
     return v_flex().px(12).py(10).gap(6)
       .child(div().text_size(13).text_color(t.foreground).line_height("18px")
         .whitespace_normal().max_h(54).overflow_hidden().child(card.title))
       .child(h_flex().min_w(0).gap(6).items_center().text_size(12).text_color(t.dim).children(meta))
+      .when(tags.length > 0, (el) => el.child(h_flex().min_w(0).gap(4).items_center().flex_wrap().children(tags)))
       .when(line !== null, (el) => el.child(line));
   }
 
@@ -1316,7 +1333,7 @@ export class Board {
   searchView(t) {
     const query = (this.searchState.value() ?? "").trim();
     const name = this.board?.project?.name ?? "";
-    if (!query) return this.searchHint(t, `Search ${name} by title, card number or agent.`);
+    if (!query) return this.searchHint(t, `Search ${name} by title, card number, agent or tag.`);
     const groups = searchBoard(this.board.columns, query, (card) => {
       const term = card.agent ? liveTerminal(card.agent) : null;
       return term ? (term.name || card.agent) : "";

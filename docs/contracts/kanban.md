@@ -44,7 +44,7 @@ bumps the global `rev` in the same transaction.
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
--- rows: schema_version = '6', rev = '0'
+-- rows: schema_version = '7', rev = '0'
 
 CREATE TABLE projects (
   id          TEXT PRIMARY KEY,           -- the key, e.g. 'MC'
@@ -119,7 +119,28 @@ CREATE TABLE card_features (
   feature_id INTEGER NOT NULL REFERENCES features(id) ON DELETE CASCADE,
   PRIMARY KEY (card_id, feature_id)
 );
+CREATE TABLE card_items (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  card_id  TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,              -- dense, from 0, within the card
+  kind     TEXT NOT NULL,                 -- 'todo', 'check' or 'human_check'
+  text     TEXT NOT NULL,
+  state    TEXT NOT NULL DEFAULT 'open',  -- 'open', 'done' or 'skipped'
+  note     TEXT,                          -- how it was verified, or why it was skipped
+  done_by  TEXT,                          -- who closed it: an agent address or 'user'
+  done_at  INTEGER
+);
+CREATE TABLE card_events (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  card_id    TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL,
+  actor      TEXT,                        -- an agent address, 'user', or NULL
+  detail     TEXT,                        -- a JSON object, or NULL
+  created_at INTEGER NOT NULL
+);
 CREATE INDEX cards_by_column ON cards(column_id, position);
+CREATE INDEX card_items_by_card ON card_items(card_id, position);
+CREATE INDEX card_events_by_card ON card_events(card_id, id);
 CREATE INDEX notes_by_card ON notes(card_id, id);
 CREATE INDEX links_by_target ON links(to_card);
 CREATE INDEX callouts_by_agent ON callouts(agent, id);
@@ -145,6 +166,11 @@ every existing row.
 A version 5 database is copied to `kanban.db.v5-<ms>` and then upgraded in
 one transaction. Version 6 adds the `features` and `card_features` tables
 and the `card_features_by_feature` index. No existing row changes.
+
+A version 6 database is copied to `kanban.db.v6-<ms>` and then upgraded in
+one transaction. Version 7 adds the `card_items` and `card_events` tables
+and their two indexes. No existing row changes, and existing cards start
+with no items and no events.
 
 If `schema_version` is higher than this code knows, refuse to start with a
 clear message and leave the file alone. If the file is not a database or
@@ -236,6 +262,49 @@ database that exists.
   notes' `created_at`, or null when it has no cards. Adding a note doesn't
   change a card's `updated_at`, which is why notes are read too.
 
+- **A checklist item** belongs to one card. Its `kind` says who closes it:
+  a `todo` is a step of the work, a `check` is a verification step the
+  agent performs, and a `human_check` is a verification step for the user.
+  A card needs no items, and checks of both kinds are optional. Its `state`
+  is `open`, `done` or `skipped`.
+- Items keep dense positions from 0 within their card. New items go to the
+  end in the order given. Deleting or moving one renumbers the rest in the
+  same transaction.
+- Closing an item (`done` or `skipped`) sets `done_by` and `done_at`.
+  Setting it back to `open` clears `note`, `done_by` and `done_at`. A
+  change that leaves the state as it was keeps `done_by` and `done_at`.
+- Item changes need no card `rev` and don't bump it. They change the
+  card's `updated_at`. They are refused in an archived project like any
+  other mutation, and allowed on an archived card, as notes are.
+- Over REST a note on an item is always optional, because the user is the
+  one ticking. The MCP tool `check_item` asks agents for one (see Tools).
+- A card's `items` count is `{ done, total }`, where `done` counts the
+  items that are `done` or `skipped`.
+- **Tags** are worked out by the server for every card, in this order.
+  Nobody sets them.
+  - `needs_verification`: at least one `human_check` is open, no `todo` or
+    `check` is open, and an agent has held the card: its `agent` is set now
+    or it has a `claimed` event.
+  - `decision`: the card has a decision callout that is not closed.
+- **History.** Every change below writes one `card_events` row in the same
+  transaction as the change. A patch that changes nothing writes none.
+
+  | Event `kind` | When | `detail` |
+  |---|---|---|
+  | `created` | the card is created | null |
+  | `moved` | the card goes to another column (a new place in the same column is not an event) | `{ "from": "<column name>", "to": "<column name>" }` |
+  | `claimed` | `agent` changes to a value | `{ "agent": "t9" }` |
+  | `released` | `agent` changes to null, an archive that clears it included | `{ "agent": "t9" }` |
+  | `archived`, `restored` | the card is archived or unarchived | null |
+  | `item_done`, `item_skipped`, `item_reopened` | an item's state changes to `done`, `skipped` or `open` | `{ "item": 41, "text": "<item text>" }` |
+
+  An agent change from one agent to another writes `released` for the old
+  one and then `claimed` for the new one. Deleting a column with `move_to`
+  writes `moved` for each of its cards. `actor` is `user` for every REST
+  call. For an MCP tool it is the tool's `agent` argument (`author` on
+  `add_note` is not an actor), and null when the tool has none. Events are
+  never edited or deleted, except with their card.
+
 ### Limits
 Strings are trimmed before the check, except description, note body,
 callout body and callout answer, which only lose trailing whitespace.
@@ -260,6 +329,10 @@ callout body and callout answer, which only lose trailing whitespace.
 | feature title | 1 to 200 characters, no line breaks |
 | features per project | 200, archived ones included |
 | features per card | 10 unarchived |
+| item text | 1 to 300 characters, no line breaks |
+| item note | up to 2000 characters, or null; only trailing whitespace is trimmed, and an empty note is stored as null |
+| item kind | `todo`, `check` or `human_check`; `todo` when left out |
+| items per card | 50 |
 | request body | 256 KiB |
 
 Unknown fields in a request body are `invalid`. Wrong types are `invalid`.
@@ -270,8 +343,8 @@ Every failure is `KanbanError` with one of these codes:
 | Code | HTTP | Meaning |
 |---|---|---|
 | `invalid` | 400 | the input breaks a rule above |
-| `not_found` | 404 | no such project, column, card, note, callout, feature or route |
-| `conflict` | 409 | stale `rev`, taken key, name or slug, non-empty column, archived project or feature, answer to a closed decision |
+| `not_found` | 404 | no such project, column, card, note, callout, feature, item or route |
+| `conflict` | 409 | stale `rev`, taken key, name or slug, non-empty column, archived project or feature, answer to a closed decision, `finish_card` on a card with open items |
 | `too_large` | 413 | request body over the limit |
 | `forbidden` | 403 | request guard refused it |
 | `internal` | 500 | anything unexpected; the message is generic, the detail goes to stderr |
@@ -294,6 +367,19 @@ The feature messages:
 | features not a list of strings | `invalid` | `Card features must be a list of feature slugs.` |
 | unknown feature id | `not_found` | `Feature 7 was not found.` |
 
+The item messages:
+
+| Case | Code | Message |
+|---|---|---|
+| 51st item on a card | `invalid` | `A card can have at most 50 checklist items.` |
+| `items` not a list of 1 to 50 objects | `invalid` | `Items must be a list of 1 to 50 items, each with a text.` |
+| unknown kind | `invalid` | `Item kind must be todo, check or human_check.` |
+| unknown state | `invalid` | `Item state must be open, done or skipped.` |
+| unknown item id | `not_found` | `Item 41 was not found.` |
+| `check_item` with an item of another card | `not_found` | `Item 41 was not found on MC-3.` |
+| `check_item` closes a `check` or `human_check` as `done` without a note | `invalid` | `Item 41 is a check. Say how you verified it in note.` |
+| `check_item` skips an item without a note | `invalid` | `Say why item 41 is skipped in note.` |
+
 ## REST
 JSON in and out, `content-type: application/json; charset=utf-8`.
 
@@ -312,12 +398,19 @@ JSON in and out, `content-type: application/json; charset=utf-8`.
 Project  { id, name, folder, archived, created_at, updated_at }
 Column   { id, name, position, done }
 Link     { id, kind, from, to }
-CardSummary { id, column_id, position, title, agent, rev, notes, archived, updated_at, priority, features }
+CardSummary { id, column_id, position, title, agent, rev, notes, archived, updated_at, priority, features, items, tags }
              notes is the count; has_description: boolean is included too;
-             features is the slugs of its unarchived features, by slug
-Card     CardSummary without `notes` count, plus { project_id, description, created_at,
-         links: [Link], notes: [Note], callouts: [Callout] }   (oldest first in both lists)
+             features is the slugs of its unarchived features, by slug;
+             items is { done, total }, both 0 on a card without items;
+             tags is a list holding `needs_verification` and `decision` when they apply, else []
+Card     CardSummary without the `notes` and `items` counts, plus { project_id, description, created_at,
+         links: [Link], notes: [Note], callouts: [Callout], items: [Item], events: [Event] }
+         (notes, callouts and events oldest first; items in position order)
 Note     { id, author, body, created_at }
+Item     { id, position, kind, text, state, note, done_by, done_at }
+           note, done_by and done_at are null until set
+Event    { id, kind, actor, detail, created_at }
+           actor is a string or null; detail is an object or null
 Feature  { id, slug, title, archived, state, cards, open, last_activity, created_at, updated_at }
            state is no_cards, nothing_left, stale or active; cards is the ids of its
            unarchived cards in board order; open is how many of those are not in a
@@ -350,12 +443,15 @@ Board    { project: Project, columns: [Column & { cards: [CardSummary] }], links
 | `POST /projects/:id/columns` | `{ name }` | 201 `Column` |
 | `PATCH /columns/:id` | `{ name?, position?, done? }` | `Column` |
 | `DELETE /columns/:id?move_to=<column id>` | | 204 |
-| `POST /columns/:id/cards` | `{ title, description?, position?, priority? }` | 201 `Card` |
+| `POST /columns/:id/cards` | `{ title, description?, position?, priority?, items? }` | 201 `Card` |
 | `GET /cards/:id` | | `Card` |
 | `PATCH /cards/:id` | `{ title?, description?, rev?, agent?, archived?, priority?, features? }` | `Card` |
 | `POST /cards/:id/move` | `{ column_id, position? }` | `Card` |
 | `DELETE /cards/:id` | | 204 |
 | `POST /cards/:id/notes` | `{ author, body }` | 201 `Note` |
+| `POST /cards/:id/items` | `{ items: [{ text, kind? }] }` | 201 `Card` |
+| `PATCH /items/:id` | `{ text?, kind?, state?, note?, position? }` | `Card` |
+| `DELETE /items/:id` | | 204 |
 | `POST /links` | `{ kind, from, to }` | 201 `Link` |
 | `DELETE /links/:id` | | 204 |
 | `POST /projects/:id/features` | `{ slug, title }` | 201 `Feature` |
@@ -381,6 +477,16 @@ Board    { project: Project, columns: [Column & { cards: [CardSummary] }], links
 - `PATCH /features/:id` with `archived: false` restores a feature. A patch
   that changes nothing still answers 200 and doesn't bump the rev. Renaming
   or archiving changes the feature's `updated_at`.
+- `items` on `POST /columns/:id/cards` is a list like the one
+  `POST /cards/:id/items` takes. It is checked before the card is created.
+- `POST /cards/:id/items` adds 1 to 50 items to the end of the card's list.
+  Every item is checked before any is added, and a list that would take the
+  card past 50 adds none.
+- `PATCH /items/:id` answers with the item's whole card. `state: "done"` or
+  `"skipped"` closes the item with `done_by: "user"`. `note` is a string or
+  null. `position` moves the item within its card, with the same rules as
+  a card's position. A patch that changes nothing still answers 200 and
+  doesn't bump the rev.
 - An unknown `card` in `POST /callouts` or in `?card=` is `not_found`. A
   `limit` or `pending` that isn't as described is `invalid`.
 - Project ids in paths are matched without case (`mc` finds `MC`), and so
@@ -417,7 +523,9 @@ as the agent. Add a note with add_note when you are blocked. Check
 "Waiting on" in the card for cards that should be finished first. When the
 user needs to know something or has to decide something and you are
 carrying on, post it with post_callout. When you make a features/<slug>/
-folder, record it with create_feature and give its cards that slug.`
+folder, record it with create_feature and give its cards that slug. Give
+a card its steps and checks as items when you create it, and tick each one
+with check_item as you go: finish_card is refused while any item is open.`
 
 ### Tools
 Projects are named by id (`MC`). Columns are named by their name, matched
@@ -428,8 +536,10 @@ without case, or by numeric id. Cards by id (`MC-12`).
 | `list_projects` | | Project list (unarchived) |
 | `get_board` | `project`, `done?` | Board. Cards in done columns are left out unless `done` is true. |
 | `get_card` | `card` or `cards` (1 to 20 ids) | Card, or each card in turn. Exactly one of the two arguments. |
-| `create_card` | `project`, `title`, `column?`, `description?`, `priority?`, `features?` (slugs) | `Created MC-3 in To do.` Without `column`, the first column. |
-| `create_cards` | `project`, `cards` (1 to 30 of `{ title, description?, priority?, column?, needs?, features? }`) | One line per card, then one per link. |
+| `create_card` | `project`, `title`, `column?`, `description?`, `priority?`, `features?` (slugs), `items?` (1 to 50 of `{ text, kind? }`) | `Created MC-3 in To do.` Without `column`, the first column. |
+| `create_cards` | `project`, `cards` (1 to 30 of `{ title, description?, priority?, column?, needs?, features?, items? }`) | One line per card, then one per link. |
+| `add_items` | `card`, `items` (1 to 50 of `{ text, kind? }`) | `Added 2 items to MC-3.` (`Added 1 item to MC-3.` for one), a blank line, then the card's Checklist section as `get_card` shows it. |
+| `check_item` | `card`, `item` (its number), `agent`, `state?` (`done`, `skipped` or `open`; `done` when left out), `note?` | `MC-3 item 41 is done. 3 of 5 done.` The first sentence ends `is skipped.` or `is open again.` for the other states. |
 | `update_card` | `card`, `rev`, `title?`, `description?` | `Updated MC-3 (rev 4).` At least one of title and description. |
 | `move_card` | `card`, `column`, `position?` | `Moved MC-3 to In progress.` |
 | `add_note` | `card`, `body`, `author` | `Added a note to MC-3.` |
@@ -448,7 +558,8 @@ without case, or by numeric id. Cards by id (`MC-12`).
 | `close_callout` | `callout` (its number) | `Closed #12.` |
 
 There are no tools that delete anything, none that create, rename or
-archive projects or columns, and none that rename or restore features. The
+archive projects or columns, none that rename or restore features, and
+none that edit, move or delete a checklist item. The
 views do those. Each tool has a one-sentence description and
 a JSON Schema with `additionalProperties: false`. The three read tools
 carry `annotations: { readOnlyHint: true }`.
@@ -482,6 +593,40 @@ A card in two finished features gets two lines, one per feature. Nothing
 is added when the card was moved to a column that isn't a done column, or
 when other cards of the feature are still open. Cards dragged to a done
 column in a view get no such line; the views show the state instead.
+
+An open item makes `finish_card` a `conflict`, checked with the other
+checks, so nothing changes: no note, no move, no release. This holds for
+every kind of item, the user's checks included, and whatever `column` is
+given. The message depends on what is open, with the open items' numbers
+in position order:
+
+- a `todo` or `check` is open (open `human_check` items are listed with
+  them): `MC-3 can't be finished: 2 items are open (44, 45). Tick each one
+  with check_item, or skip it with a reason, then call finish_card again.`
+  One item reads `1 item is open (44)`.
+- only `human_check` items are open: `MC-3 can't be finished: it waits for
+  the user's checks (45). Add a note saying what to look at, and release
+  the card with release_card. Tick them yourself only if the user told you
+  to.`
+
+A card with no items, or with every item `done` or `skipped`, finishes as
+described above. The server never moves a card to a done column by itself:
+after the user ticks the last check, the user drags the card or an agent
+calls `finish_card`.
+
+#### add_items and check_item
+`add_items` checks and adds like `POST /cards/:id/items`. `items` on
+`create_card` and on each `create_cards` item are checked before anything
+is created and added right after the card is created.
+
+`check_item` changes one item's state, with `agent` as `done_by` and as the
+event's actor. The item must be on `card`. Closing a `check` or a
+`human_check` as `done` needs a `note` that says how it was verified.
+Skipping any item needs a `note` that says why. A `todo` closed as `done`
+needs none. `open` reopens an item and takes no note. Setting the state an
+item already has changes nothing and answers the same line. Its
+description tells agents: `Tick, skip or reopen one checklist item of a
+card. Tick a human check only when the user told you to do it.`
 
 #### post_callout and close_callout
 `post_callout` answers `Posted note #12.` or `Posted decision #12.`. When
@@ -537,13 +682,15 @@ Folder: /Users/me/code/mc
 - sync-rewrite Sync rewrite (stale, 1 open)
 
 ## To do (2)
-- MC-15 Decide on Firebase [normal] (features: sync-rewrite)
-- MC-16 Phone notifications [high] @t9 (features: feature-records) needs MC-15, goes with MC-17
+- MC-15 Decide on Firebase [normal] (features: sync-rewrite) (tags: decision)
+- MC-16 Phone notifications [high] @t9 (2/5) (features: feature-records) needs MC-15, goes with MC-17
 
 ## Done (21, done column, not shown)
 ```
 A card line is `- <id> <title>`, then ` [<priority>]` when set,
-` @<agent>` when claimed, ` (features: <slugs>)` when it has any,
+` @<agent>` when claimed, ` (<done>/<total>)` when it has items,
+` (features: <slugs>)` when it has any, ` (tags: <tags>)` when it has any
+(written `needs verification` and `decision`, joined by `, `),
 ` needs <ids>` for its unfinished needs, and
 ` goes with <ids>`, separated by commas after the first. An empty column
 shows `## Name (0)` and nothing under it. With `done: true` the done column
@@ -563,6 +710,7 @@ Column: In progress
 Priority: high
 Agent: t9
 Features: feature-records
+Tags: needs verification, decision
 Waiting on: MC-15
 Needs: MC-15
 Goes with: MC-17
@@ -572,14 +720,29 @@ rev: 3
 
 <description>
 
+## Checklist (3 of 5)
+- [x] 41 todo: Add the item routes
+- [x] 42 check: Tests pass (t9: node --test, 212 pass)
+- [-] 43 todo: Update the changelog (skipped by t9: there is no changelog)
+- [ ] 44 check: Call each route on a spare port
+- [ ] 45 human check: Tick an item on the phone
+
 ## Notes (2)
 - t9, 2026-12-17 10:04: Started on the bridge side.
 - t9, 2026-12-17 11:30: First line of a longer note
   and the rest indented by two spaces.
 ```
-Lines with nothing to say (no folder, priority, agent, features, links, not archived)
-are left out. `rev` and `Column` are always there. The description and the
-notes section are left out when empty. With `cards`, the cards are joined by
+Lines with nothing to say (no folder, priority, agent, features, tags, links, not archived)
+are left out. `rev` and `Column` are always there. The description, the
+checklist and the notes section are left out when empty.
+
+A checklist line is `- [ ] <id> <kind>: <text>` for an open item, `[x]` for
+a done one and `[-]` for a skipped one, with the kind written `todo`,
+`check` or `human check`. A done item with a note ends ` (<done_by>:
+<note>)`. A skipped item ends ` (skipped by <done_by>: <note>)`, or
+` (skipped by <done_by>)` without a note. The heading counts items that are
+done or skipped. A note's line breaks are written as spaces. The card's
+history is not in this text; the views read it through REST. With `cards`, the cards are joined by
 a line holding `---`.
 
 ## Tests
@@ -608,3 +771,12 @@ a line holding `---`.
   notes; the board and card shapes and routes; the feature tools; the
   `finish_card` line only when the last open card is finished, once per
   feature.
+- checklist: the 6 to 7 upgrade; add, tick, skip, reopen, edit, move and
+  delete with dense positions; every item limit and refusal; `items` and
+  `tags` on the card summary, with `needs_verification` in each of its
+  three conditions and `decision` opening and closing with a callout; one
+  event per change in the history table and none for a no-op; the actor
+  over REST and over MCP; `finish_card` refused with both messages and
+  changing nothing, then passing once every item is done or skipped; the
+  item tools and the `check_item` note rules; the checklist and tag
+  layouts on the card and the board.

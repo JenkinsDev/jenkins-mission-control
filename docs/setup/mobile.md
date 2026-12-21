@@ -2,9 +2,11 @@
 
 ## What it is
 
-Mission Control has an Android app that shows the same Inbox, agents, Kanban,
-New, Spaces and Usage as the desktop app. The phone talks to every machine
-itself over Tailscale, and merges what the machines report.
+Mission Control has an Android app with four pages: Agents, Callouts,
+Environments and Kanban, and a plus sheet for starting agents, spaces, cards
+and machines. The pages are described in [docs/phone-app.md](../phone-app.md).
+The phone talks to every machine itself over Tailscale, and merges what the
+machines report.
 
 Each machine runs a small Node server, the **bridge** (`extras/bridge/`). It
 listens on `127.0.0.1:4318`, talks to that machine's Herdr core, reads agent
@@ -39,6 +41,28 @@ predates features. When the machine is offline, the list still shows the last
 board, and changes are turned off. The rules and states come from the kanban
 server ([docs/contracts/kanban.md](../contracts/kanban.md)); the phone's
 ordering and wording are in `extras/mobile/src/screens/kanban/features.ts`.
+
+## Checklists, tags and history on a card
+
+A card with a [checklist](kanban.md#checklists-tags-and-history) shows its
+count, such as 2/3, and a pill for each of its tags, Needs verification and
+Decision, on a line of their own under the title. Search finds cards by
+those tag names.
+
+On the open card, a bar under the title shows how much of the checklist is
+closed. Tapping it opens the Checklist sheet: a tick box toggles an item
+between open and done, the menu on a row has Skip, Reopen and Remove, and
+the row at the bottom adds a To-do, a Check or Your check. A card with no
+items shows a Checklist row that opens the same sheet. A History row at the
+foot of the card opens a sheet that lists what happened to the card, oldest
+first. Each sheet links to the other.
+
+The bar, the rows and the sheets are hidden when the machine's kanban
+server is older than schema 7. When the machine is offline the checklist
+still shows and changes are turned off. The card opened from the board
+(`CardOverlay.tsx`) and the card opened from a link (`CardScreen.tsx`) share
+the wiring in `CardExtras.tsx`, and the wording is in `items.ts`, both in
+`extras/mobile/src/screens/kanban/`.
 
 ## Install the bridge
 

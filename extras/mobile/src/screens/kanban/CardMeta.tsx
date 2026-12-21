@@ -1,10 +1,39 @@
 import type { ReactNode } from 'react';
+import type { StyleProp, ViewStyle } from 'react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { StatusMark, Tag, colors, minTouch, spacing, typography } from '../../ui/index';
+import { StatusMark, Tag, colors, fontFamilies, minTouch, rd, spacing, typography } from '../../ui/index';
 import type { AgentView } from './agent.ts';
 import { LINK_KINDS, linkTargets, priorityLabel, priorityTone } from './model';
 import type { Card, LinkKind } from './types.ts';
+
+/** A card tag pill, as the board tile and the card screen show it. */
+export function CardTagPill({ label }: { label: string }) {
+  return (
+    <View style={styles.tagPill}>
+      <Text style={styles.tagPillText} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+export function CardTags({
+  tags,
+  style,
+}: {
+  tags: readonly string[];
+  style?: StyleProp<ViewStyle>;
+}) {
+  if (!tags.length) return null;
+  return (
+    <View style={[styles.tags, style]}>
+      {tags.map((tag, index) => (
+        <CardTagPill key={`${tag}-${index}`} label={tag} />
+      ))}
+    </View>
+  );
+}
 
 export interface CardMetaProps {
   card: Card;
@@ -99,6 +128,26 @@ export function CardMeta({
 }
 
 const styles = StyleSheet.create({
+  tags: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  tagPill: {
+    height: 22,
+    paddingHorizontal: 8,
+    borderRadius: 7,
+    backgroundColor: 'rgba(240,132,154,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tagPillText: {
+    fontFamily: fontFamilies.medium,
+    fontSize: 12,
+    lineHeight: 16,
+    color: rd.needs,
+  },
   line: {
     flexDirection: 'row',
     flexWrap: 'wrap',

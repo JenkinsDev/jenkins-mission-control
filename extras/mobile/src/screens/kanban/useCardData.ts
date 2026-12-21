@@ -7,7 +7,7 @@ import { cardBrief } from './brief.ts';
 import { createKanbanApi, errorFrom, failure } from './api.ts';
 import { editOf, refreshEdit, type CardEdit } from './edit.ts';
 import { priorityValue } from './model.ts';
-import type { Board, Card, LinkKind } from './types.ts';
+import type { Board, Card, ItemKind, ItemPatch, ItemState, LinkKind } from './types.ts';
 
 export function useCardData(cardId: string, environmentId?: string | null) {
   const core = useCore();
@@ -245,6 +245,74 @@ export function useCardData(cardId: string, environmentId?: string | null) {
     [api, busy, canEdit, card, editingNoteId],
   );
 
+  const addItem = useCallback(
+    async (text: string, kind?: ItemKind): Promise<boolean> => {
+      if (!card || busy || !canEdit || !text.trim()) return false;
+      setBusy(true);
+      setActionError(null);
+      try {
+        const updated = await api.addItems(card.id, [
+          kind === undefined ? { text } : { text, kind },
+        ]);
+        applyCard(updated);
+        return true;
+      } catch (error) {
+        setActionError(failure('Adding the item', error));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [api, applyCard, busy, canEdit, card],
+  );
+
+  const setItemState = useCallback(
+    async (itemId: number, state: ItemState, note?: string | null): Promise<boolean> => {
+      if (!card || busy || !canEdit) return false;
+      setBusy(true);
+      setActionError(null);
+      try {
+        const patch: ItemPatch = { state };
+        if (note !== undefined) patch.note = note;
+        const updated = await api.updateItem(itemId, patch);
+        applyCard(updated);
+        return true;
+      } catch (error) {
+        setActionError(failure('Updating the item', error));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [api, applyCard, busy, canEdit, card],
+  );
+
+  const removeItem = useCallback(
+    async (itemId: number): Promise<boolean> => {
+      if (!card || busy || !canEdit) return false;
+      setBusy(true);
+      setActionError(null);
+      try {
+        await api.deleteItem(itemId);
+        setCard((previous) =>
+          previous
+            ? {
+                ...previous,
+                items: (previous.items ?? []).filter((item) => item.id !== itemId),
+              }
+            : previous,
+        );
+        return true;
+      } catch (error) {
+        setActionError(failure('Removing the item', error));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [api, busy, canEdit, card],
+  );
+
   const pickColumn = useCallback(
     async (value: string): Promise<boolean> => {
       if (!card || sheetBusy) return false;
@@ -434,6 +502,9 @@ export function useCardData(cardId: string, environmentId?: string | null) {
     submitNote,
     saveNote,
     deleteNote,
+    addItem,
+    setItemState,
+    removeItem,
     pickColumn,
     pickPriority,
     addLink,

@@ -44,6 +44,12 @@ across sessions, hand to a delegate, or look at from the phone is a card.
   repeat them in TODO.md, because two lists drift apart.
 - Say in the card's description which spec it follows
   (`spec: notes/<topic>.md`).
+- Give a card its steps and checks as `items` when you create it: a `todo`
+  for a step, a `check` for something you will verify, and a `human_check`
+  for something only the user can verify, such as how a screen looks. Tick
+  each one with `check_item` as you go. `finish_card` is refused while any
+  item is open. When only the user's checks are left, add a note on what to
+  look at and release the card.
 - A card's notes and `finish_card` record how it went.
 
 If the project has no board, the work items go in TODO.md.

@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card checklist, tags and history, round 1</title>
+<style>
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-SemiBold.ttf"); font-weight: 600; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #050509; color: #e4e4fb; font: 14px/20px -apple-system, system-ui, sans-serif; padding: 28px 24px 80px; }
+svg { display: block; flex: none; }
+.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+h1 { font-size: 22px; font-weight: 600; }
+.lead { color: #a0a0aa; font-size: 14px; line-height: 20px; margin-top: 6px; max-width: 960px; }
+.variants { display: flex; gap: 26px; align-items: flex-start; margin-top: 22px; width: max-content; padding-bottom: 16px; }
+.variant { width: 410px; flex: none; }
+.vhead { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.vnum { width: 26px; height: 26px; border-radius: 50%; background: #e9e7f3; color: #11121c; font: 600 13px Geist; display: grid; place-items: center; flex: none; }
+.vhead h2 { font: 600 16px/22px Geist; color: #e4e4fb; }
+.cap { font-size: 12.5px; color: #8a889f; margin-bottom: 8px; }
+.cap.second { margin-top: 22px; }
+.vabout { margin-top: 16px; font-size: 13.5px; line-height: 19px; color: #c9c7da; }
+
+/* ---------- phone frame, from features-r2.html at 390 px wide ---------- */
+.phone { --needs: #f0849a; --stalled: #e8b06a; --read: #86aaf0; --running: #72d0c2; --idle: #7d7b93; --text: #f1eff8; --muted: #c9c7da; --dim: #a3a1b8; --faint: #8a889f; --card: rgba(17,18,30,.96); --spring: cubic-bezier(.34,1.3,.5,1);
+  position: relative; width: 390px; border-radius: 42px; overflow: hidden; background: #0b0c14; box-shadow: 0 0 0 9px #101015, 0 0 0 10px #2c2c36; flex: none;
+  font-family: Geist, system-ui, sans-serif; color: var(--text); }
+.phone button, .phone input { font-family: Geist, system-ui, sans-serif; }
+.phone.card { background: #0d0e18; }
+.glow { position: absolute; inset: 0 0 auto 0; height: 320px; background: radial-gradient(120% 80% at 30% -10%, rgba(111,149,236,.30), transparent 60%), radial-gradient(90% 60% at 90% 0%, rgba(168,70,94,.20), transparent 60%); pointer-events: none; }
+.ppage { position: relative; z-index: 1; display: flex; flex-direction: column; padding-top: 34px; }
+
+/* ---------- board column ---------- */
+.khd { position: relative; z-index: 2; display: flex; gap: 8px; padding: 0 14px; align-items: center; flex: none; }
+.kchip { display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 10px 0 7px; border-radius: 12px; background: var(--card); border: 0; color: var(--text); font: 600 15px Geist; flex: 0 1 auto; min-width: 0; margin-right: auto; }
+.kid { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: rgba(255,255,255,.1); font: 700 12px Geist; flex: none; }
+.kchip .i { stroke: var(--dim); width: 16px; height: 16px; }
+.ksbtn { width: 46px; height: 46px; flex: none; border-radius: 12px; border: 0; background: var(--card); color: var(--text); display: grid; place-items: center; }
+.ksbtn .i { width: 19px; height: 19px; }
+.pscroll { position: relative; z-index: 1; padding: 10px 14px 110px; }
+.coltab { padding: 6px 2px 9px; border-bottom: 2px solid var(--running); margin-bottom: 10px; }
+.coltab .nm { display: flex; align-items: center; gap: 7px; font: 600 15px/19px Geist; color: var(--text); }
+.coltab .nm i { display: block; width: 9px; height: 9px; border-radius: 5px; background: var(--running); flex: none; }
+.coltab .ct { margin-top: 3px; padding-left: 16px; font: 400 12.5px/17px Geist; color: var(--faint); }
+.k2 { position: relative; background: var(--card); border-radius: 12px; padding: 13px 15px; margin-bottom: 8px; }
+.k2:last-child { margin-bottom: 0; }
+.k2 .t { font: 500 15px/20px Geist; color: var(--text); }
+.k2 .m { margin-top: 4px; display: flex; align-items: center; font: 400 12.5px/17px Geist; color: var(--faint); }
+.k2 .m .d { width: 7px; height: 7px; border-radius: 4px; background: var(--running); margin-right: 7px; flex: none; }
+.k2 .m .f { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; }
+.k2 .m .f .i { width: 13px; height: 13px; color: var(--faint); }
+.k2 .ag { margin-top: 6px; display: flex; align-items: center; gap: 7px; font: 400 12.5px/17px Geist; color: var(--muted); }
+.k2 .ag .sd { width: 7px; height: 7px; border-radius: 50%; background: var(--running); flex: none; }
+.k2 .cr { margin-top: 7px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.k2 .count { display: inline-flex; align-items: center; gap: 5px; font: 500 12.5px/17px Geist; color: var(--dim); }
+.k2 .count .i { width: 14px; height: 14px; color: var(--dim); }
+.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 7px; background: rgba(240,132,154,.16); color: var(--needs); font: 500 12px Geist; white-space: nowrap; }
+.botfade { position: absolute; left: 0; right: 0; bottom: 0; height: 110px; z-index: 5; pointer-events: none; background: linear-gradient(rgba(11,12,20,0), #0b0c14 60%); }
+.dock { position: absolute; left: 0; right: 0; bottom: 16px; z-index: 6; display: flex; justify-content: center; gap: 10px; pointer-events: none; }
+.pager { display: flex; height: 48px; padding: 4px; border-radius: 24px; background: rgba(17,18,30,.96); border: 1px solid rgba(255,255,255,.08); }
+.pager span { width: 56px; display: grid; place-items: center; color: var(--dim); border-radius: 20px; }
+.pager span.on { color: var(--text); background: rgba(255,255,255,.12); }
+.pager .i { width: 22px; height: 22px; stroke-width: 1.75; }
+.plus { width: 48px; height: 48px; border-radius: 24px; background: #e9e7f3; color: #11121c; display: grid; place-items: center; }
+.plus .i { width: 22px; height: 22px; stroke-width: 2.4; }
+
+/* ---------- open card screen, from CardOverlay ---------- */
+.cpage { position: relative; padding-top: 34px; }
+.cbar { display: flex; align-items: center; gap: 8px; padding: 0 12px 8px; }
+.cbtn { width: 44px; height: 44px; flex: none; border-radius: 12px; border: 0; background: var(--card); color: var(--text); display: grid; place-items: center; }
+.cbtn .i { width: 18px; height: 18px; }
+.cbtn.down .i { transform: rotate(-90deg); }
+.cdh { flex: 1; min-width: 0; text-align: center; font: 400 12.5px/17px Geist; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cscroll { padding: 6px 18px 26px; }
+.ctitle { font: 600 20px/26px Geist; color: var(--text); margin-bottom: 8px; }
+.cardtags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+.crow { padding: 10px 0; border-top: 1px solid rgba(255,255,255,.07); }
+.cl { margin-bottom: 8px; font: 400 12px/16px Geist; color: var(--faint); }
+.clsub { margin-top: -6px; margin-bottom: 8px; font: 500 12.5px/17px Geist; color: var(--faint); }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg span { min-height: 44px; padding: 0 13px; border-radius: 9px; border: 1.5px solid transparent; background: rgba(255,255,255,.06); font: 500 13.5px Geist; color: var(--text); display: inline-flex; align-items: center; }
+.seg span.on { border-color: rgba(255,255,255,.55); background: rgba(255,255,255,.10); }
+.msg { font: 400 13.5px/19px Geist; color: var(--dim); }
+.frow { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.frow .i { width: 16px; height: 16px; color: var(--dim); }
+.frow span { font: 500 15px/20px Geist; color: var(--text); }
+
+/* ---------- checklist rows ---------- */
+.ci { display: flex; align-items: flex-start; gap: 4px; min-height: 44px; padding: 4px 0; }
+.ci + .ci { border-top: 1px solid rgba(255,255,255,.05); }
+.tick { width: 44px; height: 44px; margin: -4px 0; padding: 0; border: 0; background: none; display: grid; place-items: center; flex: none; color: var(--text); }
+.box { width: 24px; height: 24px; border-radius: 7px; border: 1.5px solid rgba(255,255,255,.25); display: grid; place-items: center; color: #11121c; }
+.tick.done .box { background: #e9e7f3; border-color: #e9e7f3; }
+.tick.skipped .box { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.18); color: var(--dim); }
+.box .i { width: 15px; height: 15px; stroke-width: 2.6; }
+.ci-body { flex: 1; min-width: 0; padding-top: 6px; }
+.ci-kind { display: block; margin-bottom: 1px; font: 500 12px/16px Geist; color: var(--faint); }
+.ci-text { font: 400 14px/20px Geist; color: var(--text); }
+.ci.done .ci-text, .ci.skipped .ci-text { color: var(--muted); }
+.ci-note { margin-top: 2px; font: 400 12.5px/17px Geist; color: var(--dim); }
+.ci-meta { margin-top: 1px; font: 400 12px/16px Geist; color: var(--faint); }
+.ci-acts { display: flex; align-items: center; flex: none; margin: -4px -8px -4px 0; }
+.act { min-width: 44px; height: 44px; padding: 0 8px; border: 0; background: none; color: var(--dim); font: 500 12.5px Geist; display: inline-flex; align-items: center; justify-content: center; }
+.act .i { width: 16px; height: 16px; }
+.addrow { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.addin { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border-radius: 10px; border: 1.5px solid rgba(255,255,255,.10); background: rgba(255,255,255,.04); color: var(--text); font: 400 14px Geist; outline: none; }
+.addin::placeholder { color: var(--faint); }
+.addin:focus { border-color: rgba(255,255,255,.45); }
+.addbtn { height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: rgba(255,255,255,.08); color: var(--text); font: 500 14px Geist; display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.addbtn .i { width: 15px; height: 15px; }
+.addbtn:disabled { opacity: .45; }
+
+/* ---------- groups in variant 2 ---------- */
+.grp + .grp { margin-top: 10px; }
+.grp.pinned { margin: 0 -10px 8px; padding: 8px 10px 4px; border-radius: 12px; background: rgba(240,132,154,.07); border: 1px solid rgba(240,132,154,.16); }
+.grph { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.gdot { width: 7px; height: 7px; border-radius: 50%; background: var(--needs); flex: none; }
+.grp.agent .gdot { background: var(--read); }
+.grplabel { font: 600 12.5px/17px Geist; color: var(--muted); }
+
+/* ---------- note ---------- */
+.nrow { display: flex; align-items: stretch; }
+.ntrack { width: 18px; flex: none; display: flex; justify-content: center; }
+.ndot { width: 9px; height: 9px; border-radius: 50%; background: var(--read); border: 2px solid #0d0e18; margin-top: 8px; }
+.ncard { flex: 1; min-width: 0; margin-left: 6px; padding: 9px 12px 11px; border-radius: 12px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.05); }
+.nhead { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.nauthor { font: 600 12.5px/17px Geist; color: var(--text); }
+.nbody { font: 400 13.5px/19px Geist; color: var(--muted); }
+
+/* ---------- history ---------- */
+.hist-main { display: block; text-align: left; }
+.hist-main .cl { margin: 0; color: var(--muted); font: 600 12.5px/17px Geist; }
+.histsub { display: block; margin-top: 1px; font: 400 12px/16px Geist; color: var(--faint); }
+.hist-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; padding: 0; border: 0; background: none; color: var(--text); text-align: left; }
+.hist-toggle .i { width: 16px; height: 16px; color: var(--dim); }
+.events { margin-top: 4px; }
+.ev { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-top: 1px solid rgba(255,255,255,.05); }
+.ev:first-child { border-top: 0; }
+.evdot { width: 7px; height: 7px; border-radius: 50%; background: var(--idle); margin-top: 6px; flex: none; }
+.evtext { font: 400 13px/18px Geist; color: var(--muted); }
+.evby { color: var(--faint); }
+
+/* ---------- rail in variant 3 ---------- */
+.rail { position: relative; padding: 0 18px; }
+.rail-line { position: absolute; left: 26.25px; top: 10px; bottom: 18px; width: 1.5px; background: rgba(255,255,255,.10); }
+.rsec { display: flex; align-items: center; min-height: 44px; }
+.rtrack { width: 18px; flex: none; display: flex; justify-content: center; }
+.rdot { width: 9px; height: 9px; border-radius: 50%; background: var(--read); border: 2px solid #0d0e18; }
+.rsec.quiet .rdot { background: var(--idle); }
+.rsec .rtext { margin-left: 6px; }
+.rlabel { font: 600 12.5px/17px Geist; color: var(--muted); }
+.rsub { margin-top: 1px; font: 400 12px/16px Geist; color: var(--faint); }
+.rtoggle { margin-left: auto; width: 44px; height: 44px; border: 0; background: none; color: var(--dim); display: grid; place-items: center; }
+.rtoggle .i { width: 16px; height: 16px; }
+.rrow { display: flex; align-items: flex-start; }
+.rrow .rdot { margin-top: 14px; }
+.rbody { flex: 1; min-width: 0; margin-left: 6px; margin-bottom: 10px; }
+.rcard { border-radius: 12px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.05); padding: 2px 8px 4px 2px; }
+.rcard .ci { padding: 4px 0; }
+.rcard.addcard { padding: 8px 8px 8px 10px; }
+.rcard.addcard .addrow { margin-top: 0; }
+.rbody .ncard { margin-left: 0; }
+.hrow { display: flex; align-items: flex-start; }
+.hrow .rdot { width: 7px; height: 7px; margin-top: 15px; border-width: 1.5px; background: var(--idle); }
+.htext { flex: 1; min-width: 0; margin-left: 6px; padding: 8px 0; font: 400 13px/18px Geist; color: var(--muted); }
+
+/* ---------- progress bar and sheets in variant 4 ---------- */
+.prog { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 12px; margin-bottom: 8px; border-radius: 12px; border: 1px solid rgba(255,255,255,.06); background: rgba(255,255,255,.045); color: var(--text); text-align: left; }
+.prog > .i { width: 16px; height: 16px; color: var(--dim); }
+.prog .pbar { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,.09); overflow: hidden; }
+.prog .pfill { display: block; height: 4px; border-radius: 2px; background: #e9e7f3; }
+.prog .pcnt { font: 500 12.5px/17px Geist; color: var(--faint); }
+.histrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; padding: 0; border: 0; background: none; color: var(--text); text-align: left; }
+.histrow .i { width: 16px; height: 16px; color: var(--dim); }
+.sheet-dim { position: absolute; inset: 0; z-index: 8; background: rgba(6,7,12,.6); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 9; max-height: 86%; overflow-y: auto; border-radius: 20px 20px 0 0; background: #12131f; border-top: 1px solid rgba(255,255,255,.08); padding: 10px 18px 26px; scrollbar-width: none; }
+.sheet::-webkit-scrollbar { display: none; }
+.grab { width: 40px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.2); margin: 0 auto 12px; }
+.shclose { position: absolute; top: 6px; right: 10px; width: 44px; height: 44px; border: 0; border-radius: 12px; background: none; color: var(--dim); display: grid; place-items: center; }
+.shclose .i { width: 18px; height: 18px; }
+.shtitle { font: 600 20px/26px Geist; color: var(--text); }
+.shsub { margin: 2px 0 6px; font: 400 12.5px/17px Geist; color: var(--faint); }
+.sheet .ci:first-of-type { border-top: 0; }
+.shlink { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; margin-top: 10px; padding: 0; border: 0; border-top: 1px solid rgba(255,255,255,.07); background: none; color: var(--muted); text-align: left; }
+.shlink .i { width: 16px; height: 16px; color: var(--dim); }
+</style>
+</head>
+<body>
+<h1>Card checklist, tags and history, round 1</h1>
+<p class="lead">Four layouts for the phone card with its checklist, history, tags and count. Each variant shows the In progress column of the Mission Control board and the open card MC-67 at 390 px wide. Tick boxes, the add row, history toggles and the sheets work, and every variant starts from the same data.</p>
+
+<div class="variants">
+  <section class="variant">
+    <div class="vhead"><span class="vnum">1</span><h2>Checklist above Notes</h2></div>
+    <div class="cap">Board column, In progress</div>
+    <div class="board-slot"></div>
+    <div class="cap second">Open card MC-67</div>
+    <div class="card-slot"></div>
+    <p class="vabout">The checklist is its own section above Notes, with plain rows and tick boxes, and History is one collapsed row at the bottom of the card. The count sits under the section title and the tag sits under the card title.</p>
+  </section>
+
+  <section class="variant">
+    <div class="vhead"><span class="vnum">2</span><h2>Two groups, your checks pinned</h2></div>
+    <div class="cap">Board column, In progress</div>
+    <div class="board-slot"></div>
+    <div class="cap second">Open card MC-67</div>
+    <div class="card-slot"></div>
+    <p class="vabout">The checklist splits into Your checks and Agent's items. When your checks are the only open items, that group is pinned at the top of the checklist and History is shown open below Notes.</p>
+  </section>
+
+  <section class="variant">
+    <div class="vhead"><span class="vnum">3</span><h2>One rail with the notes</h2></div>
+    <div class="cap">Board column, In progress</div>
+    <div class="board-slot"></div>
+    <div class="cap second">Open card MC-67</div>
+    <div class="card-slot"></div>
+    <p class="vabout">Checklist items, the note and history events all sit on the same rail as rows, using the notes timeline's dots and cards. History is part of that rail and can be folded away from its heading.</p>
+  </section>
+
+  <section class="variant">
+    <div class="vhead"><span class="vnum">4</span><h2>Progress bar and sheets</h2></div>
+    <div class="cap">Board column, In progress</div>
+    <div class="board-slot"></div>
+    <div class="cap second">Open card MC-67</div>
+    <div class="card-slot"></div>
+    <p class="vabout">A compact progress bar under the title opens the checklist in a bottom sheet, and the History row at the foot of the card opens a second sheet. The count and the tag stay under the title, and ticking in the sheet updates the bar.</p>
+  </section>
+</div>
+
+<script>
+const ICON = {
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  minus: '<path d="M6 12h12"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  up: '<path d="m18 15-6-6-6 6"/>',
+  right: '<path d="m9 18 6-6-6-6"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+  edit: '<path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/>',
+  dots: '<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 13 9 5 9-5"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
+  list: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.4 2.4 4.6-5"/>',
+  agents: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/>',
+  callouts: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+  envs: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  kanban: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/>',
+};
+function ic(name, cls = '') {
+  return '<svg class="i ' + cls + '" viewBox="0 0 24 24">' + ICON[name] + '</svg>';
+}
+function esc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function tagPill(label) {
+  return '<span class="tag">' + esc(label) + '</span>';
+}
+
+// ---------- real data for MC-67 ----------
+const EVENTS = [
+  { kind: 'created', actor: 't145', detail: null },
+  { kind: 'moved', actor: 't145', detail: { from: 'To do', to: 'In progress' } },
+  { kind: 'claimed', actor: 't145', detail: { agent: 't145' } },
+  { kind: 'item_done', actor: 't14b', detail: { item: 41, text: 'Checklist section above Notes with tick, skip, add and remove' } },
+  { kind: 'item_done', actor: 't14b', detail: { item: 42, text: 'herdr-app check passes for the mod' } },
+  { kind: 'released', actor: 't145', detail: { agent: 't145' } },
+];
+const NOTE = {
+  author: 't145',
+  body: 'Handing the desktop view to a DeepSeek Flash delegate (cc-desktop), built against the contract while the server is built in parallel. I review the diff and run herdr-app check.',
+};
+const KIND_LABEL = { todo: '', check: 'Check', human_check: 'Your check' };
+
+function baseItems() {
+  return [
+    { id: 1, kind: 'todo', text: 'Checklist section above Notes with tick, skip, add and remove', state: 'done', done_by: 't14b', note: null },
+    { id: 2, kind: 'check', text: 'herdr-app check passes for the mod', state: 'done', done_by: 't14b', note: 'herdr-app check hd-kanban, exit 0' },
+    { id: 3, kind: 'human_check', text: 'Look at the checklist and the tags in the live window', state: 'open', done_by: null, note: null },
+  ];
+}
+function freshState(v) {
+  return { items: baseItems(), draft: '', historyOpen: v === 2, sheet: v === 3 ? 'checklist' : null };
+}
+const ST = [0, 1, 2, 3].map(freshState);
+let nextId = 10;
+
+function actorLabel(actor) {
+  return actor === 'user' ? 'You' : actor;
+}
+function eventLine(ev) {
+  const actor = ev.actor ? actorLabel(ev.actor) : null;
+  if (ev.kind === 'created') return { text: 'Created', by: actor };
+  if (ev.kind === 'moved') return { text: 'Moved from ' + ev.detail.from + ' to ' + ev.detail.to, by: actor };
+  if (ev.kind === 'claimed') return { text: 'Claimed by ' + ev.detail.agent, by: null };
+  if (ev.kind === 'released') return { text: 'Released by ' + ev.detail.agent, by: null };
+  if (ev.kind === 'item_done') return { text: 'Ticked ' + ev.detail.text, by: actor };
+  if (ev.kind === 'item_skipped') return { text: 'Skipped ' + ev.detail.text, by: actor };
+  if (ev.kind === 'item_reopened') return { text: 'Reopened ' + ev.detail.text, by: actor };
+  return { text: ev.kind, by: actor };
+}
+function eventText(ev) {
+  const line = eventLine(ev);
+  return esc(line.text) + (line.by ? ' <span class="evby">by ' + esc(line.by) + '</span>' : '');
+}
+function eventsList() {
+  return '<div class="events">' + EVENTS.map(function (ev) {
+    return '<div class="ev"><span class="evdot"></span><div class="evtext">' + eventText(ev) + '</div></div>';
+  }).join('') + '</div>';
+}
+function noteCard() {
+  return '<div class="nrow"><div class="ntrack"><span class="ndot"></span></div><div class="ncard">' +
+    '<div class="nhead"><span class="nauthor">' + esc(NOTE.author) + '</span></div>' +
+    '<div class="nbody">' + esc(NOTE.body) + '</div></div></div>';
+}
+function itemCount(st) {
+  const done = st.items.filter(function (i) { return i.state === 'done' || i.state === 'skipped'; }).length;
+  return { done: done, total: st.items.length, text: done + '/' + st.items.length };
+}
+function cardTags(st) {
+  const open = st.items.filter(function (i) { return i.state === 'open'; });
+  const humanOpen = open.some(function (i) { return i.kind === 'human_check'; });
+  const workOpen = open.some(function (i) { return i.kind !== 'human_check'; });
+  const tags = [];
+  if (humanOpen && !workOpen) tags.push('Needs verification');
+  return tags;
+}
+
+// ---------- board phone ----------
+function tile(c) {
+  const meta = '<div class="m"><span class="d"></span><span>' + esc(c.id + ' · ' + c.pri) + '</span>' +
+    '<span class="f">· ' + ic('layers') + '<span>' + c.feat + '</span></span></div>';
+  const agent = c.agent ? '<div class="ag"><span class="sd"></span>' + esc(c.agent) + '</div>' : '';
+  const tags = c.tags.map(tagPill).join('');
+  return '<div class="k2"><div class="t">' + esc(c.title) + '</div>' + meta + agent +
+    '<div class="cr"><span class="count">' + ic('list') + esc(c.count) + '</span>' + tags + '</div></div>';
+}
+function boardPhone() {
+  const tiles = [
+    { id: 'MC-65', title: 'Card checklist: server store, REST, MCP and tests', pri: 'High', agent: 't145', feat: 1, count: '1/4', tags: [] },
+    { id: 'MC-67', title: 'Card checklist: desktop card and board in hd-kanban', pri: 'Normal', agent: null, feat: 1, count: '2/3', tags: ['Needs verification'] },
+    { id: 'MC-71', title: 'Card checklist: roll out schema 7 on both machines', pri: 'Normal', agent: null, feat: 1, count: '0/3', tags: ['Decision'] },
+  ];
+  return '<div class="phone board"><div class="glow"></div><div class="ppage">' +
+    '<div class="khd"><button class="kchip"><span class="kid">MC</span><span>Mission Control</span>' + ic('down') + '</button>' +
+    '<button class="ksbtn" aria-label="Features">' + ic('layers') + '</button>' +
+    '<button class="ksbtn" aria-label="Search cards">' + ic('search') + '</button></div>' +
+    '<div class="pscroll"><div class="coltab"><div class="nm"><i></i>In progress</div><div class="ct">3 cards</div></div>' +
+    tiles.map(tile).join('') + '</div></div>' +
+    '<div class="botfade"></div><div class="dock"><div class="pager">' +
+    '<span>' + ic('agents') + '</span><span>' + ic('callouts') + '</span><span>' + ic('envs') + '</span><span class="on">' + ic('kanban') + '</span>' +
+    '</div><div class="plus">' + ic('plus') + '</div></div></div>';
+}
+
+// ---------- card screen pieces ----------
+function topSections() {
+  return '<div class="crow"><div class="cl">Column</div><div class="seg"><span>To do</span><span class="on">In progress</span><span>Done</span></div></div>' +
+    '<div class="crow"><div class="cl">Priority</div><div class="seg"><span>Urgent</span><span>High</span><span class="on">Normal</span><span>Low</span></div></div>' +
+    '<div class="crow"><div class="cl">Features</div><div class="frow">' + ic('layers') + '<span>card-checklist</span></div></div>' +
+    '<div class="crow"><div class="cl">Agent</div><div class="msg">Not assigned</div></div>' +
+    '<div class="crow"><div class="cl">Description</div><div class="msg">No description</div></div>';
+}
+function itemRow(v, it) {
+  const state = it.state;
+  const boxIcon = state === 'done' ? ic('check') : state === 'skipped' ? ic('minus') : '';
+  const label = KIND_LABEL[it.kind];
+  const note = it.note ? '<div class="ci-note">' + esc(it.note) + '</div>' : '';
+  let meta = '';
+  if (it.done_by) {
+    const verb = state === 'skipped' ? 'Skipped by ' : 'Closed by ';
+    meta = '<div class="ci-meta">' + verb + esc(actorLabel(it.done_by)) + '</div>';
+  }
+  const skip = state === 'open' ? '<button class="act" data-act="skip" data-v="' + v + '" data-id="' + it.id + '">Skip</button>' : '';
+  return '<div class="ci ' + state + '">' +
+    '<button class="tick ' + state + '" data-act="tick" data-v="' + v + '" data-id="' + it.id + '" aria-label="' + (state === 'open' ? 'Tick ' : 'Reopen ') + esc(it.text) + '">' +
+    '<span class="box">' + boxIcon + '</span></button>' +
+    '<div class="ci-body">' + (label ? '<span class="ci-kind">' + label + '</span>' : '') +
+    '<div class="ci-text">' + esc(it.text) + '</div>' + note + meta + '</div>' +
+    '<div class="ci-acts">' + skip + '<button class="act" data-act="remove" data-v="' + v + '" data-id="' + it.id + '" aria-label="Remove ' + esc(it.text) + '">' + ic('x') + '</button></div></div>';
+}
+function addRow(v, st) {
+  const off = st.draft.trim() ? '' : ' disabled';
+  return '<div class="addrow"><input class="addin" data-v="' + v + '" data-field="draft" placeholder="Add an item" value="' + esc(st.draft) + '" autocomplete="off">' +
+    '<button class="addbtn" data-act="add" data-v="' + v + '"' + off + '>' + ic('plus') + 'Add</button></div>';
+}
+function cardBar() {
+  return '<div class="cbar"><button class="cbtn down" aria-label="Close card">' + ic('back') + '</button>' +
+    '<div class="cdh">MC-67 · Mission Control</div>' +
+    '<button class="cbtn" aria-label="Edit card">' + ic('edit') + '</button>' +
+    '<button class="cbtn" aria-label="More">' + ic('dots') + '</button></div>';
+}
+function cardHead(st, extra) {
+  const tags = cardTags(st);
+  return '<div class="ctitle">Card checklist: desktop card and board in hd-kanban</div>' +
+    (extra || '') +
+    (tags.length ? '<div class="cardtags">' + tags.map(tagPill).join('') + '</div>' : '');
+}
+
+// ---------- variant 1: checklist above Notes, history collapsed ----------
+function v1Body(st) {
+  const c = itemCount(st);
+  return '<div class="crow"><div class="cl">Checklist</div><div class="clsub">' + c.text + '</div>' +
+    '<div class="cilist">' + st.items.map(function (it) { return itemRow(0, it); }).join('') + '</div>' + addRow(0, st) + '</div>' +
+    '<div class="crow"><div class="cl">1 note</div>' + noteCard() + '</div>' +
+    '<div class="crow"><button class="hist-toggle" data-act="hist" data-v="0">' +
+    '<span class="hist-main"><span class="cl">History</span><span class="histsub">6 events</span></span>' + ic(st.historyOpen ? 'up' : 'down') + '</button>' +
+    (st.historyOpen ? eventsList() : '') + '</div>';
+}
+
+// ---------- variant 2: two groups, your checks pinned ----------
+function v2Body(st) {
+  const c = itemCount(st);
+  const open = st.items.filter(function (i) { return i.state === 'open'; });
+  const pinned = open.length > 0 && open.every(function (i) { return i.kind === 'human_check'; });
+  const yours = st.items.filter(function (i) { return i.kind === 'human_check'; });
+  const agent = st.items.filter(function (i) { return i.kind !== 'human_check'; });
+  function group(key, title, items, isPinned) {
+    if (!items.length) return '';
+    return '<div class="grp ' + key + (isPinned ? ' pinned' : '') + '">' +
+      '<div class="grph"><span class="gdot"></span><span class="grplabel">' + title + '</span></div>' +
+      items.map(function (it) { return itemRow(1, it); }).join('') + '</div>';
+  }
+  const yourGroup = group('yours', 'Your checks', yours, pinned);
+  const agentGroup = group('agent', "Agent's items", agent, false);
+  const order = pinned ? yourGroup + agentGroup : agentGroup + yourGroup;
+  return '<div class="crow"><div class="cl">Checklist</div><div class="clsub">' + c.text + '</div>' + order + addRow(1, st) + '</div>' +
+    '<div class="crow"><div class="cl">1 note</div>' + noteCard() + '</div>' +
+    '<div class="crow"><div class="cl">History</div><div class="clsub">6 events</div>' + eventsList() + '</div>';
+}
+
+// ---------- variant 3: checklist, note and history on one rail ----------
+function v3Body(st) {
+  const c = itemCount(st);
+  const rows = st.items.map(function (it) {
+    return '<div class="rrow"><div class="rtrack"><span class="rdot"></span></div><div class="rbody"><div class="rcard">' + itemRow(2, it) + '</div></div></div>';
+  }).join('');
+  const history = st.historyOpen ? EVENTS.map(function (ev) {
+    return '<div class="hrow"><div class="rtrack"><span class="rdot"></span></div><div class="htext">' + eventText(ev) + '</div></div>';
+  }).join('') : '';
+  return '<div class="rail"><div class="rail-line"></div>' +
+    '<div class="rsec"><div class="rtrack"><span class="rdot"></span></div><div class="rtext"><div class="rlabel">Checklist</div><div class="rsub">' + c.text + '</div></div></div>' +
+    rows +
+    '<div class="rrow"><div class="rtrack"><span class="rdot"></span></div><div class="rbody"><div class="rcard addcard">' + addRow(2, st) + '</div></div></div>' +
+    '<div class="rsec quiet"><div class="rtrack"><span class="rdot"></span></div><div class="rtext"><div class="rlabel">1 note</div></div></div>' +
+    '<div class="rrow"><div class="rtrack"><span class="rdot"></span></div><div class="rbody">' + noteCard() + '</div></div>' +
+    '<div class="rsec quiet"><div class="rtrack"><span class="rdot"></span></div><div class="rtext"><div class="rlabel">History</div><div class="rsub">6 events</div></div>' +
+    '<button class="rtoggle" data-act="hist" data-v="2" aria-label="' + (st.historyOpen ? 'Hide history' : 'Show history') + '">' + ic(st.historyOpen ? 'up' : 'down') + '</button></div>' +
+    history + '</div>';
+}
+
+// ---------- variant 4: progress bar under the title, two sheets ----------
+function v4Top(st) {
+  const c = itemCount(st);
+  const pct = c.total ? (c.done / c.total * 100) : 0;
+  return '<div class="ctitle">Card checklist: desktop card and board in hd-kanban</div>' +
+    '<button class="prog" data-act="sheet" data-v="3" data-to="checklist" aria-label="Open checklist, ' + c.text + '">' +
+    ic('list') + '<span class="pbar"><span class="pfill" style="width:' + pct.toFixed(1) + '%"></span></span>' +
+    '<span class="pcnt">' + c.text + '</span>' + ic('right') + '</button>' +
+    (cardTags(st).length ? '<div class="cardtags">' + cardTags(st).map(tagPill).join('') + '</div>' : '');
+}
+function v4Body(st) {
+  return '<div class="crow"><div class="cl">Column</div><div class="seg"><span>To do</span><span class="on">In progress</span><span>Done</span></div></div>' +
+    '<div class="crow"><div class="cl">Priority</div><div class="seg"><span>Urgent</span><span>High</span><span class="on">Normal</span><span>Low</span></div></div>' +
+    '<div class="crow"><div class="cl">Features</div><div class="frow">' + ic('layers') + '<span>card-checklist</span></div></div>' +
+    '<div class="crow"><div class="cl">Agent</div><div class="msg">Not assigned</div></div>' +
+    '<div class="crow"><div class="cl">Description</div><div class="msg">No description</div></div>' +
+    '<div class="crow"><div class="cl">1 note</div>' + noteCard() + '</div>' +
+    '<div class="crow"><button class="histrow" data-act="sheet" data-v="3" data-to="history">' +
+    '<span class="hist-main"><span class="cl">History</span><span class="histsub">6 events</span></span>' + ic('right') + '</button></div>';
+}
+function checklistSheet(st) {
+  const c = itemCount(st);
+  return '<div class="grab"></div><button class="shclose" data-act="sheet" data-v="3" data-to="none" aria-label="Close sheet">' + ic('x') + '</button>' +
+    '<h3 class="shtitle">Checklist</h3><div class="shsub">' + c.text + '</div>' +
+    '<div class="cilist">' + st.items.map(function (it) { return itemRow(3, it); }).join('') + '</div>' + addRow(3, st) +
+    '<button class="shlink" data-act="sheet" data-v="3" data-to="history">' +
+    '<span class="hist-main"><span class="cl" style="color:var(--muted);font:500 14px/19px Geist">History</span><span class="histsub">6 events</span></span>' + ic('right') + '</button>';
+}
+function historySheet(st) {
+  return '<div class="grab"></div><button class="shclose" data-act="sheet" data-v="3" data-to="none" aria-label="Close sheet">' + ic('x') + '</button>' +
+    '<h3 class="shtitle">History</h3><div class="shsub">6 events</div>' + eventsList() +
+    '<button class="shlink" data-act="sheet" data-v="3" data-to="checklist">' +
+    '<span class="hist-main"><span class="cl" style="color:var(--muted);font:500 14px/19px Geist">Checklist</span><span class="histsub">' + itemCount(st).text + '</span></span>' + ic('right') + '</button>';
+}
+function v4Sheet(st) {
+  if (!st.sheet) return '';
+  const inner = st.sheet === 'history' ? historySheet(st) : checklistSheet(st);
+  return '<div class="sheet-dim" data-act="sheet" data-v="3" data-to="none"></div><div class="sheet">' + inner + '</div>';
+}
+
+function cardPhone(v) {
+  const st = ST[v];
+  let head, body, sheet = '';
+  if (v === 0) { head = cardHead(st); body = topSections() + v1Body(st); }
+  else if (v === 1) { head = cardHead(st); body = topSections() + v2Body(st); }
+  else if (v === 2) { head = cardHead(st); body = topSections() + v3Body(st); }
+  else { head = v4Top(st); body = v4Body(st); sheet = v4Sheet(st); }
+  return '<div class="phone card"><div class="cpage">' + cardBar() + '<div class="cscroll">' + head + body + '</div></div>' + sheet + '</div>';
+}
+
+function render() {
+  document.querySelectorAll('.card-slot').forEach(function (slot, i) {
+    slot.innerHTML = cardPhone(i);
+  });
+}
+document.querySelectorAll('.board-slot').forEach(function (slot) {
+  slot.innerHTML = boardPhone();
+});
+
+// ---------- interactions ----------
+function addItem(v) {
+  const st = ST[v];
+  const text = st.draft.trim();
+  if (!text) return;
+  st.items.push({ id: nextId++, kind: 'todo', text: text, state: 'open', done_by: null, note: null });
+  st.draft = '';
+  render();
+}
+document.addEventListener('click', function (e) {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const v = Number(el.dataset.v);
+  const act = el.dataset.act;
+  const st = ST[v];
+  if (act === 'tick') {
+    const it = st.items.find(function (i) { return i.id === Number(el.dataset.id); });
+    if (!it) return;
+    if (it.state === 'open') {
+      it.state = 'done';
+      it.done_by = 'user';
+    } else {
+      it.state = 'open';
+      it.done_by = null;
+      it.note = null;
+    }
+    render();
+  } else if (act === 'skip') {
+    const it = st.items.find(function (i) { return i.id === Number(el.dataset.id); });
+    if (!it || it.state !== 'open') return;
+    it.state = 'skipped';
+    it.done_by = 'user';
+    render();
+  } else if (act === 'remove') {
+    st.items = st.items.filter(function (i) { return i.id !== Number(el.dataset.id); });
+    render();
+  } else if (act === 'add') {
+    addItem(v);
+  } else if (act === 'hist') {
+    st.historyOpen = !st.historyOpen;
+    render();
+  } else if (act === 'sheet') {
+    st.sheet = el.dataset.to === 'none' ? null : el.dataset.to;
+    render();
+  }
+});
+document.addEventListener('input', function (e) {
+  const input = e.target.closest('[data-field="draft"]');
+  if (!input) return;
+  const v = Number(input.dataset.v);
+  ST[v].draft = input.value;
+  const btn = input.parentElement.querySelector('.addbtn');
+  if (btn) btn.disabled = !input.value.trim();
+});
+document.addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter') return;
+  const input = e.target.closest('[data-field="draft"]');
+  if (!input) return;
+  e.preventDefault();
+  addItem(Number(input.dataset.v));
+});
+
+render();
+</script>
+</body>
+</html>

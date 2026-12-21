@@ -9,7 +9,7 @@
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0b0f21",
     "android": {
-      "package": "com.jenkins.missioncontrol",
+      "package": "us.jenkinsdev.missioncontrol",
       "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#0b0f21",

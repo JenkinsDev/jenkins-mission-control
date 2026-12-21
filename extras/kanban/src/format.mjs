@@ -42,11 +42,19 @@ export function formatProjects(projects) {
     .join('\n');
 }
 
+function tagWords(tags) {
+  return tags
+    .map((tag) => (tag === 'needs_verification' ? 'needs verification' : tag))
+    .join(', ');
+}
+
 function cardLine(card, board, open) {
   let line = `- ${card.id} ${card.title}`;
   if (card.priority) line += ` [${card.priority}]`;
   if (card.agent) line += ` @${card.agent}`;
+  if (card.items && card.items.total > 0) line += ` (${card.items.done}/${card.items.total})`;
   if (card.features && card.features.length > 0) line += ` (features: ${card.features.join(', ')})`;
+  if (card.tags && card.tags.length > 0) line += ` (tags: ${tagWords(card.tags)})`;
   const needs = board.links
     .filter((link) => link.kind === 'needs' && link.from === card.id && open.has(link.to))
     .map((link) => link.to);
@@ -99,6 +107,34 @@ function noteLine(note) {
   return [head, ...rest.map((line) => `  ${line}`)].join('\n');
 }
 
+const ITEM_KIND_WORDS = {
+  todo: 'todo',
+  check: 'check',
+  human_check: 'human check',
+};
+
+function itemLine(item) {
+  const box = item.state === 'done' ? 'x' : item.state === 'skipped' ? '-' : ' ';
+  let line = `- [${box}] ${item.id} ${ITEM_KIND_WORDS[item.kind]}: ${item.text}`;
+  const note =
+    item.note === null || item.note === undefined ? '' : item.note.replace(/\r\n|\r|\n/g, ' ');
+  if (item.state === 'done') {
+    if (note) line += ` (${item.done_by}: ${note})`;
+  } else if (item.state === 'skipped') {
+    line += note ? ` (skipped by ${item.done_by}: ${note})` : ` (skipped by ${item.done_by})`;
+  }
+  return line;
+}
+
+export function formatChecklist(items) {
+  const list = items || [];
+  if (list.length === 0) return '';
+  const done = list.filter((item) => item.state === 'done' || item.state === 'skipped').length;
+  const lines = [`## Checklist (${done} of ${list.length})`];
+  for (const item of list) lines.push(itemLine(item));
+  return lines.join('\n');
+}
+
 export function formatCard(card, board) {
   const column = board.columns.find((item) => item.id === card.column_id);
   const lines = [`# ${card.id} ${card.title}`];
@@ -108,6 +144,7 @@ export function formatCard(card, board) {
   if (card.priority) lines.push(`Priority: ${card.priority}`);
   if (card.agent) lines.push(`Agent: ${card.agent}`);
   if (card.features && card.features.length > 0) lines.push(`Features: ${card.features.join(', ')}`);
+  if (card.tags && card.tags.length > 0) lines.push(`Tags: ${tagWords(card.tags)}`);
   const waiting = waitingOn(card, board);
   if (waiting.length > 0) lines.push(`Waiting on: ${waiting.join(', ')}`);
   const needs = card.links.filter((link) => link.kind === 'needs' && link.from === card.id).map((link) => link.to);
@@ -119,6 +156,8 @@ export function formatCard(card, board) {
   if (card.archived) lines.push('Archived');
   lines.push(`rev: ${card.rev}`);
   if (card.description) lines.push('', card.description);
+  const checklist = formatChecklist(card.items);
+  if (checklist) lines.push('', checklist);
   if (card.notes.length > 0) {
     lines.push('', `## Notes (${card.notes.length})`);
     for (const note of card.notes) lines.push(noteLine(note));

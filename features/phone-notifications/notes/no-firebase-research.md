@@ -1,4 +1,8 @@
-# Phone notifications without Firebase
+# Phone notifications without Firebase (rejected)
+
+Rejected on 2026-12-21 in favour of content-free Firebase pushes, see
+[../PLAN.md](../PLAN.md). Kept for the Android background limits, the
+Tailscale reports and the alert rules, which the new plan reuses.
 
 Research and design from 2026-12-16. Nothing here is built, and nothing was
 tried on a phone. Numbers come from the linked pages unless marked as an
@@ -230,8 +234,25 @@ Run these over wireless debugging, because charging turns the limits off.
 ## For the user to decide
 - Decided on 2026-12-16: a permanent quiet entry in the notification drawer is
   fine, so the service in step 5 gets built.
-- Should finished agents alert as well? The suggestion is yes, without sound, with
-  sound only for agents that need an answer.
+- Decided on 2026-12-18: one foreground service and no 15-minute job. It
+  starts when the app opens and asks every machine about once a minute. The
+  sections above still describe the job and haven't been rewritten yet.
+- Decided on 2026-12-18 (callout #144): decision and note callouts become
+  alerts. After unlocking, a notification shows the callout's title, and a tap
+  opens the app. A callout has no answer buttons. This replaces "not sent in
+  the alert at all" in section 6 for callout titles.
+- Decided on 2026-12-18 (callout #146): no notification has buttons. A
+  permission prompt opens the agent in the app, like every other alert, so
+  the module never sends anything to an agent. David first picked Approve
+  and Deny buttons and withdrew that the same day.
+- Proposed on 2026-12-18, not yet confirmed by David: the service also checks when the screen
+  turns on, when the phone unlocks and when the network changes.
+- Decided on 2026-12-18 (callout #145): decision callouts, blocked agents and
+  errored agents alert with sound. Finished lead agents and note callouts
+  alert without sound. Finished helpers and working agents post nothing.
+- Decided on 2026-12-18 (callout #150): a receiver also starts the service
+  after a reboot, once the phone has been unlocked, and after an app update.
+- Open on MC-16: a held request or a plain timer (#149).
 
 [work]: https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work
 [doze]: https://developer.android.com/training/monitoring-device-state/doze-standby

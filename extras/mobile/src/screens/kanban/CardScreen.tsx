@@ -14,6 +14,7 @@ import {
   usePageInsets,
 } from '../../ui/index';
 import { CardDock } from './CardDock';
+import { useCardExtras } from './CardExtras';
 import { CardIntro } from './CardIntro';
 import { CardMeta } from './CardMeta';
 import { CardSheets, type Picker } from './CardSheets';
@@ -74,6 +75,9 @@ export function CardScreen({ card: cardId, environment }: CardParams & { environ
     submitNote,
     saveNote,
     deleteNote,
+    addItem,
+    setItemState,
+    removeItem,
     pickColumn,
     pickPriority,
     addLink,
@@ -94,6 +98,17 @@ export function CardScreen({ card: cardId, environment }: CardParams & { environ
   const [menuOpen, setMenuOpen] = useState(false);
   const [noteMenu, setNoteMenu] = useState<Note | null>(null);
   const [confirm, setConfirm] = useState<'archive' | 'delete' | null>(null);
+  const extras = useCardExtras({
+    card,
+    canEdit,
+    busy,
+    error: actionError,
+    now,
+    onClearError: clearActionError,
+    onAddItem: addItem,
+    onSetItemState: setItemState,
+    onRemoveItem: removeItem,
+  });
 
   const openMenu = useCallback(() => {
     if (!canAct) return;
@@ -176,6 +191,7 @@ export function CardScreen({ card: cardId, environment }: CardParams & { environ
         ) : null}
         {loadError ? <RetryBanner message={loadError} onRetry={retry} /> : null}
         {actionError ? <Text style={styles.actionError}>{actionError}</Text> : null}
+              {extras.top ? <View style={styles.cardTop}>{extras.top}</View> : null}
               <StageTrack
                 columns={board.columns}
                 columnId={card.column_id}
@@ -229,6 +245,9 @@ export function CardScreen({ card: cardId, environment }: CardParams & { environ
                 <Text style={styles.madeText}>{noteAge(card.created_at, now)}</Text>
               </View>
             </View>
+          }
+          ListFooterComponent={
+            extras.historyRow ? <View style={styles.historyFoot}>{extras.historyRow}</View> : undefined
           }
           contentContainerStyle={{ paddingTop: insets.paddingTop, paddingBottom: spacing.x24 }}
           showsVerticalScrollIndicator={false}
@@ -338,6 +357,7 @@ export function CardScreen({ card: cardId, environment }: CardParams & { environ
             cancelLabel="Cancel"
           />
         ) : null}
+        {extras.sheets}
         {card ? (
           <CardSheets
             card={card}
@@ -413,6 +433,12 @@ const styles = StyleSheet.create({
     color: colors.blocked,
     paddingHorizontal: spacing.x16,
     paddingBottom: spacing.x8,
+  },
+  cardTop: {
+    paddingHorizontal: spacing.screenEdge,
+  },
+  historyFoot: {
+    paddingHorizontal: spacing.screenEdge,
   },
   // The history's first line. NoteRow draws the rest of the rail.
   made: {

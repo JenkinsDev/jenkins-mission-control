@@ -13,6 +13,7 @@ explain the machinery around them.
 - [contracts/kanban.md](contracts/kanban.md): the kanban server's REST and MCP contract
 - [contracts/mobile.md](contracts/mobile.md): the contract between the phone app, the bridge and the chat readers
 - [setup/mobile.md](setup/mobile.md): the phone app and its bridge: installing, pairing, building, and what to check when it does not connect
+- [phone-app.md](phone-app.md): the phone app's four pages, the plus sheet, and how callouts reach it through kanban.request
 - [phone-backgrounds.md](phone-backgrounds.md): the phone's five backgrounds, how agent states colour them, and the Settings picker
 - [decisions/2026-12-14-rules-audit.md](decisions/2026-12-14-rules-audit.md): what was removed and why, and the rulings behind the rules
 - [decisions/2026-12-18-questions-through-callouts.md](decisions/2026-12-18-questions-through-callouts.md): why questions go through callouts, and what each harness question tool does

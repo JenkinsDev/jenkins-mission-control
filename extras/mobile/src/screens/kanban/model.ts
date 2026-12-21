@@ -7,6 +7,7 @@ import {
   type BoardCard,
   type BoardModel,
 } from './graph.ts';
+import { tagLabels } from './items.ts';
 import type { Board, Card, CardSummary, Link, LinkKind, Priority } from './types.ts';
 
 export const PRIORITY_NAMES = ['Urgent', 'High', 'Normal', 'Low', 'No priority'] as const;
@@ -70,15 +71,16 @@ export function cardsByPriority(cards: readonly CardSummary[]): CardSummary[] {
     .map(({ card }) => card);
 }
 
-/** Same fields the mock's kmatch searches: title, card number and agent title. */
+/** The same rule as the desktop: title, card number, agent title and tag labels. */
 export function cardMatches(
-  card: Pick<CardSummary, 'title' | 'id'>,
+  card: Pick<CardSummary, 'title' | 'id'> & Pick<Partial<CardSummary>, 'tags'>,
   query: string,
   agentTitle: string | null,
 ): boolean {
   const words = query.trim().toLowerCase();
   if (!words) return true;
-  return `${card.title} ${card.id} ${agentTitle ?? ''}`.toLowerCase().includes(words);
+  const tags = tagLabels(card.tags).join(' ');
+  return `${card.title} ${card.id} ${agentTitle ?? ''} ${tags}`.toLowerCase().includes(words);
 }
 
 /** The unfinished cards this card waits on. */
