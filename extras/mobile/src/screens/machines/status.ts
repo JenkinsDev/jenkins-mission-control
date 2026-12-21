@@ -1,3 +1,4 @@
+import type { NotificationPermission } from '../../app/notifications.ts';
 import type { ConnectionSnapshot, ConnectionStatus } from '../../core/index.ts';
 
 export const STATUS_LABELS: Record<ConnectionStatus, string> = {
@@ -33,4 +34,29 @@ export function machineDescription(snapshot: ConnectionSnapshot | null, now: num
   ).length;
   const count = agents === 0 ? 'No agents' : `${agents} agent${agents === 1 ? '' : 's'}`;
   return state.kanban.available ? `${count} · Kanban is kept here` : count;
+}
+
+/** Whether a machine can send this phone notifications, from what its bridge said in hello. */
+export function notificationDescription(snapshot: ConnectionSnapshot | null): string {
+  if (!snapshot) return 'Known once it connects';
+  const { features } = snapshot;
+  // Features come with hello, so a machine not reached since the app started hasn't said yet.
+  if (features.length === 0 && snapshot.status !== 'online') return 'Known once it connects';
+  if (!features.includes('alerts')) return 'Update its bridge to get notifications';
+  if (!features.includes('push')) return "Can't send notifications. It has no Firebase key.";
+  return 'Can send notifications';
+}
+
+/** The line under Notifications for the phone's own permission. */
+export function permissionDescription(permission: NotificationPermission): string | undefined {
+  switch (permission) {
+    case 'granted':
+      return 'Allowed on this phone';
+    case 'ask':
+      return 'Tap to allow them when an agent needs you';
+    case 'settings':
+      return 'Turned off. Tap to open Android settings.';
+    case 'unknown':
+      return undefined;
+  }
 }

@@ -55,11 +55,12 @@ const HC_METHODS = {
   'folders.search': ['folders', 'search'],
 };
 
-const FEATURES = ['state', 'chat', 'agent', 'terminal', 'space', 'tab', 'folders', 'kanban', 'usage', 'file', 'space.create'];
+const FEATURES = ['state', 'chat', 'agent', 'terminal', 'space', 'tab', 'folders', 'kanban', 'usage', 'file', 'alerts', 'space.create'];
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const QUIET_OK_METHODS = new Set(['terminal.input', 'terminal.resize']);
 
 export function createSockets({
+  store = null,
   hc,
   chat,
   kanban,
@@ -67,6 +68,7 @@ export function createSockets({
   files,
   web,
   webAvailable,
+  pushAvailable = () => false,
   environment,
   buildState,
   log = () => {},
@@ -150,7 +152,18 @@ export function createSockets({
       case 'hello': {
         const features = [...FEATURES];
         if (webAvailable?.()) features.push('web');
+        if (pushAvailable?.()) features.push('push');
         return { environment: { ...environment }, features };
+      }
+      case 'push.register': {
+        if (typeof params.token !== 'string' || params.token.length > 4096) {
+          fail('invalid', 'push.register needs a token of at most 4096 characters.');
+        }
+        if (!conn.deviceId || typeof store?.setPushToken !== 'function') {
+          fail('unavailable', 'Push registration is not available.');
+        }
+        store.setPushToken(conn.deviceId, params.token);
+        return {};
       }
       case 'state.subscribe':
         conn.activateStateSubscription();

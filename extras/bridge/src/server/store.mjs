@@ -152,6 +152,21 @@ export function openStore({ dir = resolveStateDir() } = {}) {
       }
       return { ...device };
     },
+    setPushToken(id, token) {
+      const devices = listDevices();
+      const device = devices.find((entry) => entry.id === id);
+      if (!device) return false;
+      if (token === '') {
+        if (!('pushToken' in device)) return true;
+        delete device.pushToken;
+      } else {
+        if (device.pushToken === token) return true;
+        device.pushToken = token;
+      }
+      writeJson(devicesPath, { devices });
+      if (deviceWatchers.size > 0) devicesSignature = signature();
+      return true;
+    },
     removeDevice(id) {
       const devices = listDevices();
       const next = devices.filter((device) => device.id !== id);

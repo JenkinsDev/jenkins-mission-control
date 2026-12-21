@@ -188,6 +188,7 @@ test('kanban pass-through allows only REST routes with localhost Host and no Ori
     chat,
     kanban,
     usage: { get: () => null, stop() {} },
+    pusher: null,
     dev: true,
   });
   await new Promise((resolve) => bridge.server.listen(0, '127.0.0.1', resolve));

@@ -42,11 +42,25 @@ runs `npm ci` here and then this script. The templates are
 - `MC_BRIDGE_PORT`: port to listen on. Defaults to `4318`.
 - `MC_BRIDGE_STATE`: state folder. Defaults to
   `~/.local/state/mission-control/bridge`. It holds `environment.json`
-  (`{id, name}`), `devices.json` and `pairing.json`, mode 0700 with files
+  (`{id, name}`), `devices.json` (with each phone's push token) and `pairing.json`, mode 0700 with files
   0600.
 - `MC_KANBAN_PORT`: local kanban server port. Defaults to `4317`.
+- `MC_FIREBASE_KEY`: the Firebase service-account key for phone pushes.
+  Defaults to `$XDG_CONFIG_HOME/mission-control/firebase-service-account.json`,
+  or `~/.config/...` when `XDG_CONFIG_HOME` is unset. Used only at mode 0600,
+  read once at start. Without it the bridge sends no pushes.
 - `MC_BRIDGE_DEV`: `1` skips the Tailscale login check and uses localhost for
   pairing. For local testing only; never use it with the service.
+
+## Notifications
+
+`src/server/alerts.mjs` works out what is open on this machine: agents that
+need you, finished lead agents, and pending callouts from the local kanban
+server. It serves them on `GET /alerts`. When the set changes it asks
+`src/server/push.mjs` to send each paired phone an empty Firebase push, which
+makes the phone fetch `/alerts`. `push.mjs` talks to the FCM HTTP v1 API with
+`node:crypto` and `fetch`, and no Google library. A phone gives its push token
+with `push.register`; it is kept on the phone's entry in `devices.json`.
 
 ## Tests
 

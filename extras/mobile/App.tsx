@@ -1,4 +1,5 @@
 import { useFonts } from 'expo-font';
+import { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -7,6 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { core } from './src/app/core';
 import { CoreContext } from './src/app/hooks';
 import { AppNavigation } from './src/app/navigation';
+import { startNotifications } from './src/app/notifications';
 import { colors, fontFamilies } from './src/ui/theme';
 
 export default function App() {
@@ -17,6 +19,8 @@ export default function App() {
     [fontFamilies.mono]: require('./assets/fonts/GeistMono-Regular.ttf'),
     [fontFamilies.monoMedium]: require('./assets/fonts/GeistMono-Medium.ttf'),
   });
+
+  useEffect(() => startNotifications(core), []);
 
   if (!fontsLoaded) {
     return <View style={styles.loading} />;

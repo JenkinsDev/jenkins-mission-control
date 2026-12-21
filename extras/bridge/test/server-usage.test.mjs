@@ -78,6 +78,7 @@ test('usage.get and the usage event work through the socket', async () => {
       request: async () => ({ status: 200, body: {} }),
     },
     usagePath,
+    pusher: null,
     dev: true,
   });
   await new Promise((resolve) => bridge.server.listen(0, '127.0.0.1', resolve));

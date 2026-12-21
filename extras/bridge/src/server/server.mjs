@@ -20,6 +20,8 @@ import { defaultTailscaleRunner, inspectServePort } from './tailscale.mjs';
 import { MAX_SOCKET_BUFFERED } from './output-gate.mjs';
 import { createSockets } from './socket.mjs';
 import { createUsage } from './usage.mjs';
+import { createAlertsWatcher } from './alerts.mjs';
+import { createPusher, resolveFirebaseKeyPath } from './push.mjs';
 
 const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
@@ -48,6 +50,7 @@ export function createBridgeServer({
   hc,
   chat,
   kanban,
+  pusher,
   usage,
   usagePath,
   webPort = null,
@@ -90,6 +93,15 @@ export function createBridgeServer({
     });
 
   const files = createFiles({ terminalInfo: (address) => hc?.terminalInfo?.(address) });
+  const activePusher =
+    pusher === undefined
+      ? createPusher({
+          keyPath: resolveFirebaseKeyPath(),
+          fetch: globalThis.fetch,
+          now,
+          log,
+        })
+      : pusher;
 
   let serveCheckedAt = -Infinity;
   let serveOk = false;
@@ -141,7 +153,16 @@ export function createBridgeServer({
     };
   }
 
+  const alertsWatcher = createAlertsWatcher({
+    store,
+    kanban,
+    pusher: activePusher,
+    environment,
+    now,
+  });
+
   sockets = createSockets({
+    store,
     hc,
     chat,
     kanban,
@@ -149,6 +170,7 @@ export function createBridgeServer({
     files,
     web,
     webAvailable,
+    pushAvailable: () => Boolean(activePusher?.available),
     environment,
     buildState,
     log,
@@ -161,13 +183,21 @@ export function createBridgeServer({
 
   const unsubscribeState = hc?.onState?.((state) => {
     baseState = state;
+    alertsWatcher.setState(state);
     sockets.notifyStateChanged();
   });
 
   kanban?.start?.({
-    onRev: (rev) => sockets.broadcast('kanban', { rev }),
-    onAvailableChange: () => sockets.notifyStateChanged(),
+    onRev: (rev) => {
+      sockets.broadcast('kanban', { rev });
+      alertsWatcher.kanbanChanged();
+    },
+    onAvailableChange: () => {
+      sockets.notifyStateChanged();
+      alertsWatcher.kanbanChanged();
+    },
   });
+  alertsWatcher.start();
   usageReader.start?.();
   const stopDeviceWatch = store.watchDevices?.((ids) => {
     const valid = new Set(ids);
@@ -275,6 +305,21 @@ export function createBridgeServer({
           return;
         }
         await pairRequest(req, res);
+        return;
+      }
+      if (pathname === '/alerts') {
+        checkLogin(req, loginOptions);
+        requireBearer(req);
+        if (req.method !== 'GET') {
+          methodNotAllowed(res, 'GET');
+          log(`${new Date().toISOString()} ${req.method} /alerts 405`);
+          return;
+        }
+        writeJson(res, 200, {
+          environment: { id: environment.id, name: environment.name },
+          alerts: alertsWatcher.getAlerts(),
+        });
+        log(`${new Date().toISOString()} GET /alerts 200`);
         return;
       }
       if (pathname === '/ws') {
@@ -390,6 +435,7 @@ export function createBridgeServer({
     closed = true;
     stopDeviceWatch?.();
     unsubscribeState?.();
+    alertsWatcher.stop();
     usageReader.stop?.();
     await kanban?.stop?.();
     await sockets.closeAll();

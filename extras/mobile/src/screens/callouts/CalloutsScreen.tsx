@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { takeCalloutLink, useCalloutLink } from '../../app/callout-link.ts';
 import { useCallouts } from '../../app/hooks.ts';
 import { useShell } from '../../app/shell.ts';
 import { rd } from '../../ui';
@@ -16,6 +17,14 @@ export function CalloutsScreen() {
   const now = useNow();
   const lanes = useMemo(() => buildCalloutLanes(callouts), [callouts]);
   const [selected, setSelected] = useState<{ machineId: string; id: number } | null>(null);
+
+  // A tapped notification opens its callout here. The sheet appears once the callout has loaded.
+  const link = useCalloutLink();
+  useEffect(() => {
+    if (!link) return;
+    const next = takeCalloutLink();
+    if (next) setSelected(next);
+  }, [link]);
 
   const open = useCallback((item: CalloutItem) => {
     setSelected({ machineId: item.machineId, id: item.callout.id });

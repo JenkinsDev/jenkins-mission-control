@@ -1,5 +1,3 @@
-import * as SecureStore from 'expo-secure-store';
-import Storage from 'expo-sqlite/kv-store';
 import { AppState } from 'react-native';
 
 import {
@@ -8,29 +6,9 @@ import {
   type FetchLike,
   type SocketFactory,
   type SocketLike,
-  type Storage as CoreStorage,
 } from '../core/index.ts';
 import { connectBackgroundStorage } from './background-store.ts';
-
-const storage: CoreStorage = {
-  getItem: (key) => Storage.getItemSync(key),
-  setItem: (key, value) => {
-    Storage.setItemSync(key, value);
-  },
-  removeItem: (key) => {
-    Storage.removeItemSync(key);
-  },
-};
-
-const secrets: CoreStorage = {
-  getItem: (key) => SecureStore.getItem(key),
-  setItem: (key, value) => {
-    SecureStore.setItem(key, value);
-  },
-  removeItem: (key) => {
-    void SecureStore.deleteItemAsync(key).catch(() => {});
-  },
-};
+import { secrets, storage } from './storage.ts';
 
 type HeaderSocket = new (
   url: string,

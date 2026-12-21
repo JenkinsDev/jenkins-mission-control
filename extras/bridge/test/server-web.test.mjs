@@ -416,6 +416,7 @@ test('server wiring exposes file.read and web.open on the socket', async () => {
       request: async () => ({ status: 200, body: {} }),
     },
     usage: { get: () => null, stop() {} },
+    pusher: null,
     dev: true,
     webPort: 0,
   });

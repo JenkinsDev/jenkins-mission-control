@@ -162,6 +162,7 @@ async function start(options = {}) {
       request: async () => ({ status: 200, body: {} }),
     },
     usage: { get: () => null, stop() {} },
+    pusher: null,
     dev: true,
     version: '0.1.0',
     log: (line) => logs.push(line),

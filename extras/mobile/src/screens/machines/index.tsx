@@ -2,13 +2,19 @@ import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useConnection, useCore, useEnvironments } from '../../app/hooks';
+import { useNotificationPermission } from '../../app/notifications';
 import { useNav } from '../../app/routes';
 import type { ConnectionStatus, EnvironmentRecord } from '../../core/index.ts';
 import { Confirm, Icon, Screen, Sheet, fontFamilies, rd, usePageInsets } from '../../ui';
 import { Card, CardRow, PageHeader, SecondaryButton, pageStyles } from '../pairing/parts';
 import { FormLabel, GoButton, formStyles } from '../plus/formParts';
 import { Developer } from './Developer';
-import { STATUS_LABELS, machineDescription } from './status';
+import {
+  STATUS_LABELS,
+  machineDescription,
+  notificationDescription,
+  permissionDescription,
+} from './status';
 
 const STATUS_COLORS: Record<ConnectionStatus, string> = {
   online: rd.running,
@@ -48,6 +54,21 @@ function MachineRow({ record, now, divider, onPress }: MachineRowProps) {
   );
 }
 
+function NotificationRow({ record, onPress }: { record: EnvironmentRecord; onPress(): void }) {
+  const snapshot = useConnection(record.id);
+  const icon = snapshot?.environment.platform === 'linux' ? 'desk' : 'laptop';
+  return (
+    <CardRow
+      icon={icon}
+      title={record.name}
+      description={notificationDescription(snapshot)}
+      descriptionLines={2}
+      divider
+      onPress={onPress}
+    />
+  );
+}
+
 type SheetState = { id: string; mode: 'actions' | 'rename' };
 
 export function MachinesScreen() {
@@ -60,6 +81,7 @@ export function MachinesScreen() {
   const [draftName, setDraftName] = useState('');
   const [removeId, setRemoveId] = useState<string | null>(null);
   const [showDeveloper, setShowDeveloper] = useState(false);
+  const notifications = useNotificationPermission();
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -120,6 +142,26 @@ export function MachinesScreen() {
                   divider={index > 0}
                   onPress={() => openSheet(record)}
                 />
+              ))}
+            </Card>
+          ) : null}
+
+          {environments.length > 0 ? (
+            <Card>
+              <CardRow
+                icon="inbox"
+                title="Notifications"
+                description={permissionDescription(notifications.permission)}
+                descriptionLines={2}
+                trailing={
+                  notifications.permission === 'ask' || notifications.permission === 'settings' ? (
+                    <Icon name="ch" size={18} color={rd.faint} />
+                  ) : undefined
+                }
+                onPress={notifications.request}
+              />
+              {environments.map((record) => (
+                <NotificationRow key={record.id} record={record} onPress={() => openSheet(record)} />
               ))}
             </Card>
           ) : null}

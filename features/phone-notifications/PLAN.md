@@ -1,10 +1,10 @@
 # Phone notifications
 
 ## Now
-The plan is agreed with David (2026-12-21). Nothing is built. The first step
-is David's Firebase project, then the spike on the S24 that checks an empty
-push runs the app's background task. The cards are on the MC board under the
-feature `phone-notifications`.
+Built on 2026-12-21 and not yet tried on a phone: the bridge's `/alerts` and
+pushes, and the phone's background task, channels, links and Machines rows.
+Next: David's Firebase project and keys (MC-72), then a build on the S24 to
+check that an empty push wakes the app (MC-73).
 
 ## Goal
 When an agent on any machine needs David, or a lead agent finishes, the phone
@@ -66,9 +66,9 @@ only that a push happened and when.
   nothing, even if it was swiped away. The first check after pairing records
   what is already open without a sound. A 401 or removing a machine clears
   its notifications.
-- Two channels, with and without sound. The lock screen shows "An agent
-  needs you" or "An agent finished"; names and callout titles appear after
-  unlocking. No notification has buttons.
+- Two channels, with and without sound, both private: when Android hides
+  sensitive content on the lock screen, names and callout titles appear only
+  after unlocking. No notification has buttons.
 - A tap opens `missioncontrol://agent?environment=<id>&terminal=<address>`,
   or the callouts for a callout. `src/app/navigation.tsx` needs the new case.
   No alert is posted for the agent open on screen, and opening an agent
@@ -108,6 +108,15 @@ No change. Herdr already posts its own notifications on the desktop.
   finished lead agents and notes without; finished helpers and working
   agents nothing.
 - **Callout titles after unlocking, tap opens the app** (#144).
+- **Private channels with no public version** (2026-12-21). expo-notifications
+  can't set Android's public version, so the lock screen can't say which kind
+  of alert it is without a native piece of our own. Left out until David
+  misses it.
+- **The app root loads lazily**, so a push that starts the app in the
+  background runs the alert task without creating the core and opening
+  sockets to every machine.
+- **The app asks for notification permission once, on first launch** (#221).
+  After that only the Machines row asks.
 - **No buttons in notifications** (#146). A permission prompt opens the agent.
 - **A missed push waits for the next push or the next time the app opens.**
   Nothing more is added.
@@ -139,4 +148,4 @@ Each card's notes list the docs it must update, and no card is finished
 until they are true.
 
 ## Status
-PENDING
+IN PROGRESS

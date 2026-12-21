@@ -118,6 +118,7 @@ async function start(options = {}) {
       request: async () => ({ status: 200, body: {} }),
     },
     usage: { get: () => null, stop() {} },
+    pusher: null,
     dev: false,
     ownerLogin: 'me@example.com',
     magicDns: 'box.tail.ts.net',

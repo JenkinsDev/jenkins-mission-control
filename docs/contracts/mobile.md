@@ -21,7 +21,7 @@ code needs something it doesn't say, stop and ask.
 extras/bridge/
   package.json, .gitignore          lead
   bridge.mjs                        server   entry: serve | pair | devices | revoke <id>
-  src/server/*.mjs                  server   http, ws, rpc table, auth, pairing, tailscale, kanban, usage
+  src/server/*.mjs                  server   http, ws, rpc table, auth, pairing, tailscale, kanban, usage, alerts, push
   src/hc/*.mjs                      hc       protocol client, state, terminals, actions
   src/chat/follow.mjs, claude.mjs   claude
   src/chat/codex.mjs, opencode.mjs  others
@@ -35,7 +35,8 @@ extras/mobile/
 ## Process
 - `node bridge.mjs serve` listens on `127.0.0.1:4318` (`MC_BRIDGE_PORT`).
 - State folder `~/.local/state/mission-control/bridge` (`MC_BRIDGE_STATE`),
-  mode 0700, files 0600: `environment.json` {id, name}, `devices.json`,
+  mode 0700, files 0600: `environment.json` {id, name}, `devices.json` (with
+  each phone's push token),
   `pairing.json`. The id is a random UUID made once. The name is the host name
   until changed.
 - `serve --tailscale` also runs `tailscale serve --bg --https=4318
@@ -74,6 +75,57 @@ The code is only ever in the command's output, never in its arguments or a log.
 
 `GET /health` returns `{name: "mc-bridge", version}` and nothing else.
 
+## Alerts and pushes
+`GET /alerts` needs both locks, like `/ws`. It answers
+`{environment: {id, name}, alerts: [Alert]}` with everything that is open on this
+machine now, oldest first.
+
+```
+Alert = {id, kind, terminal, callout, name, title, since}
+  kind      needs_you | finished | decision | note
+  terminal  the address, for needs_you and finished; else null
+  callout   the callout id, for decision and note; else null
+  name      the terminal's name; for a callout, its agent's name while that agent
+            runs, else the agent's address
+  title     the callout's title; null for terminals
+  since     ms since the epoch when this state began
+```
+- `needs_you`: a terminal whose status is `blocked` or `error`, helpers included.
+- `finished`: a lead terminal (no live parent) whose status is `done`. Helpers
+  that finish give nothing.
+- `decision`: a pending decision callout on this machine's kanban server.
+  `note`: an unread note callout. With no kanban server there are no callout
+  alerts.
+- A terminal's alert appears only once its status has lasted 10 s, so a prompt
+  answered at the desk never reaches the phone.
+- `id` is stable while the alert is open and new when it opens again:
+  `t:<address>:<startedAt>:<kind>:<since>` for terminals, `c:<callout id>` for
+  callouts. The phone treats it as opaque.
+- The agent's message or question is never in an alert.
+
+**Pushes.** A paired phone gives its Firebase token with `push.register`. The
+bridge keeps it on that phone's entry in `devices.json`. Revoking the phone drops
+it. When the set of alert ids changes, the bridge sends every registered phone one
+FCM message with data `{environment: <id>}` and nothing else: high priority when an
+id was added, normal when ids were only removed. It never sends more than one
+message per phone a second; changes in between go in the next one. A token FCM
+reports as unregistered or invalid is dropped.
+
+The bridge sends through the FCM HTTP v1 API with a service-account key read from
+`MC_FIREBASE_KEY`, else `$XDG_CONFIG_HOME/mission-control/firebase-service-account.json`
+(`~/.config` when `XDG_CONFIG_HOME` is unset or not absolute). It uses the key only
+when the file's mode allows no access to group or others; otherwise it logs one line
+and sends nothing. Without a key it still answers `/alerts` and `push.register`, and
+leaves `push` out of `hello`. Tokens and keys are never logged.
+
+Hello lists `alerts` in `features`, and `push` when a key is loaded. A phone shows
+that a machine without `alerts` needs an update for notifications, and that one
+without `push` can't send them.
+
+A tap on a notification opens
+`missioncontrol://agent?environment=<id>&terminal=<address>` or
+`missioncontrol://callouts?environment=<id>&callout=<id>`. Links only navigate.
+
 ## Socket
 `GET /ws` upgrades. Text frames are JSON. Requests `{id, method, params}`, answers
 `{id, result}` or `{id, error: {code, message}}`, events `{event, data}`. Codes:
@@ -94,6 +146,7 @@ desktop its size back. Revoking a device ends its open connections.
 | Method | Params | Result |
 |---|---|---|
 | `hello` | `{app}` | `{environment, features}` |
+| `push.register` | `{token}` (1 to 4096 characters) | `{}`; replaces this phone's token, an empty string removes it |
 | `state.subscribe` | | `State`, then `state` events with a whole new `State`, at most every 150 ms |
 | `chat.open` | `{terminal, limit?}` (60) | `{chat, items, more, source}`, then `chat` events `{chat, items}` to add or replace by id |
 | `chat.older` | `{chat, before, limit?}` | `{items, more}` |
@@ -313,6 +366,10 @@ Plain TypeScript with the socket, storage and clock passed in. It runs under
   `kanban.request` (`GET /callouts`, `PATCH /callouts/:id`). It reloads when a
   machine's kanban `rev` changes and every 30 s. How the phone uses it is in
   [docs/phone-app.md](../phone-app.md#how-callouts-reach-the-phone).
+- `alerts`: per machine, the alert ids already shown. Given a machine's `/alerts`
+  answer it says which notifications to post and which to clear. A known id
+  posts nothing, even if it was swiped away. The first answer after pairing
+  posts nothing. A 401 or removing the machine clears its notifications.
 - `inbox`: merges every machine. Sections Needs you, Finished, Working, Idle, as
   in `extras/herdr-app/mods/hd-inbox/main.js`, with helpers under their lead. A
   terminal is identified by environment id plus address. Keeps the last known

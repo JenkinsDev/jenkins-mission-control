@@ -23,7 +23,15 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 
+import { parseAlertLink } from './alert-links.ts';
+import { openCalloutLink } from './callout-link.ts';
 import { useEnvironments } from './hooks';
+import {
+  clearAgentNotifications,
+  closeOpenAgent,
+  setOpenAgent,
+  subscribeNotificationLinks,
+} from './notifications.ts';
 import {
   NavContext,
   type AgentParams,
@@ -296,6 +304,15 @@ function TabsScreen() {
 }
 
 function AgentRoute({ route }: NativeStackScreenProps<RootStackParamList, 'Agent'>) {
+  const focused = useIsFocused();
+  const { environment, terminal } = route.params;
+  // The agent on screen gets no notification, and opening it clears the one it has.
+  useEffect(() => {
+    if (!focused) return;
+    setOpenAgent(environment, terminal);
+    void clearAgentNotifications(environment, terminal);
+    return () => closeOpenAgent(environment, terminal);
+  }, [focused, environment, terminal]);
   return <AgentScreen {...route.params} />;
 }
 
@@ -332,9 +349,13 @@ export function AppNavigation() {
     const subscription = Linking.addEventListener('url', ({ url }) => {
       if (url) setPendingLink(url);
     });
+    const unsubscribeNotifications = subscribeNotificationLinks((url) => {
+      if (mounted) setPendingLink(url);
+    });
     return () => {
       mounted = false;
       subscription.remove();
+      unsubscribeNotifications();
     };
   }, []);
 
@@ -343,9 +364,22 @@ export function AppNavigation() {
     if (!navRef.isReady()) return;
     const link = pendingLink;
     setPendingLink(null);
-    if (!link.toLowerCase().startsWith('missioncontrol://pair')) return;
-    navRef.navigate('Pair', { link });
-  }, [navRef, pendingLink, ready]);
+    if (link.toLowerCase().startsWith('missioncontrol://pair')) {
+      navRef.navigate('Pair', { link });
+      return;
+    }
+    // Agent and callouts links come from notifications. They only navigate.
+    const alert = parseAlertLink(link);
+    if (!alert || !environments.some((record) => record.id === alert.environment)) return;
+    if (alert.kind === 'agent') {
+      navRef.navigate('Agent', { environment: alert.environment, terminal: alert.terminal });
+      return;
+    }
+    const id = Number(alert.callout);
+    setTab('callouts');
+    if (navRef.canGoBack()) navRef.navigate('Tabs');
+    if (Number.isInteger(id)) openCalloutLink({ machineId: alert.environment, id });
+  }, [environments, navRef, pendingLink, ready]);
 
   const nav = useMemo<Nav>(
     () => ({
