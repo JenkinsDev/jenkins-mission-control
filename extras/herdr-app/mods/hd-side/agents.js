@@ -2,6 +2,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
 import { openMenu } from "./menu.js";
+import { machineOfAddress, selectedMachine } from "./machine.js";
 
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = status => rank[status] ?? 0;
@@ -312,10 +313,11 @@ export class AgentList {
   // own name (never the space's), its helpers under it. No pins: a card has one order.
   bySpace(t, spaceOrder) {
     this.cards = true;
-    const list = agents();
+    const all = agents();
+    const list = all.filter(a => machineOfAddress(a.address) === selectedMachine());
     const { listed, helpers, nested } = this.family(list, terminals());
     const now = Date.now();
-    this.track(list, now);
+    this.track(all, now);
     const spaceAt = new Map(spaceOrder.map((id, i) => [id, i]));
     const tabAt = new Map(spaces().flatMap(s => (s.tabs ?? []).map((tab, i) => [tab.id, i])));
     const leads = list.filter(a => !nested.has(a.address)).sort((a, b) =>
@@ -351,7 +353,8 @@ export class AgentList {
   rows(t, rail) {
     const all = terminals();
     if (this.persist) this.restorePins(all);
-    const list = agents().map(agent => {
+    const every = agents();
+    const list = every.filter(agent => machineOfAddress(agent.address) === selectedMachine()).map(agent => {
       const request = this.pendingPins.get(agent.address);
       if (!request?.visible) return agent;
       if (request.accepted && agent.pinned === request.pinned) {
@@ -364,7 +367,7 @@ export class AgentList {
     const status = a => [a.status, ...helpers.get(a.address).map(k => k.status === "done" ? "idle" : k.status)]
       .reduce((top, next) => urgency(next) > urgency(top) ? next : top, null);
     const now = Date.now();
-    this.track(list, now);
+    this.track(every, now);
     const top = list.filter(a => rail || a.pinned || !nested.has(a.address)).map(a => ({ agent: a, state: status(a) }));
     const byPriority = !groupedBySpace();
     if (byPriority) top.sort((a, b) => urgency(b.state) - urgency(a.state)

@@ -24,6 +24,7 @@ import { openMenu, deliverPick } from "./menu.js";
 import { sky } from "./sky.js";
 import { startAgentOn } from "./agent.js";
 import { countText, tagLabel } from "./items.js";
+import { selectedMachine } from "./machine.js";
 
 const wait = (cx, ms) => new Promise((resolve) => cx.timer.after(ms, () => resolve()));
 const plus = () => svg("mods/workspace-chrome/plus.svg").size(14);
@@ -56,9 +57,13 @@ const cardSummary = (c) => ({
 // What the board showed last. Herdr starts this mod fresh on every layout
 // switch, so the first frame draws this copy while the server is asked again.
 const LAST = "kanban.last";
-function lastShown() {
+const PROJECT = "kanban.project";
+// Keys that remember a project or cache the last board are per machine; this
+// computer keeps the plain names.
+const machineKey = (key, machine) => (machine ? `${key}@${machine}` : key);
+function lastShown(machine) {
   try {
-    const last = JSON.parse(localStorage.getItem(LAST));
+    const last = JSON.parse(localStorage.getItem(machineKey(LAST, machine)));
     return Array.isArray(last?.projects) && Array.isArray(last.board?.columns) ? last : null;
   } catch {
     return null;
@@ -79,15 +84,18 @@ function statusOf(term, address) {
 
 export class Board {
   constructor(cx) {
+    this.machine = selectedMachine();
+    this.gen = 0; // bumps when the selected machine changes
     this.projects = [];
     this.archivedProjects = [];
     this.showArchived = false;
     this.board = null;
     this.rev = 0;
     this.offline = false;
+    this.offlineMessage = "";
     this.error = "";
     this.loaded = false;
-    this.projectId = localStorage.getItem("kanban.project") || null;
+    this.projectId = localStorage.getItem(machineKey(PROJECT, this.machine)) || null;
     const saved = localStorage.getItem("kanban.view");
     this.view = VIEWS.some(([name]) => name === saved) ? saved : "board";
     this.model = null; // the shown board read by graph.js, fresh in every render
@@ -112,7 +120,7 @@ export class Board {
     this.featureBusy = false;
     this.featureFields = featureFields((cx) => this.createFeature(cx));
     this.handle = cx.focus_handle();
-    const last = lastShown();
+    const last = lastShown(this.machine);
     if (last && last.board.project?.id === this.projectId) {
       this.projects = last.projects;
       this.archivedProjects = last.archivedProjects ?? [];
@@ -135,32 +143,75 @@ export class Board {
     this.searchState.on("change", (_e, cx) => cx.notify());
 
     if (checking()) return;
-    cx.spawn(async (cx) => this.loop(cx));
+    cx.spawn(async (cx) => this.loop(cx, this.gen));
   }
 
-  async loop(cx) {
+  // Drops what the old machine showed and loads the new machine's board.
+  switchMachine(cx) {
+    this.machine = selectedMachine();
+    this.gen++;
+    this.seq++;
+    this.projects = [];
+    this.archivedProjects = [];
+    this.showArchived = false;
+    this.board = null;
+    this.rev = 0;
+    this.offline = false;
+    this.offlineMessage = "";
+    this.error = "";
+    this.loaded = false;
+    this.model = null;
+    this.hovered = null;
+    this.linked = new Set();
+    this.inline = null;
+    this.addingCard = null;
+    this.press = null;
+    this.drag = null;
+    this.searching = false;
+    this.featureSlug = null;
+    this.featuresOpen = false;
+    this.nameBusy = false;
+    this.cardBusy = false;
+    this.projectId = localStorage.getItem(machineKey(PROJECT, this.machine)) || null;
+    if (!checking()) {
+      const gen = this.gen;
+      cx.spawn(async (cx) => this.loop(cx, gen));
+    }
+  }
+
+  async loop(cx, gen = this.gen) {
     let sync = true;
     let started = false; // whether a missing server has been started once
     for (;;) {
+      if (gen !== this.gen) return;
       try {
         if (sync) {
-          await this.reload();
+          await this.reload(gen);
+          if (gen !== this.gen) return;
           sync = false;
           cx.notify();
         }
         const { rev } = await getChanges(this.rev);
+        if (gen !== this.gen) return;
         if (rev !== this.rev) {
-          await this.reload();
+          await this.reload(gen);
+          if (gen !== this.gen) return;
           cx.notify();
         }
       } catch (e) {
+        if (gen !== this.gen) return;
         if (e?.code === "offline") {
           sync = true;
           if (!started) {
             started = true;
-            if (await ensureServer(cx)) continue;
+            if (this.machine === null && await ensureServer(cx)) {
+              if (gen !== this.gen) return;
+              continue;
+            }
+            if (gen !== this.gen) return;
           }
           this.offline = true;
+          this.offlineMessage = e?.message ?? "The kanban server isn't running.";
           cx.notify();
           await wait(cx, 5000);
         } else {
@@ -174,7 +225,7 @@ export class Board {
     }
   }
 
-  async reload() {
+  async reload(gen = this.gen) {
     // The shown project's board is asked for along with the list. It is asked
     // for again below if the list says another project should show.
     const seq = this.seq;
@@ -183,6 +234,7 @@ export class Board {
       listProjects(),
       guess ? getBoard(guess).catch((e) => { if (e?.code === "offline") throw e; return null; }) : null,
     ]);
+    if (gen !== this.gen) return;
     const allProjects = list.projects ?? [];
     const projects = allProjects.filter((p) => !p.archived);
     let rev = list.rev ?? this.rev;
@@ -195,15 +247,15 @@ export class Board {
     if (!wanted) {
       this.projectId = null;
       this.board = null;
-      localStorage.removeItem("kanban.project");
-      localStorage.removeItem(LAST);
+      localStorage.removeItem(machineKey(PROJECT, this.machine));
+      localStorage.removeItem(machineKey(LAST, this.machine));
       if (typeof rev === "number") this.rev = rev;
       return;
     }
     const board = guessed && wanted === guess ? guessed : await getBoard(wanted);
-    if (seq !== this.seq) return;
+    if (gen !== this.gen || seq !== this.seq) return;
     this.projectId = wanted;
-    localStorage.setItem("kanban.project", wanted);
+    localStorage.setItem(machineKey(PROJECT, this.machine), wanted);
     this.board = board;
     // The older of the two, so a change between the answers is asked for again.
     if (typeof board.rev === "number") rev = typeof rev === "number" ? Math.min(rev, board.rev) : board.rev;
@@ -213,23 +265,28 @@ export class Board {
 
   remember() {
     const { projects, archivedProjects, board } = this;
-    localStorage.setItem(LAST, JSON.stringify({ projects, archivedProjects, board }));
+    localStorage.setItem(machineKey(LAST, this.machine), JSON.stringify({ projects, archivedProjects, board }));
   }
 
   fail(e, cx) {
-    if (e?.code === "offline") this.offline = true;
-    else this.error = e?.message ?? String(e);
+    if (e?.code === "offline") {
+      this.offline = true;
+      this.offlineMessage = e?.message ?? "The kanban server isn't running.";
+    } else this.error = e?.message ?? String(e);
     cx.notify();
   }
 
   runAction(cx, fn, apply) {
+    const gen = this.gen;
     cx.spawn(async (cx) => {
       try {
         const res = await fn();
+        if (gen !== this.gen) return;
         this.error = "";
         this.offline = false;
         apply?.(res, cx);
       } catch (e) {
+        if (gen !== this.gen) return;
         this.fail(e, cx);
         return;
       }
@@ -240,7 +297,7 @@ export class Board {
   selectProject(id, cx) {
     if (!id || this.projectId === id) return;
     this.projectId = id;
-    localStorage.setItem("kanban.project", id);
+    localStorage.setItem(machineKey(PROJECT, this.machine), id);
     this.seq++;
     this.board = null;
     this.inline = null;
@@ -253,10 +310,11 @@ export class Board {
     this.featureSlug = null;
     this.setFeaturesOpen(false, cx);
     const seq = this.seq;
+    const gen = this.gen;
     cx.spawn(async (cx) => {
       try {
         const board = await getBoard(id);
-        if (seq !== this.seq || this.projectId !== id) return;
+        if (seq !== this.seq || this.projectId !== id || gen !== this.gen) return;
         this.board = board;
         if (typeof board.rev === "number") this.rev = Math.max(this.rev, board.rev);
         this.error = "";
@@ -264,8 +322,11 @@ export class Board {
         this.loaded = true;
         this.remember();
       } catch (e) {
-        if (e?.code === "offline") this.offline = true;
-        else this.error = e?.message ?? String(e);
+        if (gen !== this.gen) return;
+        if (e?.code === "offline") {
+          this.offline = true;
+          this.offlineMessage = e?.message ?? "The kanban server isn't running.";
+        } else this.error = e?.message ?? String(e);
       }
       cx.notify();
     });
@@ -286,7 +347,7 @@ export class Board {
       const next = this.projects[0]?.id ?? null;
       if (next) this.selectProject(next, cx);
       else {
-        localStorage.removeItem("kanban.project");
+        localStorage.removeItem(machineKey(PROJECT, this.machine));
         cx.notify();
       }
     } else {
@@ -295,15 +356,20 @@ export class Board {
   }
 
   startServer(cx) {
+    const gen = this.gen;
     cx.spawn(async (cx) => {
       const ok = await ensureServer(cx);
-      if (!ok) return;
+      if (!ok || gen !== this.gen) return;
       try {
-        await this.reload();
+        await this.reload(gen);
+        if (gen !== this.gen) return;
         this.error = "";
       } catch (e) {
-        if (e?.code === "offline") this.offline = true;
-        else this.error = e?.message ?? String(e);
+        if (gen !== this.gen) return;
+        if (e?.code === "offline") {
+          this.offline = true;
+          this.offlineMessage = e?.message ?? "The kanban server isn't running.";
+        } else this.error = e?.message ?? String(e);
       }
       cx.notify();
     });
@@ -332,16 +398,18 @@ export class Board {
     const value = (this.nameState.value() ?? "").trim();
     if (!value) { this.closeInline(cx); return; }
     this.nameBusy = true;
+    const gen = this.gen;
     if (inline.kind === "project-new") {
       cx.spawn(async (cx) => {
         try {
           const board = await createProject(value);
+          if (gen !== this.gen) return;
           this.error = "";
           this.offline = false;
           this.projects = [...this.projects, { ...board.project, cards: 0 }]
             .sort((a, b) => a.name.localeCompare(b.name));
           this.projectId = board.project.id;
-          localStorage.setItem("kanban.project", board.project.id);
+          localStorage.setItem(machineKey(PROJECT, this.machine), board.project.id);
           this.seq++;
           this.board = board;
           if (typeof board.rev === "number") this.rev = Math.max(this.rev, board.rev);
@@ -349,6 +417,7 @@ export class Board {
           this.nameBusy = false;
           this.closeInline(cx);
         } catch (e) {
+          if (gen !== this.gen) return;
           this.nameBusy = false;
           this.fail(e, cx);
         }
@@ -359,14 +428,17 @@ export class Board {
       try {
         if (inline.kind === "project-rename") {
           const project = await updateProject(inline.id, { name: value });
+          if (gen !== this.gen) return;
           this.applyProject(project);
         } else if (inline.kind === "column-rename") {
           const col = await updateColumn(inline.id, { name: value });
+          if (gen !== this.gen) return;
           const existing = this.board?.columns.find((c) => c.id === col.id);
           if (existing) existing.name = col.name;
         } else if (inline.kind === "column-new") {
           const projectId = this.projectId;
           const col = await createColumn(projectId, value);
+          if (gen !== this.gen) return;
           if (this.board && this.projectId === projectId) {
             const cols = this.board.columns;
             cols.push({ ...col, cards: [], position: col.position ?? cols.length });
@@ -378,6 +450,7 @@ export class Board {
         this.nameBusy = false;
         this.closeInline(cx);
       } catch (e) {
+        if (gen !== this.gen) return;
         this.nameBusy = false;
         this.fail(e, cx);
       }
@@ -457,9 +530,11 @@ export class Board {
     this.cardState.set_value("");
     cx.notify();
     const projectId = this.projectId;
+    const gen = this.gen;
     cx.spawn(async (cx) => {
       try {
         const card = await createCard(columnId, title);
+        if (gen !== this.gen) return;
         if (this.board && this.projectId === projectId) {
           const col = this.board.columns.find((c) => c.id === columnId);
           if (col) {
@@ -472,6 +547,7 @@ export class Board {
         this.error = "";
         this.offline = false;
       } catch (e) {
+        if (gen !== this.gen) return;
         if (!this.cardState.value()) this.cardState.set_value(title);
         this.fail(e, cx);
       }
@@ -498,28 +574,35 @@ export class Board {
     cols.forEach((c, i) => { c.position = i; });
     cx.notify();
     const projectId = this.projectId;
+    const gen = this.gen;
     cx.spawn(async (cx) => {
       try {
         await updateColumn(col.id, { position: target });
+        if (gen !== this.gen) return;
         this.error = "";
         this.offline = false;
       } catch (e) {
+        if (gen !== this.gen) return;
         this.fail(e, cx);
-        if (e?.code !== "offline") await this.refetchBoard(projectId);
+        if (e?.code !== "offline") await this.refetchBoard(projectId, gen);
       }
       cx.notify();
     });
   }
 
   // Puts the server's board back after a move it refused.
-  async refetchBoard(projectId) {
+  async refetchBoard(projectId, gen = this.gen) {
     try {
       const board = await getBoard(projectId);
-      if (this.projectId !== projectId) return;
+      if (gen !== this.gen || this.projectId !== projectId) return;
       this.board = board;
       if (typeof board.rev === "number") this.rev = Math.max(this.rev, board.rev);
     } catch (err) {
-      if (err?.code === "offline") this.offline = true;
+      if (gen !== this.gen) return;
+      if (err?.code === "offline") {
+        this.offline = true;
+        this.offlineMessage = err?.message ?? "The kanban server isn't running.";
+      }
     }
   }
 
@@ -684,9 +767,11 @@ export class Board {
     cx.notify();
     if (!moved) return;
     const projectId = this.projectId;
+    const gen = this.gen;
     cx.spawn(async (cx) => {
       try {
         const card = await moveCard(cardId, columnId, position);
+        if (gen !== this.gen) return;
         if (this.board && this.projectId === projectId) {
           for (const col of this.board.columns) {
             const existing = col.cards.find((c) => c.id === card.id);
@@ -696,8 +781,9 @@ export class Board {
         this.error = "";
         this.offline = false;
       } catch (e) {
+        if (gen !== this.gen) return;
         this.fail(e, cx);
-        if (e?.code !== "offline") await this.refetchBoard(projectId);
+        if (e?.code !== "offline") await this.refetchBoard(projectId, gen);
       }
       cx.notify();
     });
@@ -712,14 +798,17 @@ export class Board {
     card.priority = priority;
     cx.notify();
     const projectId = this.projectId;
+    const gen = this.gen;
     cx.spawn(async (cx) => {
       try {
         await updateCard(id, { priority });
+        if (gen !== this.gen) return;
         this.error = "";
         this.offline = false;
       } catch (e) {
+        if (gen !== this.gen) return;
         this.fail(e, cx);
-        if (e?.code !== "offline") await this.refetchBoard(projectId);
+        if (e?.code !== "offline") await this.refetchBoard(projectId, gen);
       }
       cx.notify();
     });
@@ -799,14 +888,18 @@ export class Board {
     if (this.featureBusy) return;
     this.featureBusy = true;
     const projectId = this.projectId;
+    const gen = this.gen;
     cx.spawn(async (cx) => {
       try {
         await fn();
+        if (gen !== this.gen) return;
         this.error = "";
         this.offline = false;
-        await this.refetchBoard(projectId);
+        await this.refetchBoard(projectId, gen);
+        if (gen !== this.gen) return;
         after?.();
       } catch (e) {
+        if (gen !== this.gen) return;
         if (this.featurePane === "new") this.featureError = e?.message ?? String(e);
         else this.fail(e, cx);
       }
@@ -942,21 +1035,25 @@ export class Board {
 
   setProjectFolder(project, cx) {
     cx.notify();
+    const gen = this.gen;
     cx.spawn(async (cx) => {
       let folder;
       try {
         folder = await pickFolder();
       } catch (e) {
+        if (gen !== this.gen) return;
         this.fail(e, cx);
         return;
       }
-      if (!folder) return;
+      if (!folder || gen !== this.gen) return;
       try {
         const updated = await updateProject(project.id, { folder });
+        if (gen !== this.gen) return;
         this.applyProject(updated);
         this.error = "";
         this.offline = false;
       } catch (e) {
+        if (gen !== this.gen) return;
         this.fail(e, cx);
         return;
       }
@@ -1275,10 +1372,12 @@ export class Board {
   }
 
   offlineView(t, cx) {
+    const message = this.offlineMessage || "The kanban server isn't running";
     return v_flex().flex_1().items_center().justify_center().gap(8).text_size(13).text_color(t.dim)
-      .child(div().text_size(13).text_color(t.muted).child("The kanban server isn't running"))
-      .child(button(t, "kanban-start", "Start", (cx) => this.startServer(cx), "primary"))
-      .child(div().text_size(12).text_color(t.dim).child("node ~/.local/share/jenkins-mission-control/extras/kanban/server.mjs"));
+      .child(div().text_size(13).text_color(t.muted).child(message))
+      .when(this.machine === null, (el) => el
+        .child(button(t, "kanban-start", "Start", (cx) => this.startServer(cx), "primary"))
+        .child(div().text_size(12).text_color(t.dim).child("node ~/.local/share/jenkins-mission-control/extras/kanban/server.mjs")));
   }
 
   emptyView(t, cx) {
@@ -1360,6 +1459,7 @@ export class Board {
   }
 
   render(cx) {
+    if (this.machine !== selectedMachine()) this.switchMachine(cx);
     deliverPick();
     const t = theme();
     const shell = v_flex().id("kanban").relative().size_full().min_h(0).overflow_hidden().bg(t.background)

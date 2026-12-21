@@ -11,6 +11,7 @@ import { agents, terminals, spaces, panes, run, theme, setAgentOrder, openOverla
 import { getChanges, listPending } from "./api.js";
 import { decisionsLine, groupCallouts, hasOpenDecision } from "./callouts.js";
 import { calloutBlock, closedAgentsCard } from "./callouts-view.js";
+import { localAddress, machineOfAddress, machineOnline, selectedMachine } from "./machine.js";
 
 const RANK = { blocked: 3, done: 2, working: 1, idle: 0 };
 const SECTIONS = [
@@ -75,26 +76,50 @@ export default class Inbox extends View {
     this.resizeHover = null;
     this.callouts = [];
     this.calloutsRev = 0;
+    this.calloutsMachine = selectedMachine();
+    this.calloutsGen = 0;
     if (checking()) return;
     cx.timer.every(30000, (cx) => cx.notify()); // ages
+    this.startCallouts(cx);
+  }
+
+  // Load callouts from the selected machine's kanban server. A machine switch
+  // bumps the generation so results from the old machine are dropped, and a
+  // new load starts without waiting for the old machine's long poll.
+  startCallouts(cx) {
+    if (checking()) return;
+    const gen = ++this.calloutsGen;
     cx.spawn(async (cx) => {
-      for (;;) {
+      while (gen === this.calloutsGen) {
         try {
           const data = await listPending();
+          if (gen !== this.calloutsGen) return;
           this.callouts = data.callouts ?? [];
           if (typeof data.rev === "number") this.calloutsRev = data.rev;
           cx.notify();
           for (;;) {
             const { rev } = await getChanges(this.calloutsRev);
+            if (gen !== this.calloutsGen) return;
             if (rev !== this.calloutsRev) break;
           }
         } catch {
+          if (gen !== this.calloutsGen) return;
           this.callouts = [];
           cx.notify();
           await wait(cx, 5000);
         }
       }
     });
+  }
+
+  syncMachine(cx) {
+    const machine = selectedMachine();
+    if (machine === this.calloutsMachine) return machine;
+    this.calloutsMachine = machine;
+    this.callouts = [];
+    this.calloutsRev = 0;
+    this.startCallouts(cx);
+    return machine;
   }
 
   toggle(key, cx) {
@@ -153,12 +178,13 @@ export default class Inbox extends View {
       seen.has(k.address) ? [] : (seen.add(k.address), [k, ...tree(k.address, seen)]));
     const nested = new Set([...kids.values()].flat().map((k) => k.address));
     const spaceOf = new Map(spaces().map((s) => [s.id, s]));
-    const leads = listed.filter((a) => !nested.has(a.address));
-    const grouped = groupCallouts(this.callouts ?? [], leads.map((a) => a.address));
+    const machine = selectedMachine();
+    const leads = listed.filter((a) => !nested.has(a.address) && machineOfAddress(a.address) === machine);
+    const grouped = groupCallouts(this.callouts ?? [], leads.map((a) => localAddress(a.address)));
     this.closedCallouts = grouped.closed;
     return leads.map((a) => {
       const subs = tree(a.address).map((k) => ({ k, status: listed.find((x) => x.address === k.address)?.status ?? subStatus(k) }));
-      const callouts = grouped.byAgent.get(a.address) ?? [];
+      const callouts = grouped.byAgent.get(localAddress(a.address)) ?? [];
       let state = subs.reduce((s, x) => top(s, x.status), a.status);
       if (hasOpenDecision(callouts)) state = top(state, "blocked");
       const me = byAddr.get(a.address);
@@ -351,8 +377,15 @@ export default class Inbox extends View {
       .child(handle);
   }
 
-  render() {
+  render(cx) {
     const t = theme();
+    const machine = this.syncMachine(cx);
+    if (machine !== null && !machineOnline(machine)) {
+      return v_flex().id("inbox").size_full().min_h(0).bg(t.background).overflow_hidden()
+        .child(v_flex().id("inbox-offline").size_full().items_center().justify_center().px(24)
+          .child(div().max_w(360).whitespace_normal().text_center().text_size(13).line_height("19px").text_color(t.dim)
+            .child(`${machine} is offline. Its agents and callouts come back when it reconnects.`)));
+    }
     const cards = this.model();
     setAgentOrder(cards.map((c) => c.a.address));
     const closed = this.closedCallouts ?? [];

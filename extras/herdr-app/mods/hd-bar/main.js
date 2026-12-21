@@ -3,17 +3,20 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, run, theme, shared, setShared, openOverlay, closeOverlay, nextCommand, checking, window, settings, layout } from "herdr";
+import { agents, run, spaces, theme, shared, setShared, openOverlay, closeOverlay, nextCommand, checking, window, settings, layout } from "herdr";
 import { ensureServer } from "./start.js";
+import { machineOfAddress, selectMachine, selectedMachine } from "./machine.js";
 
 // The New button and its key (hd-bar.new in keys.json) open the same dialog.
 const openNew = () => openOverlay({ mod: "hd-new", kind: "dialog", width: 560, height: 600 });
 const openPair = () => openOverlay({ mod: "hd-pair", kind: "dialog", width: 400, height: 660 });
+const openMachines = () => openOverlay({ mod: "hd-side", kind: "popup", width: 230, height: 320, props: { menu: "machines" } });
 
 const VIEWS = [["inbox", "Inbox", "1"], ["workspace", "Workspace", "2"], ["kanban", "Kanban", "3"]];
 
 export default class Bar extends View {
   init(_props, cx) {
+    this.activeSpace = spaces().find((s) => s.active)?.id ?? null;
     if (checking()) return;
     cx.spawn(async (cx) => { try { await ensureServer(cx); } catch {} });
     // Key commands. new: the New dialog. close (⌘W): an open peek (hd-peek), else the tab as usual.
@@ -32,7 +35,15 @@ export default class Bar extends View {
   render() {
     const t = theme();
     const shown = shared("layout");
-    const waiting = agents().filter((a) => a.status === "blocked").length;
+    const active = spaces().find((s) => s.active);
+    const activeId = active?.id ?? null;
+    if (activeId !== this.activeSpace) {
+      this.activeSpace = activeId;
+      const machine = active?.machine ?? null;
+      if (active && !checking() && machine !== selectedMachine()) selectMachine(machine);
+    }
+    const selected = selectedMachine();
+    const waiting = agents().filter((a) => machineOfAddress(a.address) === selected && a.status === "blocked").length;
     const w = window();
     const viewKey = w?.platform === "macos" ? "⌘" : "Ctrl+Alt+";
     const lights = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen
@@ -51,6 +62,15 @@ export default class Bar extends View {
             div().px(6).rounded(9).text_size(11).font_semibold().bg(t.blocked).text_color(t.background).child(String(waiting))))
           .child(div().text_size(11).text_color(t.dim).child(viewKey + key));
       }));
+    const machineBtn = h_flex().id("machine").h(28).px(12).gap(6).items_center().rounded(6).cursor_pointer()
+      .text_size(12).tooltip(selected ?? "This computer")
+      .when(selected === null, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
+      .when(selected !== null, (el) => el.text_color(t.accent).bg(t.accent + "1a").hover((s) => s.bg(t.accent + "26")))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click(() => openMachines())
+      .child(svg(`mods/workspace-chrome/${selected ? "server" : "monitor"}.svg`).size(14).flex_none())
+      .when(selected !== null, (el) => el.child(selected))
+      .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).flex_none().text_color(t.dim));
     const phoneBtn = h_flex().id("phone").h(28).px(12).gap(6).items_center().rounded(6).cursor_pointer()
       .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -66,6 +86,6 @@ export default class Bar extends View {
     return h_flex().id("root").size_full().items_center().pl(lights).pr(12).bg(t.surface).border_b(1).border_color(t.border)
       .child(div().flex_1())
       .child(seg)
-      .child(h_flex().flex_1().justify_end().gap(4).child(phoneBtn).child(newBtn));
+      .child(h_flex().flex_1().justify_end().gap(4).child(machineBtn).child(phoneBtn).child(newBtn));
   }
 }

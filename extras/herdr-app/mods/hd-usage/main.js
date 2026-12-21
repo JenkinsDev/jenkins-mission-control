@@ -1,10 +1,10 @@
 // Usage meters as bars, for the Inbox and Workspace sidebars. Reads ~/.local/state/herdr/usage.json
-// on this machine and each connected machine, running the collector where it
-// exists there. Accounts are merged by tool and account, newest reading wins.
+// on the selected machine and runs the collector there where it exists.
 
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, hc, home, readTextFile, theme, spaces, checking } from "herdr";
+import { exec, home, readTextFile, theme, checking } from "herdr";
+import { selectedMachine } from "./machine.js";
 
 const REFRESH_MS = 5 * 60 * 1000;
 const AGE_MS = 30 * 1000;
@@ -92,20 +92,34 @@ function joinPath(dir, rel) {
 export default class Usage extends View {
   init(_props, cx) {
     this.readings = [];
-    this.remotes = [];
     this.homes = {};
+    this.machine = selectedMachine();
+    this.gen = 0;
     if (checking()) return;
+    this.reload(cx);
+    cx.timer.every(REFRESH_MS, (cx) => this.reload(cx));
+    cx.timer.every(AGE_MS, (cx) => cx.notify());
+  }
+
+  // Starts a fresh read for the current choice. Results for an older
+  // generation are dropped, and a new choice never waits for an old read.
+  reload(cx) {
+    const gen = this.gen;
     cx.spawn(async (cx) => {
-      await this.refresh(cx);
+      await this.refresh(gen, cx);
+      if (gen !== this.gen) return;
       cx.notify();
     });
-    cx.timer.every(REFRESH_MS, (cx) => {
-      cx.spawn(async (cx) => {
-        await this.refresh(cx);
-        cx.notify();
-      });
-    });
-    cx.timer.every(AGE_MS, (cx) => cx.notify());
+  }
+
+  syncMachine(cx) {
+    const machine = selectedMachine();
+    if (machine === this.machine) return machine;
+    this.machine = machine;
+    this.gen++;
+    this.readings = [];
+    if (!checking()) this.reload(cx);
+    return machine;
   }
 
   async machineHome(on) {
@@ -141,7 +155,7 @@ export default class Usage extends View {
     }));
   }
 
-  async readMachine(machine, cx) {
+  async readMachine(machine, cx, gen) {
     let dir;
     try { dir = await this.machineHome(machine); } catch { return []; }
     const collector = joinPath(dir, COLLECTOR);
@@ -150,7 +164,7 @@ export default class Usage extends View {
     // The saved reading first, so the meters show at once; then a fresh one.
     const saved = await readTextFile(usage, { on: machine }).catch(() => null);
     if (saved) {
-      try { this.show(this.accountsFrom(JSON.parse(saved), machine), machine, cx); } catch {}
+      try { this.show(this.accountsFrom(JSON.parse(saved), machine), gen, cx); } catch {}
     }
     const hasCollector = await readTextFile(collector, { on: machine }).then((text) => text !== null).catch(() => false);
     if (hasCollector) {
@@ -170,25 +184,19 @@ export default class Usage extends View {
     return this.accountsFrom(doc, machine);
   }
 
-  // Replaces one machine's readings and redraws.
-  show(readings, machine, cx) {
-    this.readings = [...this.readings.filter((r) => r.machine !== machine), ...readings];
+  // Replaces the readings and redraws.
+  show(readings, gen, cx) {
+    if (gen !== this.gen) return;
+    this.readings = readings;
     cx.notify();
   }
 
-  async refresh(cx) {
-    const r = await hc(["machine", "ls", "--json"]).catch(() => null);
-    if (r && r.code === 0) {
-      try {
-        const list = JSON.parse(r.stdout).machines ?? [];
-        this.remotes = list.filter((m) => m && m.name && m.state === "connected" && !m.temporary).map((m) => m.name);
-      } catch {}
-    }
-    const machines = [null, ...this.remotes];
-    const groups = await Promise.all(machines.map(async (machine) => {
-      try { return await this.readMachine(machine, cx); } catch { return []; }
-    }));
-    this.readings = groups.flat();
+  async refresh(gen, cx) {
+    const machine = this.machine;
+    let readings = [];
+    try { readings = await this.readMachine(machine, cx, gen); } catch {}
+    if (gen !== this.gen) return;
+    this.readings = readings;
   }
 
   meters() {
@@ -290,7 +298,7 @@ export default class Usage extends View {
   }
 
   renderBars(t, meters) {
-    const active = spaces().find((s) => s.active)?.machine ?? null;
+    const active = selectedMachine();
     const order = [...meters].sort((a, b) => Number(b.machines.includes(active)) - Number(a.machines.includes(active)));
     return v_flex().id("usage-bars").size_full()
       // Only a space on another machine needs saying which machine these are for.
@@ -299,8 +307,9 @@ export default class Usage extends View {
         .children(order.map((meter, i) => this.barsMeter(t, meter, active, i))));
   }
 
-  render() {
+  render(cx) {
     const t = theme();
+    this.syncMachine(cx);
     const meters = this.meters();
     if (!meters.length) return div().id("usage-empty").size_full();
     return this.renderBars(t, meters);

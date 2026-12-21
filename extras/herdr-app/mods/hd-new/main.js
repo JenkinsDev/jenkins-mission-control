@@ -5,6 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle } from "gpui-base";
 import { run, props, closeOverlay, theme, spaces, knownAgents, exec, shared, setShared, checking, window, home } from "herdr";
 import { MODELS, CLAUDE_MODELS, parseCodexModels, parseAgyModels, parseOpencodeModels, withModel } from "./models.js";
+import { selectedMachine } from "./machine.js";
 
 const SWATCHES = ["ansi4", "ansi6", "ansi2", "ansi3", "ansi1", "ansi5", "ansi7", "ansi8"];
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
@@ -20,7 +21,6 @@ const displayPath = (path, userHome) => {
   const h = normPath(userHome);
   return h && (p === h || p.startsWith(`${h}/`)) ? `~${p.slice(h.length)}` : p;
 };
-const activeMachine = () => spaces().find((s) => s.active)?.machine ?? null;
 
 const programOf = (argv) => base(argv?.[0] ?? "");
 
@@ -87,7 +87,7 @@ export default class NewDialog extends View {
     this.at = 0;
     this.error = "";
     this.started = false;
-    this.machine = activeMachine();
+    this.machine = selectedMachine();
     this.agentsCache = {}; // machine key -> { loading, agents, failed }
     this.models = {}; // "machine|program" -> { loading, found: {family: model id} }
     this.modelPick = {}; // program -> family
@@ -137,8 +137,8 @@ export default class NewDialog extends View {
     const folder = typeof initial.folder === "string" && initial.folder ? initial.folder : null;
     if (folder) {
       this.foldersHome = home();
-      const open = spaces().find((s) => sameFolder(s.folder, folder));
-      this.pick(open ? { kind: "space", space: open } : { kind: "folder", path: folder, machine: null }, cx);
+      const open = spaces().find((s) => (s.machine ?? null) === (this.machine ?? null) && sameFolder(s.folder, folder));
+      this.pick(open ? { kind: "space", space: open } : { kind: "folder", path: folder, machine: this.machine }, cx);
     } else {
       cx.timer.after(100, () => this.where.focus());
       this.loadAgents(this.machine, cx);
@@ -218,8 +218,9 @@ export default class NewDialog extends View {
 
   spaceMatches(q) {
     const needle = q.trim().toLowerCase();
-    if (!needle) return spaces();
-    return spaces().filter((s) => s.name.toLowerCase().includes(needle) || (s.folder ?? "").toLowerCase().includes(needle));
+    const mine = spaces().filter((s) => (s.machine ?? null) === (this.machine ?? null));
+    if (!needle) return mine;
+    return mine.filter((s) => s.name.toLowerCase().includes(needle) || (s.folder ?? "").toLowerCase().includes(needle));
   }
 
   rows() {
@@ -347,7 +348,7 @@ export default class NewDialog extends View {
     this.cancelSearch();
     this.target = null;
     this.error = "";
-    this.setMachine(activeMachine(), cx);
+    this.setMachine(selectedMachine(), cx);
     const q = this.query.trim();
     if (q && this.spaceMatches(q).length === 0) this.queueFolderSearch(cx);
     else cx.notify();

@@ -23,6 +23,7 @@ import { sky } from "./sky.js";
 import { featuresOfCard, orderFeatures, stateText, toggleSlug } from "./features.js";
 import { featureFields, featureForm, resetFields, readFields } from "./featurelist.js";
 import { KIND_CHOICES, kindLabel, countText, itemStatus, historyRow } from "./items.js";
+import { selectedMachine } from "./machine.js";
 
 const HERO = 116; // the sky strip's height
 // The three ways a card can be linked. `mine` picks the links of that kind from
@@ -63,6 +64,8 @@ function statusOf(term, address) {
 export class CardDialog {
   constructor(cx) {
     this.cardId = props()?.card;
+    this.machine = selectedMachine();
+    this.closed = false;
     this.card = null;
     this.board = null;
     this.rev = 0;
@@ -131,21 +134,26 @@ export class CardDialog {
   async loop(cx) {
     let loaded = false;
     for (;;) {
+      if (this.closed) return;
       try {
         if (!loaded) {
           await this.load();
+          if (this.closed) return;
           loaded = true;
           cx.notify();
         }
         const { rev } = await getChanges(this.rev);
+        if (this.closed) return;
         if (rev !== this.rev) {
           await this.load();
+          if (this.closed) return;
           cx.notify();
         } else if (this.loadError) {
           this.loadError = "";
           cx.notify();
         }
       } catch (e) {
+        if (this.closed) return;
         if (e?.code === "not_found") {
           this.loadError = e?.message ?? "This card no longer exists.";
           cx.notify();
@@ -160,7 +168,9 @@ export class CardDialog {
 
   async load() {
     const card = await getCard(this.cardId);
+    if (this.closed) return;
     const board = await getBoard(card.project_id);
+    if (this.closed) return;
     const dirty = this.card ? this.isDirty() : false;
     this.card = card;
     this.board = board;
@@ -804,6 +814,13 @@ export class CardDialog {
   }
 
   render(cx) {
+    if (this.machine !== selectedMachine()) {
+      // The same card id can exist on both machines, so the dialog closes.
+      this.machine = selectedMachine();
+      this.closed = true;
+      closeOverlay(props().overlay);
+      return div();
+    }
     deliverPick();
     const t = theme();
     const card = this.card;

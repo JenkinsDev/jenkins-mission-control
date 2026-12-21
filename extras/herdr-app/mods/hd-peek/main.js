@@ -6,6 +6,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, terminals, panes, spaces, run, theme, props, closeOverlay, shared, setShared, checking, window } from "herdr";
 import { openPeek } from "./open.js";
+import { machineOfAddress, selectedMachine } from "./machine.js";
 
 function toolLabel(program, template) {
   const name = program?.name ?? "";
@@ -143,7 +144,8 @@ export default class PeekBar extends View {
     const loc = this.where(address, a);
     const home = panes().some((x) => x.terminal === address);
     const space = home ? null : this.keepSpace(address, k?.parent);
-    const others = agents().filter((x) => x.status === "blocked" && x.address !== address);
+    const others = agents().filter((x) => x.status === "blocked" && x.address !== address
+      && machineOfAddress(x.address) === selectedMachine());
 
     const where = loc
       ? h_flex().min_w(0).gap(4).items_center().text_size(11).text_color(t.dim)
