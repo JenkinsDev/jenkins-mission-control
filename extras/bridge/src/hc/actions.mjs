@@ -6,7 +6,6 @@ import { spawn } from "node:child_process";
 import { HcError } from "./client.mjs";
 import { withModel } from "../../../herdr-app/mods/hd-new/models.js";
 
-const NAMING_LINE = 'Name this tab for the work with: herdr-app do tab.rename --id <your tab id> --name "<name>" (find your tab id with hc get $HC_TERMINAL_ID --json, labels herdr.tab).';
 const CHAT_KINDS = new Set(["claude", "codex", "opencode"]);
 
 function commandName(argv) {
@@ -270,11 +269,9 @@ export function createActions({ client, log, getStarters = () => [], onState = n
       baseArgv = withModel(baseName(baseArgv[0]), baseArgv, model);
     }
     const trimmed = message == null ? "" : String(message).trim();
-    const naming = isTemplate || Boolean(kind);
-    const task = naming ? (trimmed ? `${trimmed}\n\n${NAMING_LINE}` : NAMING_LINE) : null;
     let argv;
-    if (isTemplate) argv = [command, task];
-    else if (kind) argv = withChatPrompt(baseArgv, kind, task);
+    if (isTemplate) argv = trimmed ? [command, trimmed] : [command];
+    else if (kind && trimmed) argv = withChatPrompt(baseArgv, kind, trimmed);
     else argv = baseArgv;
 
     const spaceId = space || newId("sp");
@@ -294,11 +291,13 @@ export function createActions({ client, log, getStarters = () => [], onState = n
     const res = await client.request("terminal.run", params);
     const address = res.address;
     let messageResult = null;
-    if (isTemplate) {
+    if (!trimmed) {
+      // Nothing to report.
+    } else if (isTemplate) {
       messageResult = firstMessageResult(res?.first_message);
     } else if (kind) {
       messageResult = { sent: true, reason: null };
-    } else if (trimmed) {
+    } else {
       try {
         await client.request("terminal.send", { terminal: address, text: trimmed });
         messageResult = { sent: true, reason: null };

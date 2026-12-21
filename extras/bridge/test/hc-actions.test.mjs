@@ -9,7 +9,6 @@ import { createClient } from "../src/hc/client.mjs";
 import { createActions } from "../src/hc/actions.mjs";
 
 const execFileAsync = promisify(execFile);
-const NAMING_LINE = 'Name this tab for the work with: herdr-app do tab.rename --id <your tab id> --name "<name>" (find your tab id with hc get $HC_TERMINAL_ID --json, labels herdr.tab).';
 const EMPTY_LOOKUPS = {
   claude: async () => ({}),
   codex: async () => ({}),
@@ -162,7 +161,7 @@ test("actions, document renames and folder search against an isolated core", asy
   }
 });
 
-test("agent.start reports first messages, appends the naming line, and maps template and send failures", async () => {
+test("agent.start reports first messages and maps template and send failures", async () => {
   const calls = [];
   let firstMessage = { sent: false, reason: "not ready" };
   let sendError = null;
@@ -184,14 +183,17 @@ test("agent.start reports first messages, appends the naming line, and maps temp
   const sends = () => calls.filter((c) => c.method === "terminal.send");
 
   let result = await actions.agentStart({ folder: "/tmp", command: "probe" });
-  assert.deepEqual(result, { terminal: "t9", message: { sent: false, reason: "not ready" } });
-  assert.deepEqual(runs().at(-1).params.argv, ["probe", NAMING_LINE]);
+  assert.deepEqual(result, { terminal: "t9", message: null });
+  assert.deepEqual(runs().at(-1).params.argv, ["probe"]);
   assert.equal(runs().at(-1).params.labels["herdr.space"].startsWith("sp"), true);
+
+  result = await actions.agentStart({ folder: "/tmp", command: "probe", message: "hello" });
+  assert.deepEqual(result.message, { sent: false, reason: "not ready" });
 
   firstMessage = { sent: true };
   result = await actions.agentStart({ folder: "/tmp", command: "probe", message: "  hello  " });
   assert.deepEqual(result.message, { sent: true, reason: null });
-  assert.deepEqual(runs().at(-1).params.argv, ["probe", `hello\n\n${NAMING_LINE}`]);
+  assert.deepEqual(runs().at(-1).params.argv, ["probe", `hello`]);
 
   result = await actions.agentStart({ folder: "/tmp", command: ["sh"], message: "  hello  " });
   assert.deepEqual(result, { terminal: "t9", message: { sent: true, reason: null } });
@@ -236,16 +238,16 @@ test("agent.start applies a model only when it is one of the starter's models", 
   const runs = () => calls.filter((c) => c.method === "terminal.run");
 
   await actions.agentStart({ folder: "/tmp", command: ["claude"], model: "opus" });
-  assert.deepEqual(runs().at(-1).params.argv, ["claude", "--model", "opus", NAMING_LINE]);
+  assert.deepEqual(runs().at(-1).params.argv, ["claude", "--model", "opus"]);
 
   await actions.agentStart({ folder: "/tmp", command: ["codex", "--no-daemon"], model: "gpt-6.3-astra" });
-  assert.deepEqual(runs().at(-1).params.argv, ["codex", "--no-daemon", "-m", "gpt-6.3-astra", NAMING_LINE]);
+  assert.deepEqual(runs().at(-1).params.argv, ["codex", "--no-daemon", "-m", "gpt-6.3-astra"]);
 
   await actions.agentStart({ folder: "/tmp", command: ["opencode"], model: "opencode-go/deepseek-v6-flash" });
   assert.deepEqual(runs().at(-1).params.argv, [
     "env",
     `OPENCODE_CONFIG_CONTENT=${JSON.stringify({ model: "opencode-go/deepseek-v6-flash" })}`,
-    "opencode", "--standalone", "--prompt", NAMING_LINE,
+    "opencode", "--standalone",
   ]);
 
   await assert.rejects(
@@ -321,23 +323,23 @@ test("agent.start puts chat prompts on the command line without starting a real 
 
     let out = await run([claude.script], "hello");
     assert.deepEqual(out.res.message, { sent: true, reason: null });
-    assert.deepEqual(out.args, [`hello\n\n${NAMING_LINE}`]);
+    assert.deepEqual(out.args, [`hello`]);
 
     out = await run([claude.script], "-leading");
-    assert.deepEqual(out.args, ["--", `-leading\n\n${NAMING_LINE}`]);
+    assert.deepEqual(out.args, ["--", `-leading`]);
 
     out = await run([claude.script]);
-    assert.deepEqual(out.res.message, { sent: true, reason: null });
-    assert.deepEqual(out.args, [NAMING_LINE]);
+    assert.equal(out.res.message, null);
+    assert.deepEqual(out.args, []);
 
     out = await run([codex.script, "--no-daemon"], "-leading");
-    assert.deepEqual(out.args, ["--no-daemon", "--", `-leading\n\n${NAMING_LINE}`]);
+    assert.deepEqual(out.args, ["--no-daemon", "--", `-leading`]);
 
     out = await run([opencode.script], "hello");
-    assert.deepEqual(out.args, ["--prompt", `hello\n\n${NAMING_LINE}`]);
+    assert.deepEqual(out.args, ["--prompt", `hello`]);
 
     out = await run([opencode.script], "-leading");
-    assert.deepEqual(out.args, [`--prompt=-leading\n\n${NAMING_LINE}`]);
+    assert.deepEqual(out.args, [`--prompt=-leading`]);
 
     for (const address of created) await hc.agent.close({ terminal: address });
   } finally {

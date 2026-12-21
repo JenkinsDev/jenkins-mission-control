@@ -19,11 +19,9 @@
 //   hc.agent.close({terminal}) -> {}          // ends it and every helper under it
 //   hc.agent.start({space?, folder?, command, model?, message?, name?})
 //     -> {terminal, message}
-//     `message` is null when no message was given (and none was added), else
-//     {sent, reason}. Agents with a chat kind (claude, codex, opencode) and
-//     templates always get the desktop naming line appended, so they return
-//     {sent, reason} even without a caller message. Chat agents get the
-//     message on their command line; other programs get terminal.send.
+//     `message` is null when no message was given, else {sent, reason}. Chat
+//     agents (claude, codex, opencode) get the message on their command line;
+//     other programs get terminal.send.
 //   hc.terminal.open({terminal, cols, rows, mode, history?}) -> {stream, cols, rows}
 //   hc.terminal.input({stream, data}) -> {}
 //   hc.terminal.resize({stream, cols, rows}) -> {}

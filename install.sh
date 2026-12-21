@@ -74,6 +74,9 @@ if command -v npm >/dev/null; then
     || echo "the phone bridge was not installed; the rest of the setup continues" >&2
 else echo "npm not found: install Node 24+ for the bridge and usage meters, then run ./install.sh again" >&2; fi
 
+# Antigravity sets no window title unless a command prints one.
+if command -v node >/dev/null; then node "$REPO/scripts/set-agy-title.mjs"; fi
+
 "$REPO/scripts/normalize-config.sh"
 "$REPO/scripts/build-agents-md.sh"
 skillshare sync --all -g

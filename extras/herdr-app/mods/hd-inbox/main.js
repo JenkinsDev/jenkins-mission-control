@@ -279,7 +279,9 @@ export default class Inbox extends View {
       .when(showX, (el) => el.child(this.button(t, `x-${a.address}`, svg("mods/workspace-chrome/x.svg").size(14), (cx) => { this.confirming = confirming ? null : a.tab; cx.notify(); }, "ghost")));
 
     const age = ago(a.since);
-    const metaText = [space?.name ?? a.space_name ?? "", "›", a.tab_name ?? "", "·", toolLabel(a.program, me?.template), ...(age ? ["·", age] : [])].join(" ");
+    // An unnamed tab is only a number, and the card's title already says what it is doing.
+    const named = a.tab_name && !/^\d+$/.test(a.tab_name);
+    const metaText = [space?.name ?? a.space_name ?? "", ...(named ? ["›", a.tab_name] : []), "·", toolLabel(a.program, me?.template), ...(age ? ["·", age] : [])].join(" ");
     const meta = div().min_w(0).truncate().text_size(12).text_color(t.dim).child(metaText);
 
     const head = h_flex().gap(8).items_start().min_w(0)

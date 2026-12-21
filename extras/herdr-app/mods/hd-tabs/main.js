@@ -5,16 +5,22 @@ import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarM
 
 
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
-const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
+const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").replace(/^OC \| /, "").trim();
+const slug = (name) => (name ?? "").toLowerCase().replace(/[\s_]+/g, "-");
+// Codex ends its title with the folder ("Review notes | vega-omega"), which the space already says.
+const withoutSpace = (title, space) => {
+  const m = /^(.*\S)\s+\|\s+(\S+)$/.exec(title);
+  return m && slug(m[2]) === slug(space) ? m[1] : title;
+};
 const TAB_HEIGHT = 35;
 
 // A tab Herdr named (unnamed, or after its program) follows its agent's live
 // title, as the agents list does; a name the person gave stays.
-function label(tab, lead) {
+function label(tab, lead, space) {
   const prog = lead?.program?.name;
   const base = tab.named ? tab.name : prog ?? "Terminal";
   if (!lead?.program?.agent) return base;
-  const live = clean(lead.title);
+  const live = withoutSpace(clean(lead.title), space);
   // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
   const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
   const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
@@ -211,7 +217,7 @@ export default class Tabs extends View {
           .text_color(t.foreground).when(i === this.menu.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
           .on_click(() => pick(tab))
           .child(div().size(14).flex_none().when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14))))
-          .child(div().flex_1().min_w(0).truncate().child(label(tab, lead)))
+          .child(div().flex_1().min_w(0).truncate().child(label(tab, lead, spaces().find(p => p.active)?.name)))
           .when(tab.status === "working", el => el.child(div().size(9).flex_none().rounded_full().border(2).border_color(t.working)))
           .when(tab.status === "blocked" || tab.status === "done", el => el.child(div().size(6).rounded(3).flex_none().bg(t[tab.status])));
       }));
@@ -273,7 +279,7 @@ export default class Tabs extends View {
     const item = (c, i) => {
       const lead = allPanes.find(p => p.tab === c.id && p.program?.agent) ?? allPanes.find(p => p.tab === c.id);
       const program = lead?.program;
-      const name = label(c, lead);
+      const name = label(c, lead, space?.name);
       const programSheet = c.active && sheetColor;
       const ink = c.active ? sheetInk ?? t.foreground : t.muted;
       const squeeze = c.active && narrowTab;

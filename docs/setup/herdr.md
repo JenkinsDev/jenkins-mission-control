@@ -68,6 +68,14 @@ every start: don't track them.
 | `hd-side` | Clone of Herdr's `sheet-side`: spaces as cards with their agents nested inside, each agent under its own name, helpers under their lead; a still ring for working. It has no search field and no Spaces heading: the list of spaces starts at the top, and new spaces and agents come from the New dialog. A right click or Alt click on an agent or helper opens a menu with Open and Close, which asks first and then ends that terminal and every helper under it. It can't be folded or hidden: there is no fold button or shortcut, and the layout keeps it between 220 and 480 wide. It lists only the selected machine's spaces and agents, with no machine headings. Its footer holds Settings, and its `machines` popup is the menu the bar's machine switch opens |
 | `hd-usage` | What's left on each plan, as horizontal bar rows in the Inbox and Workspace sidebars; meters are aqua, yellow at 30% left, red at 10% |
 
+- A tab without a name shows its agent's live title, which the agent keeps up
+  to date. A name set by hand replaces the title until it is cleared, so
+  agents aren't asked to name their tabs. Claude Code, Codex and OpenCode set
+  a title themselves. Antigravity sets none, so `scripts/set-agy-title.mjs`
+  (run by `install.sh`) adds a `title` command to
+  `~/.gemini/antigravity-cli/settings.json` that prints the conversation's
+  title with `extras/agent-hooks/agy-title.mjs`. A title command you already
+  have there is kept.
 - Test a mod's logic with `node --test extras/herdr-app/mods/<mod>/test/`.
 - Mods can't import each other's files: `hd-inbox/open.js` is a copy of
   `hd-peek/open.js`, and so is `hd-kanban/open.js`. `hd-bar/start.js` is a

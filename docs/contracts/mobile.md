@@ -221,8 +221,8 @@ second. Chat matching inside the bridge still reads the full title.
 `starters` offers the same choices as New on the desktop: the installed agents.
 Templates are no longer listed, because the desktop dropped them, but `template`
 stays on each entry as null, and `agent.start` still accepts a template name.
-`agent.start` adds the same line the desktop adds, asking the agent to name its
-tab.
+`agent.start` sends the message as written and adds nothing to it. An unnamed
+tab's `name` is its number, and the agent's `title` says what it is doing.
 
 `models` lists the models New offers for that agent, in the order shown:
 `[{family, name, model}]`, such as `{family: "opus", name: "Opus", model:

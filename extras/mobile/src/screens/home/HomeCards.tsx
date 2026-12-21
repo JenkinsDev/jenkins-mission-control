@@ -155,10 +155,12 @@ export function AgentCard({
 }: AgentCardProps) {
   const { onLink, message } = useLinks(terminalKey(agent.machineId, agent.address));
   const program = agent.present ? programKey(agent.program) : '';
+  // An unnamed tab is only a number. The card's title already says what the agent is doing.
+  const tabName = /^\d+$/.test(agent.tabName) ? '' : agent.tabName;
   const where =
-    agent.spaceName && agent.tabName
-      ? `${agent.spaceName} \u203a ${agent.tabName}`
-      : agent.spaceName || agent.tabName;
+    agent.spaceName && tabName
+      ? `${agent.spaceName} \u203a ${tabName}`
+      : agent.spaceName || tabName;
   const meta = [...[where, tool].filter(Boolean), agentAge(agent.since, now)].join(' \u00b7 ');
   const question = agent.message ?? '';
   const stalled = lane === 'needs' && agent.status === 'stalled';

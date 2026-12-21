@@ -9,7 +9,6 @@ import { selectedMachine } from "./machine.js";
 
 const SWATCHES = ["ansi4", "ansi6", "ansi2", "ansi3", "ansi1", "ansi5", "ansi7", "ansi8"];
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
-const NAMING_LINE = 'Name this tab for the work with: herdr-app do tab.rename --id <your tab id> --name "<name>" (find your tab id with hc get $HC_TERMINAL_ID --json, labels herdr.tab).';
 
 const base = (path) => {
   const p = (path ?? "").replace(/\/+$/, "");
@@ -381,15 +380,15 @@ export default class NewDialog extends View {
       cx.notify();
       return;
     }
-    const message = (this.brief.value() ?? "").trim();
-    const task = message ? `${message}\n\n${NAMING_LINE}` : NAMING_LINE;
+    const task = (this.brief.value() ?? "").trim();
     const tabName = (this.tabName.value() ?? "").trim();
     const { program, picked } = this.modelChoices(agent);
     const argv = picked ? withModel(program, agent.run, picked.model) : agent.run;
     const overlay = props()?.overlay;
     if (target.kind === "space") {
       this.started = true;
-      const args = { space: target.id, argv, task };
+      const args = { space: target.id, argv };
+      if (task) args.task = task;
       if (tabName) args.name = tabName;
       closeOverlay(overlay);
       run("tab.new", args);
@@ -400,7 +399,8 @@ export default class NewDialog extends View {
     const folder = target.folder;
     const machine = target.machine ?? null;
     const color = this.color ?? SWATCHES[0];
-    const args = { name: spaceName, folder, machine: machine ?? "", argv, task };
+    const args = { name: spaceName, folder, machine: machine ?? "", argv };
+    if (task) args.task = task;
     if (tabName) args.tab = tabName;
     const before = new Set(spaces().map((s) => s.id));
     this.started = true;

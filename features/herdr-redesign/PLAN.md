@@ -19,7 +19,8 @@ the chosen design as Herdr layouts and mods in `extras/herdr-app/`.
   Terminal failures are not shown.
 - Herdr conventions throughout: blocked, done (unseen), working, idle.
   No Dismiss: done becomes idle once seen (opening it or closing a peek).
-- Lead agents name their own tab (`tab.rename`).
+- Lead agents name their own tab (`tab.rename`). Dropped on 2026-12-21: tabs
+  show the agent's live title instead ([herdr.md](../../docs/setup/herdr.md)).
 - A space is a place to work, not a project. New tab (`tab.new`) and new
   space (`space.new {folder}`) share one dialog with folder search; a new
   space is only created on start, with an optional name and a colour the
