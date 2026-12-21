@@ -1,12 +1,11 @@
 # Card checklist, tags and history
 
 ## Now
-Built and checked by tests on 2026-12-21: the contract, the server, the
-bridge allowlist, the desktop view, the phone screens (layout 4 of
-`design/checklist-r1.html`, decision #187) and the docs. Nothing is live.
-The running kanban servers are still on schema 6. What is left is MC-71:
-restart the server and bridge on this Mac and david-desktop, sync the skill,
-build the phone app, and David's look at the desktop and the phone.
+Built and live since 2026-12-21: this Mac and david-desktop run schema 7 at
+commit 3f0971d, with both bridges restarted and the skill and done rule
+synced. What is left is David's on MC-71: look at a card with a checklist
+in Herdr, build the phone app and look at the same there, then drag MC-71
+to Done. After that the feature can be closed out.
 
 ## Goal
 A kanban card holds a title, a description and notes. Nothing on it can be
