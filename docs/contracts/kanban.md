@@ -284,7 +284,8 @@ database that exists.
   Nobody sets them.
   - `needs_verification`: at least one `human_check` is open, no `todo` or
     `check` is open, and an agent has held the card: its `agent` is set now
-    or it has a `claimed` event.
+    or it has a `claimed` or `released` event. A card claimed before schema
+    7 has no `claimed` event, and its release still counts.
   - `decision`: the card has a decision callout that is not closed.
 - **History.** Every change below writes one `card_events` row in the same
   transaction as the change. A patch that changes nothing writes none.
@@ -605,9 +606,9 @@ in position order:
   with check_item, or skip it with a reason, then call finish_card again.`
   One item reads `1 item is open (44)`.
 - only `human_check` items are open: `MC-3 can't be finished: it waits for
-  the user's checks (45). Add a note saying what to look at, and release
-  the card with release_card. Tick them yourself only if the user told you
-  to.`
+  the user's checks (45). Add a note saying what to look at, post a callout
+  with post_callout on this card so the user sees it, and release the card
+  with release_card. Tick them yourself only if the user told you to.`
 
 A card with no items, or with every item `done` or `skipped`, finishes as
 described above. The server never moves a card to a done column by itself:

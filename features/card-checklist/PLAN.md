@@ -147,6 +147,9 @@ real database before either live server. This is the least reversible step.
 - **Items are rows of their own.** Rejected: markdown checkboxes in the
   description. Ticking one needs the card's `rev` and a rewrite of the
   whole text, and the board would have to parse markdown to count them.
+- **An agent that leaves a card waiting on David posts a callout** (David,
+  #197), as well as the note. The refusal message, the skill and
+  `extras/rules/done.md` say so.
 - **The verification tag needs an earlier claim.** Without that a card
   created with only a `human_check` would show the tag before any work.
 - **No backfilled history.** Past moves were never recorded.

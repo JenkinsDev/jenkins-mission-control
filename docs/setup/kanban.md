@@ -86,7 +86,7 @@ a card is never finished while it still needs verification. An agent ticks
 its items with `check_item`. Ticking a check needs a note that says how it
 was verified, and skipping any item needs a reason. Both stay on the card.
 When only your checks are left, the refusal tells the agent to add a note
-on what to look at and release the card. You tick your checks in Herdr or
+on what to look at, post a callout on the card and release it. You tick your checks in Herdr or
 on the phone, or tell an agent to do them. The server never moves a card to
 Done by itself: you drag it, or an agent finishes it.
 

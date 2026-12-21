@@ -193,7 +193,7 @@ const CARD_SUMMARY_SELECT = `
          (SELECT COUNT(*) FROM card_items i WHERE i.card_id = c.id AND i.state IN ('done', 'skipped')) AS item_done,
          (SELECT COUNT(*) FROM card_items i WHERE i.card_id = c.id AND i.kind = 'human_check' AND i.state = 'open') AS human_check_open,
          (SELECT COUNT(*) FROM card_items i WHERE i.card_id = c.id AND i.kind IN ('todo', 'check') AND i.state = 'open') AS agent_check_open,
-         (c.agent IS NOT NULL OR EXISTS (SELECT 1 FROM card_events e WHERE e.card_id = c.id AND e.kind = 'claimed')) AS held_by_agent,
+         (c.agent IS NOT NULL OR EXISTS (SELECT 1 FROM card_events e WHERE e.card_id = c.id AND e.kind IN ('claimed', 'released'))) AS held_by_agent,
          EXISTS (SELECT 1 FROM callouts cl WHERE cl.card_id = c.id AND cl.kind = 'decision' AND cl.closed_at IS NULL) AS open_decision
   FROM cards c
 `;
@@ -659,7 +659,7 @@ export function openStore(dbPath) {
       agentOpen: items.some(
         (item) => (item.kind === 'todo' || item.kind === 'check') && item.state === 'open',
       ),
-      held: row.agent !== null || events.some((event) => event.kind === 'claimed'),
+      held: row.agent !== null || events.some((event) => event.kind === 'claimed' || event.kind === 'released'),
       openDecision: callouts.some((callout) => callout.kind === 'decision' && callout.closed_at === null),
     });
     return {

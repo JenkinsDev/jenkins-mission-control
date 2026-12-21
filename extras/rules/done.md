@@ -16,6 +16,11 @@ Work is done when all of this is true, not before:
 5. If the work came from a kanban card, I closed it with `finish_card`
    before reporting: a note on what was done, the card in Done, and nobody
    left on it. When a delegate did the work, the card is still mine to close.
+   If the card has a checklist, I tick each item with `check_item` when it
+   is done, with how I verified each check. `finish_card` is refused while
+   an item is open. When only the user's checks are left, I add a note on
+   what to look at, post a callout on the card, release it and say so in
+   the report.
 
 Don't start an independent or adversarial review on my own. The user asks
 for one when they want it.

@@ -2161,6 +2161,20 @@ test('card summary items and tags, with needs_verification conditions and decisi
   summary = store.getBoard(projectId).columns[0].cards.find((one) => one.id === mixed.id);
   assert.deepEqual(summary.items, { done: 2, total: 2 });
 
+  // A card claimed before schema 7 has no claimed event; its released event
+  // still counts as held by an agent.
+  const released = store.createCard(todo, {
+    title: 'Released',
+    items: [{ text: 'Check on the phone', kind: 'human_check' }],
+  });
+  side.prepare('UPDATE cards SET agent = ? WHERE id = ?').run('t9', released.id);
+  store.updateCard(released.id, { agent: null });
+  const releasedCard = store.getCard(released.id);
+  assert.deepEqual(releasedCard.events.map((event) => event.kind), ['created', 'released']);
+  assert.deepEqual(releasedCard.tags, ['needs_verification']);
+  summary = store.getBoard(projectId).columns[0].cards.find((one) => one.id === released.id);
+  assert.deepEqual(summary.tags, ['needs_verification']);
+
   const withCheck = store.createCard(todo, {
     title: 'With check',
     items: [

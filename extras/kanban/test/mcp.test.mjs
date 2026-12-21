@@ -1416,7 +1416,7 @@ test('finish_card refuses open items with both messages and passes when all are 
   assertToolError(result, /waits for the user's checks/);
   assert.equal(
     result.content[0].text,
-    `${humanOnly.id} can't be finished: it waits for the user's checks (${humanOnlyItem.id}). Add a note saying what to look at, and release the card with release_card. Tick them yourself only if the user told you to.`,
+    `${humanOnly.id} can't be finished: it waits for the user's checks (${humanOnlyItem.id}). Add a note saying what to look at, post a callout with post_callout on this card so the user sees it, and release the card with release_card. Tick them yourself only if the user told you to.`,
   );
   assert.equal(store.getCard(humanOnly.id).notes.length, 0);
   assert.equal(store.getCard(humanOnly.id).column_id, todo);

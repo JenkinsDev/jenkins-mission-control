@@ -587,7 +587,7 @@ export const TOOLS = [
         if (onlyHuman) {
           throw new KanbanError(
             'conflict',
-            `${card.id} can't be finished: it waits for the user's checks (${ids}). Add a note saying what to look at, and release the card with release_card. Tick them yourself only if the user told you to.`,
+            `${card.id} can't be finished: it waits for the user's checks (${ids}). Add a note saying what to look at, post a callout with post_callout on this card so the user sees it, and release the card with release_card. Tick them yourself only if the user told you to.`,
           );
         }
         const count = openItems.length === 1 ? '1 item is open' : `${openItems.length} items are open`;

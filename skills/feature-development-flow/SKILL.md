@@ -49,7 +49,8 @@ across sessions, hand to a delegate, or look at from the phone is a card.
   for something only the user can verify, such as how a screen looks. Tick
   each one with `check_item` as you go. `finish_card` is refused while any
   item is open. When only the user's checks are left, add a note on what to
-  look at and release the card.
+  look at, post a callout on the card with `post_callout` and release the
+  card.
 - A card's notes and `finish_card` record how it went.
 
 If the project has no board, the work items go in TODO.md.
