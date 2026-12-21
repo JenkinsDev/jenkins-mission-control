@@ -13,14 +13,23 @@ export function PageHeader({
   subtitle,
   onBack,
   topInset,
+  transparent = false,
 }: {
   title: string;
   subtitle?: string;
   onBack: () => void;
   topInset: number;
+  /** Leaves the bar unfilled, for a page that draws its own background behind it. */
+  transparent?: boolean;
 }) {
   return (
-    <View style={[styles.header, { paddingTop: 6 + topInset }]}>
+    <View
+      style={[
+        styles.header,
+        transparent ? styles.headerTransparent : null,
+        { paddingTop: 6 + topInset },
+      ]}
+    >
       <Pressable
         style={styles.headerButton}
         onPress={onBack}
@@ -137,6 +146,9 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     paddingHorizontal: 14,
     backgroundColor: 'rgba(11,12,20,0.94)',
+  },
+  headerTransparent: {
+    backgroundColor: 'transparent',
   },
   headerButton: {
     width: 38,

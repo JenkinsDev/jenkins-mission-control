@@ -33,7 +33,7 @@ module.exports = {
       ...(googleServices ? { googleServicesFile: googleServices } : {}),
       allowBackup: false,
       adaptiveIcon: {
-        backgroundColor: '#0b0f21',
+        backgroundColor: '#0a0b0f',
         foregroundImage: './assets/android-icon-foreground.png',
         monochromeImage: './assets/android-icon-monochrome.png',
       },

@@ -2,7 +2,7 @@ import { memo, useCallback } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { MessageBox } from "../../MessageBox";
-import { Icon, fontFamilies, rd } from "../../ui";
+import { Icon, fontFamilies, minTouch, rd, spacing } from "../../ui";
 import { MicButton } from "./MicButton";
 import { useVoiceInput } from "./useVoiceInput";
 
@@ -20,6 +20,7 @@ export interface ComposerProps {
 }
 
 const noop = () => {};
+const ROUND_SIZE = 38;
 
 export const Composer = memo(function Composer({
   value,
@@ -104,21 +105,21 @@ export const Composer = memo(function Composer({
 
 const styles = StyleSheet.create({
   wrap: {
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 10,
+    paddingHorizontal: spacing.screenEdge,
+    paddingTop: spacing.x8,
+    paddingBottom: spacing.x12,
   },
   error: {
-    marginBottom: 6,
-    paddingHorizontal: 8,
+    marginBottom: spacing.x4,
+    paddingHorizontal: spacing.x8,
     fontFamily: fontFamilies.regular,
     fontSize: 12.5,
     lineHeight: 17,
     color: rd.needs,
   },
   note: {
-    marginBottom: 6,
-    paddingHorizontal: 8,
+    marginBottom: spacing.x4,
+    paddingHorizontal: spacing.x8,
     fontFamily: fontFamilies.regular,
     fontSize: 12.5,
     lineHeight: 17,
@@ -130,24 +131,25 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.08)",
     borderRadius: 24,
-    paddingVertical: 3,
-    paddingRight: 4,
-    paddingLeft: 6,
+    paddingVertical: spacing.x4,
+    paddingRight: spacing.x4,
+    paddingLeft: spacing.x8,
     flexDirection: "row",
     alignItems: "flex-end",
-    gap: 6,
+    gap: spacing.x8,
   },
   input: {
     flex: 1,
     minWidth: 0,
   },
   round: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: ROUND_SIZE,
+    height: ROUND_SIZE,
+    borderRadius: ROUND_SIZE / 2,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 3,
+    // Centres the round button on the 44 dp text line (minTouch) in a single-line box.
+    marginBottom: (minTouch - ROUND_SIZE) / 2,
   },
   stop: {
     backgroundColor: "rgba(240,132,154,0.16)",

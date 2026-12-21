@@ -45,11 +45,6 @@ export interface CalloutSheetProps {
 
 
 export function CalloutSheet({ machineId, callout, onClose }: CalloutSheetProps) {
-  const [view, setView] = useState<Callout>(callout);
-  useEffect(() => {
-    setView(callout);
-  }, [callout.id]);
-
   const calloutsSnapshot = useCallouts();
   const inbox = useInbox();
   const core = useCore();
@@ -68,15 +63,15 @@ export function CalloutSheet({ machineId, callout, onClose }: CalloutSheetProps)
   const online = machine
     ? machine.online
     : core.connection(machineId)?.getSnapshot().status === 'online';
-  const agent = useCalloutAgent(machineId, view.agent, machineName);
-  const { onLink, message } = useLinks(terminalKey(machineId, view.agent));
+  const agent = useCalloutAgent(machineId, callout.agent, machineName);
+  const { onLink, message } = useLinks(terminalKey(machineId, callout.agent));
 
-  const state = calloutState(view);
-  const open = view.kind === 'decision' && !view.closed_at;
-  const options = view.options ?? [];
-  const chosen = view.answer ? answeredOptions(options, view.answer, view.multiple === true) : [];
+  const state = calloutState(callout);
+  const open = callout.kind === 'decision' && !callout.closed_at;
+  const options = callout.options ?? [];
+  const chosen = callout.answer ? answeredOptions(options, callout.answer, callout.multiple === true) : [];
   const program = agent.present ? programKey(agent.program) : '';
-  const metaText = `${agent.present && agent.spaceName ? `${agent.spaceName} \u00b7 ` : ''}${machineName} \u00b7 ${calloutAge(view.created_at, now)}`;
+  const metaText = `${agent.present && agent.spaceName ? `${agent.spaceName} \u00b7 ` : ''}${machineName} \u00b7 ${calloutAge(callout.created_at, now)}`;
 
   const [reply, setReply] = useState('');
   // Sending a reply or opening the chat slides the sheet out before it closes.
@@ -84,9 +79,9 @@ export function CalloutSheet({ machineId, callout, onClose }: CalloutSheetProps)
   const requestClose = useCallback(() => setClosing(true), []);
 
   useEffect(() => {
-    if (view.kind !== 'note' || view.read_at !== null || !online) return;
-    void actions.markRead(machineId, view.id).catch(() => {});
-  }, [actions.markRead, machineId, online, view.id, view.kind, view.read_at]);
+    if (callout.kind !== 'note' || callout.read_at !== null || !online) return;
+    void actions.markRead(machineId, callout.id).catch(() => {});
+  }, [actions.markRead, machineId, online, callout.id, callout.kind, callout.read_at]);
 
   const sendReply = async () => {
     const value = reply.trim();
@@ -94,15 +89,15 @@ export function CalloutSheet({ machineId, callout, onClose }: CalloutSheetProps)
     try {
       core.outbox.enqueue({
         environment: machineId,
-        terminal: view.agent,
-        text: replyMessage(view, value),
+        terminal: callout.agent,
+        text: replyMessage(callout, value),
       });
     } catch {
       return;
     }
-    if (view.read_at === null) {
+    if (callout.read_at === null) {
       try {
-        await actions.markRead(machineId, view.id);
+        await actions.markRead(machineId, callout.id);
       } catch {
         // The reply is already queued.
       }
@@ -112,7 +107,7 @@ export function CalloutSheet({ machineId, callout, onClose }: CalloutSheetProps)
   };
 
   const openChat = () => {
-    nav.agent({ environment: machineId, terminal: view.agent });
+    nav.agent({ environment: machineId, terminal: callout.agent });
     requestClose();
   };
 
@@ -131,7 +126,7 @@ export function CalloutSheet({ machineId, callout, onClose }: CalloutSheetProps)
             {state.sheetLabel}
           </Text>
         </View>
-        <InlineRichText text={view.title} style={styles.ct} onLink={onLink} />
+        <InlineRichText text={callout.title} style={styles.ct} onLink={onLink} />
         <View style={styles.cwho}>
           {program ? (
             <View style={styles.logo}>
@@ -146,24 +141,24 @@ export function CalloutSheet({ machineId, callout, onClose }: CalloutSheetProps)
             {machineName} is offline
           </Text>
         ) : null}
-        <CalloutBody text={view.body} onLink={onLink} />
+        <CalloutBody text={callout.body} onLink={onLink} />
         <LinkNotice message={message} />
 
         {open ? (
           <View style={styles.crow}>
             <Text style={styles.cl}>Your answer</Text>
             <DecisionBlock
-              key={view.id}
+              key={callout.id}
               options={options}
-              multiple={view.multiple}
+              multiple={callout.multiple}
               disabled={!online}
-              onAnswer={(answer) => actions.answer(machineId, view.id, answer)}
-              onCloseDecision={() => actions.close(machineId, view.id)}
+              onAnswer={(answer) => actions.answer(machineId, callout.id, answer)}
+              onCloseDecision={() => actions.close(machineId, callout.id)}
               onDone={requestClose}
             />
           </View>
-        ) : view.kind === 'decision' ? (
-          view.answer ? (
+        ) : callout.kind === 'decision' ? (
+          callout.answer ? (
             <View style={styles.crow}>
               <Text style={styles.cl}>Your answer</Text>
               {options.length > 0 ? (
@@ -189,7 +184,7 @@ export function CalloutSheet({ machineId, callout, onClose }: CalloutSheetProps)
                 </View>
               ) : null}
               {chosen.length > 0 ? null : (
-                <Text style={styles.ans}>{view.answer}</Text>
+                <Text style={styles.ans}>{callout.answer}</Text>
               )}
             </View>
           ) : (

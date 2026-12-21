@@ -100,7 +100,12 @@ export function SettingsScreen() {
         <BackgroundCanvas id={background} width={width} height={height} />
       </View>
       <Screen backdrop={false} scrim={false} style={styles.transparent}>
-        <PageHeader title="Settings" onBack={nav.back} topInset={insets.paddingTop} />
+        <PageHeader
+          title="Settings"
+          onBack={nav.back}
+          topInset={insets.paddingTop}
+          transparent
+        />
         <ScrollView
           contentContainerStyle={[styles.content, { paddingBottom: insets.paddingBottom }]}
           showsVerticalScrollIndicator={false}
@@ -167,14 +172,16 @@ const styles = StyleSheet.create({
   content: {
     paddingTop: 8,
   },
+  // The same size and colour as the lane titles on Agents and Callouts.
   section: {
-    marginTop: 4,
-    marginHorizontal: 14,
-    marginBottom: 8,
-    fontFamily: fontFamilies.medium,
-    fontSize: 13,
-    lineHeight: 17,
-    color: rd.dim,
+    marginTop: 8,
+    marginHorizontal: 16,
+    marginBottom: 12,
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 22,
+    lineHeight: 28,
+    letterSpacing: -0.2,
+    color: rd.text,
   },
   carousel: {
     gap: CARD_GAP,

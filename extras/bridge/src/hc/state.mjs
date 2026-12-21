@@ -9,6 +9,14 @@ import { MODELS, CLAUDE_MODELS, parseCodexModels, parseAgyModels, parseOpencodeM
 const execFileAsync = promisify(execFile);
 
 const CHAT_BY_PROGRAM = new Set(["claude", "codex", "opencode"]);
+const CHAT_BY_APP = new Map([
+  ["claude", "claude"],
+  ["claude-code", "claude"],
+  ["codex", "codex"],
+  ["opencode", "opencode"],
+  ["open-code", "opencode"],
+]);
+const INTERPRETERS = new Set(["node", "bun", "deno", "sh", "bash", "zsh", "fish", "python", "python3"]);
 
 // Same order knownAgents reports for the built-in agents, with the entries
 // that have a run command.
@@ -149,8 +157,26 @@ function programOf(record) {
   return null;
 }
 
-function chatOf(program) {
-  return program && CHAT_BY_PROGRAM.has(program) ? program : null;
+// An agent installed as a script runs under its interpreter, so argv[0] is
+// node or sh and argv[1] is the CLI entry point.
+function scriptProgramOf(argv) {
+  if (!Array.isArray(argv) || argv.length < 2) return null;
+  if (!INTERPRETERS.has(baseName(argv[0]).toLowerCase())) return null;
+  for (let i = 1; i < argv.length; i++) {
+    const word = String(argv[i] ?? "");
+    if (!word || word.startsWith("-")) continue;
+    const name = baseName(word).toLowerCase().replace(/\.(?:c?js|mjs|ts)$/, "");
+    return CHAT_BY_PROGRAM.has(name) ? name : null;
+  }
+  return null;
+}
+
+function chatOf(program, statusApp, foregroundArgv) {
+  if (program && CHAT_BY_PROGRAM.has(program)) return program;
+  const app = typeof statusApp === "string" ? statusApp.trim().toLowerCase() : "";
+  const byApp = CHAT_BY_APP.get(app);
+  if (byApp) return byApp;
+  return scriptProgramOf(foregroundArgv);
 }
 
 // Agents animate a spinner in front of their title while they work. Each frame
@@ -189,7 +215,7 @@ function mapTerminal(record, docIndex) {
     since: record.status_ms ?? null,
     cols: record.cols ?? null,
     rows: record.rows ?? null,
-    chat: chatOf(program),
+    chat: chatOf(program, status?.app, record.foreground?.argv),
   };
 }
 

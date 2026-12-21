@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Dimensions, StyleSheet, View } from "react-native";
+import { AppState, Dimensions, Keyboard, StyleSheet, View } from "react-native";
 import Animated, {
   Easing,
+  KeyboardState,
   useAnimatedKeyboard,
   useAnimatedStyle,
   useSharedValue,
@@ -87,6 +88,10 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
   const [rootHeight, setRootHeight] = useState(0);
   // The keyboard's height, frame by frame on the UI thread, so the message box rises with it.
   const keyboard = useAnimatedKeyboard();
+  // Reanimated's Android keyboard height can remain at the last open height when the keyboard
+  // hides without an animation (a previous screen, a sheet, or coming back from background).
+  // Its height counts only while the keyboard animates or after React Native saw it shown.
+  const keyboardShown = useSharedValue(Keyboard.isVisible() ? 1 : 0);
   const headerHidden = useSharedValue(0);
   const [headerHeight, setHeaderHeight] = useState(insets.top + 56);
   const [fullTerminal, setFullTerminal] = useState(false);
@@ -404,16 +409,45 @@ export function AgentScreen({ environment, terminal: terminalAddress }: AgentPar
   useEffect(() => {
     resized.value = resizedBy;
   }, [resized, resizedBy]);
+  useEffect(() => {
+    keyboardShown.value = Keyboard.isVisible() ? 1 : 0;
+    const show = Keyboard.addListener("keyboardDidShow", () => {
+      keyboardShown.value = 1;
+    });
+    const hide = Keyboard.addListener("keyboardDidHide", () => {
+      keyboardShown.value = 0;
+    });
+    const appState = AppState.addEventListener("change", (next) => {
+      if (next !== "active") keyboardShown.value = 0;
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+      appState.remove();
+    };
+  }, [keyboardShown]);
   const insetBottom = insets.bottom;
-  const dockStyle = useAnimatedStyle(() => ({
-    paddingBottom: Math.max(insetBottom, keyboard.height.value + insetBottom - resized.value),
-  }));
+  const dockStyle = useAnimatedStyle(() => {
+    const moving =
+      keyboard.state.value === KeyboardState.OPENING ||
+      keyboard.state.value === KeyboardState.CLOSING;
+    const height = keyboardShown.value || moving ? keyboard.height.value : 0;
+    return {
+      paddingBottom: Math.max(insetBottom, height + insetBottom - resized.value),
+    };
+  });
   const fullStyle = useAnimatedStyle(
-    () => ({
-      paddingBottom: showFull
-        ? Math.max(insetBottom, keyboard.height.value + insetBottom - resized.value)
-        : 0,
-    }),
+    () => {
+      const moving =
+        keyboard.state.value === KeyboardState.OPENING ||
+        keyboard.state.value === KeyboardState.CLOSING;
+      const height = keyboardShown.value || moving ? keyboard.height.value : 0;
+      return {
+        paddingBottom: showFull
+          ? Math.max(insetBottom, height + insetBottom - resized.value)
+          : 0,
+      };
+    },
     [showFull],
   );
 

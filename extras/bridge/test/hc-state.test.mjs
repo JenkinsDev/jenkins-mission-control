@@ -237,6 +237,23 @@ test("program, chat and terminalInfo follow foreground argv, name, then argv0", 
       argv: ["/bin/zsh", "-lic", "claude"],
       foreground: { pid: 555, name: "2.1.349", argv: [], cwd: "/work/version" },
     }));
+    created(record("node-claude", {
+      status: { app: "claude-code", state: "working" },
+      foreground: { pid: 556, name: "node", argv: ["/usr/local/bin/node", "/opt/claude-code/cli.js"], cwd: "/work/nc" },
+    }));
+    created(record("node-script", {
+      foreground: { pid: 557, name: "node", argv: ["node", "/opt/bin/codex.js"], cwd: "/work/ns" },
+    }));
+    created(record("node-server", {
+      foreground: { pid: 558, name: "node", argv: ["node", "/opt/bin/server.js"], cwd: "/work/server" },
+    }));
+    created(record("agy", {
+      status: { app: "antigravity", state: "working" },
+      foreground: { pid: 559, name: "agy", argv: ["/usr/local/bin/agy"], cwd: "/work/agy" },
+    }));
+    created(record("late-app", {
+      foreground: { pid: 560, name: "sh", argv: ["sh", "/opt/bin/entry.js"], cwd: "/work/late" },
+    }));
     const latest = states.at(-1);
     const byAddress = new Map(latest.terminals.map((t) => [t.address, t]));
     assert.equal(byAddress.get("claude").program, "claude");
@@ -252,6 +269,24 @@ test("program, chat and terminalInfo follow foreground argv, name, then argv0", 
     assert.equal(byAddress.get("zsh").chat, null);
     assert.equal(byAddress.get("version").program, "2.1.349");
     assert.equal(byAddress.get("version").chat, null);
+    assert.equal(byAddress.get("node-claude").program, "node");
+    assert.equal(byAddress.get("node-claude").chat, "claude");
+    assert.equal(byAddress.get("node-script").program, "node");
+    assert.equal(byAddress.get("node-script").chat, "codex");
+    assert.equal(byAddress.get("node-server").program, "node");
+    assert.equal(byAddress.get("node-server").chat, null);
+    assert.equal(byAddress.get("agy").program, "agy");
+    assert.equal(byAddress.get("agy").chat, null);
+    assert.equal(byAddress.get("late-app").chat, null);
+    seq++;
+    channelHandler.onData(Buffer.from(`${JSON.stringify({
+      jsonrpc: "2.0", method: "event",
+      params: {
+        seq, type: "status", terminal: "late-app",
+        data: { status: { app: "opencode", state: "working" }, records: {}, reported: true, status_ms: 2000 },
+      },
+    })}\n`));
+    assert.equal(states.at(-1).terminals.find((t) => t.address === "late-app").chat, "opencode");
 
     const claudeInfo = state.terminalInfo("claude");
     assert.deepEqual(claudeInfo, {

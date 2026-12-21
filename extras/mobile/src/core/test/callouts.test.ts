@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  CALLOUT_LOOKUP_PATH,
   PENDING_PATH,
   RECENT_PATH,
   answerMessage,
@@ -54,7 +55,12 @@ function setup(initialFail = false, pollMs?: number) {
     assert.equal(method, "kanban.request");
     const request = params as { method: string; path: string; body?: unknown };
     calls.push(request);
-    if (request.method === "GET" && (request.path === PENDING_PATH || request.path === RECENT_PATH)) {
+    if (
+      request.method === "GET" &&
+      (request.path === PENDING_PATH ||
+        request.path === RECENT_PATH ||
+        request.path === CALLOUT_LOOKUP_PATH)
+    ) {
       if (failGet) {
         return { status: 500, body: { error: { code: "internal", message: "Boom" } } };
       }
@@ -64,7 +70,9 @@ function setup(initialFail = false, pollMs?: number) {
           ? newest.filter((entry) =>
               entry.kind === "decision" ? entry.closed_at === null : entry.read_at === null,
             )
-          : newest.slice(0, 50);
+          : request.path === RECENT_PATH
+            ? newest.slice(0, 50)
+            : newest.slice(0, 500);
       return { status: 200, body: { callouts: answer, rev: 1 } };
     }
     if (request.method === "PATCH") {
@@ -310,4 +318,30 @@ test("callouts read multiple from the server, and false when it's missing", asyn
   assert.equal(byId.get(3), false);
   callouts.dispose();
   kanban.dispose();
+});
+
+test("fetchCallout reads an older callout the lists do not hold", async () => {
+  const fixture = setup();
+  await flush();
+  const read = Array.from({ length: 60 }, (_, index) =>
+    callout({ id: index + 2, kind: "note", created_at: 2000 + index, read_at: 9000 }),
+  );
+  fixture.setList([
+    callout({ id: 1, kind: "note", created_at: 1000, read_at: 8000, title: "Old" }),
+    ...read,
+  ]);
+  fixture.mac.emit("kanban", { rev: 7 });
+  await flush();
+  const ids = fixture.callouts.getSnapshot().machines[0].callouts.map((entry) => entry.id);
+  assert.equal(ids.includes(1), false);
+
+  const fetched = await fixture.callouts.fetchCallout("mac", 1);
+  assert.ok(fetched);
+  assert.equal(fetched.id, 1);
+  assert.equal(fetched.title, "Old");
+  assert.deepEqual(fixture.calls.at(-1), { method: "GET", path: CALLOUT_LOOKUP_PATH });
+
+  assert.equal(await fixture.callouts.fetchCallout("mac", 999), null);
+  fixture.callouts.dispose();
+  fixture.kanban.dispose();
 });

@@ -34,6 +34,7 @@ export interface CalloutsStore {
   answer(machineId: string, id: number, answer: string): Promise<void>;
   close(machineId: string, id: number): Promise<void>;
   markRead(machineId: string, id: number): Promise<void>;
+  fetchCallout(machineId: string, id: number): Promise<Callout | null>;
   dispose(): void;
 }
 
@@ -157,6 +158,8 @@ export const CALLOUT_POLL_MS = 30_000;
 // drop an old open decision once enough newer callouts exist.
 export const PENDING_PATH = "/callouts?pending=1&limit=500";
 export const RECENT_PATH = "/callouts?limit=50";
+// The largest read the kanban server allows, for a callout the two lists above do not hold.
+export const CALLOUT_LOOKUP_PATH = "/callouts?limit=500";
 
 export interface CalloutsOptions {
   pollMs?: number;
@@ -334,6 +337,12 @@ export function createCallouts(
     answer: (machineId, id, answer) => patch(machineId, id, { answer }),
     close: (machineId, id) => patch(machineId, id, { closed: true }),
     markRead: (machineId, id) => patch(machineId, id, { read: true }),
+    // For a link to a callout outside the lists: the server has no single-callout read, so
+    // ask for the largest list and find it by id. Null when it falls outside that list too.
+    fetchCallout: async (machineId, id) => {
+      const callouts = await fetchList(machineId, CALLOUT_LOOKUP_PATH);
+      return callouts.find((callout) => callout.id === id) ?? null;
+    },
     dispose: () => {
       disposed = true;
       clearInterval(poll);
