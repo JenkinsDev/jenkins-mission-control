@@ -34,10 +34,17 @@ function newestFirst(a: CalloutItem, b: CalloutItem): number {
   );
 }
 
-/** Sorts every machine's callouts into the three lanes, each newest first across machines. */
-export function buildCalloutLanes(snapshot: CalloutsSnapshot): CalloutLanes {
+/**
+ * Sorts every machine's callouts into the three lanes, each newest first across
+ * machines. A machine id keeps only that machine's callouts; null keeps them all.
+ */
+export function buildCalloutLanes(
+  snapshot: CalloutsSnapshot,
+  machineId: string | null = null,
+): CalloutLanes {
   const lanes: CalloutLanes = { decisions: [], unread: [], earlier: [] };
   for (const machine of snapshot.machines) {
+    if (machineId !== null && machine.machineId !== machineId) continue;
     for (const callout of machine.callouts) {
       const item: CalloutItem = {
         machineId: machine.machineId,
@@ -56,10 +63,17 @@ export function buildCalloutLanes(snapshot: CalloutsSnapshot): CalloutLanes {
   return lanes;
 }
 
-/** Open decisions on every machine, for the dock's badge and the Agents page's link row. */
-export function countOpenDecisions(snapshot: CalloutsSnapshot): number {
+/**
+ * Open decisions on every machine, or on one machine, for the dock's badge and
+ * the Agents page's link row.
+ */
+export function countOpenDecisions(
+  snapshot: CalloutsSnapshot,
+  machineId: string | null = null,
+): number {
   let count = 0;
   for (const machine of snapshot.machines) {
+    if (machineId !== null && machine.machineId !== machineId) continue;
     for (const callout of machine.callouts) {
       if (isOpenDecision(callout)) count += 1;
     }

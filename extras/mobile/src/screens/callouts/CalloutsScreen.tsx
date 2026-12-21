@@ -6,6 +6,8 @@ import { useShell } from '../../app/shell.ts';
 import type { Callout, CalloutsSnapshot } from '../../core/callouts.ts';
 import { rd } from '../../ui';
 import { LanesPage, type LanesPageLane } from '../../ui/LanesPage.tsx';
+import { MachineButton } from '../machines/MachineFilter.tsx';
+import { useMachineSelection } from '../machines/selection.ts';
 import { CalloutSheet } from './CalloutSheet.tsx';
 import { buildCalloutLanes, type CalloutItem } from './lanes.ts';
 import { EarlierList, LaneDecisionCard, LaneEmpty, LaneNoteCard } from './LaneCards.tsx';
@@ -32,8 +34,9 @@ export function CalloutsScreen() {
   const shell = useShell();
   const core = useCore();
   const callouts = useCallouts();
+  const { machines, choice, kinds, choose } = useMachineSelection();
   const now = useNow();
-  const lanes = useMemo(() => buildCalloutLanes(callouts), [callouts]);
+  const lanes = useMemo(() => buildCalloutLanes(callouts, choice), [callouts, choice]);
   const [selected, setSelected] = useState<SelectedCallout | null>(null);
   const attemptedRef = useRef(new Set<string>());
 
@@ -119,7 +122,13 @@ export function CalloutsScreen() {
       content:
         lanes.decisions.length > 0 ? (
           lanes.decisions.map((item) => (
-            <LaneDecisionCard key={keyOf(item)} item={item} now={now} onOpen={() => open(item)} />
+            <LaneDecisionCard
+              key={keyOf(item)}
+              item={item}
+              machineKind={kinds.get(item.machineId)}
+              now={now}
+              onOpen={() => open(item)}
+            />
           ))
         ) : (
           <LaneEmpty text="No decision is waiting on you." />
@@ -133,7 +142,13 @@ export function CalloutsScreen() {
       content:
         lanes.unread.length > 0 ? (
           lanes.unread.map((item) => (
-            <LaneNoteCard key={keyOf(item)} item={item} now={now} onOpen={() => open(item)} />
+            <LaneNoteCard
+              key={keyOf(item)}
+              item={item}
+              machineKind={kinds.get(item.machineId)}
+              now={now}
+              onOpen={() => open(item)}
+            />
           ))
         ) : (
           <LaneEmpty text="You have read every note." />
@@ -146,7 +161,7 @@ export function CalloutsScreen() {
       count: lanes.earlier.length,
       content:
         lanes.earlier.length > 0 ? (
-          <EarlierList items={lanes.earlier} now={now} onOpen={open} />
+          <EarlierList items={lanes.earlier} machineKinds={kinds} now={now} onOpen={open} />
         ) : (
           <LaneEmpty text="Nothing earlier yet." />
         ),
@@ -168,6 +183,9 @@ export function CalloutsScreen() {
         onPullPastStart={() => shell.goTo(0)}
         onPullPastEnd={() => shell.goTo(2)}
         scrollY={shell.homeScrollY}
+        actions={
+          <MachineButton machines={machines} choice={choice} onChoose={choose} />
+        }
       />
       {selectedCallout ? (
         <CalloutSheet

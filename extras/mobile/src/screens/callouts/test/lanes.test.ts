@@ -86,6 +86,30 @@ test('open decisions are counted on every machine', () => {
   assert.equal(countOpenDecisions({ machines: [] }), 0);
 });
 
+test('a chosen machine keeps only its own callouts in every lane', () => {
+  const snapshotAll = snapshot(
+    ['mbp', true, [callout({ id: 3, kind: 'decision' }), callout({ id: 1, read_at: 5 })]],
+    ['mini', false, [callout({ id: 9, kind: 'decision' }), callout({ id: 8 })]],
+  );
+  const lanes = buildCalloutLanes(snapshotAll, 'mini');
+  assert.deepEqual(ids(lanes.decisions), [9]);
+  assert.deepEqual(ids(lanes.unread), [8]);
+  assert.deepEqual(ids(lanes.earlier), []);
+  assert.equal(lanes.decisions[0].machineId, 'mini');
+  assert.equal(buildCalloutLanes(snapshotAll, 'gone').decisions.length, 0);
+});
+
+test('open decision counts can be taken for one machine', () => {
+  const snapshotAll = snapshot(
+    ['mbp', true, [callout({ id: 1, kind: 'decision' }), callout({ id: 2, kind: 'decision', closed_at: 1 })]],
+    ['mini', false, [callout({ id: 1, kind: 'decision' })]],
+  );
+  assert.equal(countOpenDecisions(snapshotAll, 'mbp'), 1);
+  assert.equal(countOpenDecisions(snapshotAll, 'mini'), 1);
+  assert.equal(countOpenDecisions(snapshotAll, 'gone'), 0);
+  assert.equal(countOpenDecisions(snapshotAll), 2);
+});
+
 test('names are joined the way a sentence lists them', () => {
   assert.equal(joinNames([]), '');
   assert.equal(joinNames(['t94']), 't94');

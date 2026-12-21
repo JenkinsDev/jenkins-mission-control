@@ -13,6 +13,7 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { LaneBar, type LaneBarLabel } from './LaneBar';
 import { fontFamilies } from './theme';
@@ -21,6 +22,8 @@ import { rd } from './tokens';
 const GAP = 14;
 const EDGE = 14;
 const LANE_INSET = 30;
+// The big-count lane header below its top line: the count's line plus its padding.
+const LHEAD_HEIGHT = 36;
 
 /** The mock's 360 wide phone gives a 302 wide lane, the same rule as Kanban's columns. */
 function laneWidthFor(width: number): number {
@@ -33,6 +36,10 @@ export interface LanesPageLane {
   color: string;
   count: number;
   content: ReactNode;
+  /** Draws the desktop Inbox header: a large count above the lane name. */
+  largeCount?: boolean;
+  /** The large count's colour. Defaults to the lane colour. */
+  countColor?: string;
 }
 
 export interface LanesPageProps {
@@ -174,12 +181,50 @@ export function LanesPage({
         >
           {lanes.map((lane, index) => (
             <View key={lane.key} style={{ width: laneWidth, height: laneHeight }}>
-              <View style={styles.sect}>
-                <Text style={styles.sectTitle} numberOfLines={1}>
-                  {lane.title}
-                </Text>
-                <Text style={styles.sectCount}>{lane.count}</Text>
-              </View>
+              {lane.largeCount ? (
+                <View style={[styles.lhead, { borderTopColor: lane.color }]}>
+                  {/* Sized in numbers: a percentage-sized Svg can come out narrower than the
+                      lane on Android, so the gradient stopped short of the line above it. */}
+                  <Svg
+                    style={styles.lheadFill}
+                    width={laneWidth}
+                    height={LHEAD_HEIGHT}
+                    pointerEvents="none"
+                  >
+                    <Defs>
+                      <LinearGradient id={`lhead-${lane.key}`} x1="0" y1="0" x2="0" y2="1">
+                        <Stop offset="0" stopColor={lane.color} stopOpacity={0.14} />
+                        <Stop offset="1" stopColor={lane.color} stopOpacity={0} />
+                      </LinearGradient>
+                    </Defs>
+                    <Rect
+                      x="0"
+                      y="0"
+                      width={laneWidth}
+                      height={LHEAD_HEIGHT}
+                      fill={`url(#lhead-${lane.key})`}
+                    />
+                  </Svg>
+                  <Text
+                    style={[
+                      styles.lheadCount,
+                      { color: lane.countColor ?? lane.color },
+                    ]}
+                  >
+                    {lane.count}
+                  </Text>
+                  <Text style={styles.lheadLabel} numberOfLines={1}>
+                    {lane.title}
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.sect}>
+                  <Text style={styles.sectTitle} numberOfLines={1}>
+                    {lane.title}
+                  </Text>
+                  <Text style={styles.sectCount}>{lane.count}</Text>
+                </View>
+              )}
               <ScrollView
                 style={styles.body}
                 contentContainerStyle={styles.bodyContent}
@@ -218,6 +263,8 @@ const styles = StyleSheet.create({
   // row the title's height, and line the icon up with the page edge.
   actions: {
     flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     marginVertical: -5,
     marginRight: -10,
   },
@@ -240,6 +287,36 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingHorizontal: EDGE,
     gap: GAP,
+  },
+  lhead: {
+    position: 'relative',
+    overflow: 'hidden',
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
+    height: LHEAD_HEIGHT + 2,
+    marginBottom: 6,
+    paddingTop: 4,
+    paddingHorizontal: 4,
+    borderTopWidth: 2,
+  },
+  lheadFill: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+  },
+  lheadCount: {
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 24,
+    lineHeight: 28,
+    fontVariant: ['tabular-nums'],
+  },
+  lheadLabel: {
+    flexShrink: 1,
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 15,
+    lineHeight: 20,
+    color: rd.muted,
   },
   sect: {
     flexDirection: 'row',

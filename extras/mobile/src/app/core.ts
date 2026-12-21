@@ -8,6 +8,7 @@ import {
   type SocketLike,
 } from '../core/index.ts';
 import { connectBackgroundStorage } from './background-store.ts';
+import { connectMachineStorage } from './machine-store.ts';
 import { secrets, storage } from './storage.ts';
 
 type HeaderSocket = new (
@@ -33,6 +34,7 @@ export const core: Core = createCore({
 });
 
 connectBackgroundStorage(storage);
+connectMachineStorage(storage);
 
 AppState.addEventListener('change', (state) => {
   if (state === 'active') core.resume();

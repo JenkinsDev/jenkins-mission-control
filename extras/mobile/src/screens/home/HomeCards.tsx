@@ -1,67 +1,45 @@
-import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { terminalKey } from '../../core/index.ts';
-import { ProgramIcon, fontFamilies, rd, rdRadii } from '../../ui';
+import { ProgramIcon, fontFamilies, rd } from '../../ui';
 import { minTouch } from '../../ui/theme.ts';
 import { useLinks } from '../agent/useLinks.ts';
 import { InlineRichText, LinkNotice } from '../callouts/RichText.tsx';
-import {
-  agentAge,
-  programKey,
-  withAlpha,
-} from '../callouts/model.ts';
+import { agentAge, programKey } from '../callouts/model.ts';
 import type { AgentView } from '../callouts/useAgents.ts';
 import { StatusDot } from '../environments/StatusDot.tsx';
-import { visibleHelpers, type CalloutsLink, type HomeHelper } from './model.ts';
-
-function SpaceMark({ agent }: { agent: AgentView }) {
-  const letter = Array.from(agent.spaceName.trim())[0]?.toUpperCase() ?? '?';
-  return (
-    <View style={[styles.mark, { backgroundColor: agent.spaceColor }]}>
-      <Text style={styles.markText}>{letter}</Text>
-    </View>
-  );
-}
-
-function hasSpace(agent: AgentView): boolean {
-  return agent.present && agent.spaceName.length > 0;
-}
-
-/** Where a lead row's text starts, so its helpers line up under it. */
-function rowIndent(agent: AgentView): number {
-  return hasSpace(agent) ? 60 : 16;
-}
+import { MachineBadge, type MachineKind } from '../machines/MachineFilter.tsx';
+import {
+  visibleHelpers,
+  type CalloutsLink,
+  type HomeHelper,
+  type HomeSectionKey,
+} from './model.ts';
 
 /**
- * A lead's helpers, drawn under its row with a line down the left. Three show; the rest
+ * A lead's helpers, drawn under its card with a line above. Three show; the rest
  * fold behind "+N more". Each helper opens its own terminal, never the lead's.
  */
 export function HelperList({
   helpers,
   expanded,
-  indent,
   onToggle,
   onOpen,
 }: {
   helpers: readonly HomeHelper[];
   expanded: boolean;
-  indent: number;
   onToggle: () => void;
   onOpen: (helper: HomeHelper) => void;
 }) {
   if (helpers.length === 0) return null;
   const { shown, moreLabel } = visibleHelpers(helpers, expanded);
   return (
-    <View style={[styles.helpers, { marginLeft: indent }]}>
+    <View style={styles.helpers}>
       {shown.map((helper) => (
         <Pressable
           key={helper.key}
-          style={({ pressed }) => [
-            styles.helper,
-            pressed ? styles.pressed : null,
-          ]}
+          style={({ pressed }) => [styles.helper, pressed ? styles.pressed : null]}
           onPress={() => onOpen(helper)}
           accessibilityRole="button"
           accessibilityLabel={
@@ -83,10 +61,7 @@ export function HelperList({
       ))}
       {moreLabel ? (
         <Pressable
-          style={({ pressed }) => [
-            styles.more,
-            pressed ? styles.pressed : null,
-          ]}
+          style={({ pressed }) => [styles.more, pressed ? styles.pressed : null]}
           onPress={onToggle}
           accessibilityRole="button"
         >
@@ -96,9 +71,6 @@ export function HelperList({
     </View>
   );
 }
-
-/** Renders a lead's helpers given where its text starts; null when it has none. */
-export type RenderHelpers = (agent: AgentView, indent: number) => ReactNode;
 
 /** "2 decisions in Callouts": leads Needs you while decisions are open, and opens Callouts. */
 export function CalloutsLinkRow({
@@ -139,183 +111,123 @@ export function CalloutsLinkRow({
 
 export function EmptyCard({ text }: { text: string }) {
   return (
-    <View style={styles.card}>
+    <View style={styles.emptyCard}>
       <Text style={styles.empty}>{text}</Text>
     </View>
   );
 }
 
-export function WaitingCard({
-  agent,
-  now,
-  onPress,
-  renderHelpers,
-}: {
+function LaneMark({ lane }: { lane: HomeSectionKey }) {
+  return (
+    <View style={styles.smark}>
+      <View style={[styles.smarkInner, styles[`mark_${lane}`]]} />
+    </View>
+  );
+}
+
+export interface AgentCardProps {
   agent: AgentView;
+  lane: HomeSectionKey;
+  machineKind: MachineKind | undefined;
+  tool: string;
+  openDecisions: number;
   now: number;
   onPress: () => void;
-  renderHelpers: RenderHelpers;
-}) {
+  helpers: readonly HomeHelper[];
+  expanded: boolean;
+  onToggleHelpers: () => void;
+  onOpenHelper: (helper: HomeHelper) => void;
+}
+
+/** An agent card matching the desktop Inbox card, drawn on the phone's solid card. */
+export function AgentCard({
+  agent,
+  lane,
+  machineKind,
+  tool,
+  openDecisions,
+  now,
+  onPress,
+  helpers,
+  expanded,
+  onToggleHelpers,
+  onOpenHelper,
+}: AgentCardProps) {
   const { onLink, message } = useLinks(terminalKey(agent.machineId, agent.address));
   const program = agent.present ? programKey(agent.program) : '';
+  const where =
+    agent.spaceName && agent.tabName
+      ? `${agent.spaceName} \u203a ${agent.tabName}`
+      : agent.spaceName || agent.tabName;
+  const meta = [...[where, tool].filter(Boolean), agentAge(agent.since, now)].join(' \u00b7 ');
   const question = agent.message ?? '';
+  const stalled = lane === 'needs' && agent.status === 'stalled';
+  const decisionText =
+    openDecisions === 1
+      ? '1 decision is waiting for you'
+      : `${openDecisions} decisions are waiting for you`;
 
   return (
-    <View style={styles.card}>
-      <Pressable onPress={onPress} accessibilityRole="button">
-        {hasSpace(agent) ? (
-          <View
-            style={[
-              styles.band,
-              { backgroundColor: withAlpha(agent.spaceColor, 0.3) },
-            ]}
-          >
-            <Text style={styles.bandText}>{agent.spaceName}</Text>
+    <View style={[styles.agentCard, agent.offline ? styles.offlineCard : null]}>
+      {machineKind ? <MachineBadge kind={machineKind} style={styles.agentBadge} /> : null}
+      <Pressable
+        style={[styles.agentMain, helpers.length > 0 ? styles.agentMainWithHelpers : null]}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={`${agent.title}${agent.offline ? ', Offline' : ''}`}
+      >
+        <View style={styles.agentHd}>
+          <LaneMark lane={lane} />
+          <View style={[styles.tx, machineKind ? styles.txWithBadge : null]}>
+            <Text
+              style={[styles.agentName, lane === 'idle' ? styles.agentNameIdle : null]}
+              numberOfLines={2}
+            >
+              {agent.title}
+            </Text>
+            <View style={styles.am}>
+              {program ? (
+                <View style={styles.logo}>
+                  <ProgramIcon program={program} size={13} />
+                </View>
+              ) : null}
+              <Text style={styles.agentMeta} numberOfLines={2}>
+                {meta}
+              </Text>
+            </View>
+            {agent.offline ? <Text style={styles.agentMeta}>Offline</Text> : null}
+          </View>
+        </View>
+        {openDecisions > 0 ? (
+          <View style={styles.doing}>
+            <Text style={styles.doingText}>{decisionText}</Text>
+          </View>
+        ) : stalled ? (
+          <View style={styles.doing}>
+            <Text style={[styles.doingText, styles.errored]}>Errored</Text>
+          </View>
+        ) : question ? (
+          <View style={styles.doing}>
+            <InlineRichText text={question} style={styles.doingText} onLink={onLink} />
           </View>
         ) : null}
-        <View style={styles.in}>
-          <View style={styles.who}>
-            {program ? (
-              <View style={styles.logo}>
-                <ProgramIcon program={program} size={13} />
-              </View>
-            ) : null}
-            <Text style={styles.whoText}>{agent.title}</Text>
-          </View>
-          {question ? (
-            <InlineRichText text={question} style={styles.q} onLink={onLink} />
-          ) : null}
-          <Text style={styles.meta}>
-            {agent.machineName} {'\u00b7'} {agentAge(agent.since, now)}
-          </Text>
-          <LinkNotice message={message} />
-        </View>
-      </Pressable>
-      {renderHelpers(agent, 16)}
-    </View>
-  );
-}
-
-export function StalledRow({
-  agent,
-  first,
-  now,
-  onPress,
-  renderHelpers,
-}: {
-  agent: AgentView;
-  first: boolean;
-  now: number;
-  onPress: () => void;
-  renderHelpers: RenderHelpers;
-}) {
-  return (
-    <View style={first ? null : styles.rowDivider}>
-      <Pressable
-        style={styles.row}
-        onPress={onPress}
-        accessibilityRole="button"
-      >
-        {hasSpace(agent) ? <SpaceMark agent={agent} /> : null}
-        <View style={styles.tx}>
-          <Text style={styles.nm}>{agent.title}</Text>
-          <View style={styles.low}>
-            <Text style={styles.why}>
-              Errored {'\u00b7'} {agentAge(agent.since, now)}
-            </Text>
-            <Pressable
-              style={styles.actButton}
-              onPress={(event) => {
-                event.stopPropagation?.();
-                onPress();
-              }}
-              accessibilityRole="button"
-            >
-              <Text style={styles.actText}>Look</Text>
-            </Pressable>
+        <LinkNotice message={message} />
+        <View style={styles.acts}>
+          <View style={styles.act}>
+            <Text style={styles.actText}>Open</Text>
           </View>
         </View>
       </Pressable>
-      {renderHelpers(agent, rowIndent(agent))}
-    </View>
-  );
-}
-
-export function ReadAgentRow({
-  agent,
-  first,
-  now,
-  onPress,
-  renderHelpers,
-}: {
-  agent: AgentView;
-  first: boolean;
-  now: number;
-  onPress: () => void;
-  renderHelpers: RenderHelpers;
-}) {
-  const finished = `finished ${agentAge(agent.since, now)}`;
-  return (
-    <View style={first ? null : styles.rowDivider}>
-      <Pressable
-        style={styles.row}
-        onPress={onPress}
-        accessibilityRole="button"
-      >
-        {hasSpace(agent) ? <SpaceMark agent={agent} /> : null}
-        <View style={styles.tx}>
-          <Text style={styles.nm}>{agent.title}</Text>
-          <Text style={[styles.meta, styles.metaRead]}>
-            {agent.spaceName ? `${agent.spaceName} \u00b7 ` : ''}
-            {finished}
-          </Text>
+      {helpers.length > 0 ? (
+        <View style={styles.subs}>
+          <HelperList
+            helpers={helpers}
+            expanded={expanded}
+            onToggle={onToggleHelpers}
+            onOpen={onOpenHelper}
+          />
         </View>
-      </Pressable>
-      {renderHelpers(agent, rowIndent(agent))}
-    </View>
-  );
-}
-
-export function RunningRow({
-  agent,
-  first,
-  onPress,
-  renderHelpers,
-}: {
-  agent: AgentView;
-  first: boolean;
-  onPress: () => void;
-  renderHelpers: RenderHelpers;
-}) {
-  const program = programKey(agent.program);
-  return (
-    <View style={first ? null : styles.rowDivider}>
-      <Pressable
-        style={styles.row}
-        onPress={onPress}
-        accessibilityRole="button"
-      >
-        {hasSpace(agent) ? <SpaceMark agent={agent} /> : null}
-        <View style={styles.tx}>
-          <Text style={styles.nm}>{agent.title}</Text>
-          {agent.message ? (
-            <Text style={styles.msg}>{agent.message}</Text>
-          ) : null}
-          <View style={styles.runMeta}>
-            {program ? (
-              <View style={styles.logo}>
-                <ProgramIcon program={program} size={13} />
-              </View>
-            ) : null}
-            <Text style={styles.metaText}>
-              {agent.spaceName
-                ? `${agent.spaceName} \u00b7 ${agent.machineName}`
-                : agent.machineName}
-            </Text>
-          </View>
-        </View>
-      </Pressable>
-      {renderHelpers(agent, rowIndent(agent))}
+      ) : null}
     </View>
   );
 }
@@ -351,10 +263,11 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     color: rd.dim,
   },
-  card: {
-    borderRadius: rdRadii.card,
+  emptyCard: {
+    borderRadius: 16,
     backgroundColor: rd.card,
-    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
   },
   empty: {
     paddingVertical: 14,
@@ -364,25 +277,94 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: rd.dim,
   },
-  band: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
+  agentCard: {
+    position: 'relative',
+    borderRadius: 16,
+    backgroundColor: rd.card,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    overflow: 'hidden',
   },
-  bandText: {
-    fontFamily: fontFamilies.semiBold,
-    fontSize: 13,
-    lineHeight: 18,
-    color: rd.text,
+  offlineCard: {
+    opacity: 0.55,
   },
-  in: {
-    paddingTop: 11,
-    paddingHorizontal: 16,
-    paddingBottom: 13,
+  agentBadge: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    zIndex: 1,
   },
-  who: {
+  agentMain: {
+    paddingTop: 13,
+    paddingHorizontal: 14,
+    paddingBottom: 12,
+  },
+  agentMainWithHelpers: {
+    paddingBottom: 0,
+  },
+  agentHd: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 6,
+    gap: 8,
+  },
+  smark: {
+    width: 16,
+    height: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  smarkInner: {
+    backgroundColor: 'transparent',
+  },
+  mark_needs: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: rd.needs,
+  },
+  mark_finished: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: rd.read,
+  },
+  mark_working: {
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    borderWidth: 2,
+    borderColor: rd.running,
+  },
+  mark_idle: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    borderWidth: 1.5,
+    borderColor: rd.idle,
+  },
+  tx: {
+    flex: 1,
+    minWidth: 0,
+  },
+  txWithBadge: {
+    paddingRight: 30,
+  },
+  agentName: {
+    fontFamily: fontFamilies.semiBold,
+    fontSize: 15,
+    lineHeight: 21,
+    color: rd.text,
+  },
+  agentNameIdle: {
+    color: rd.muted,
+  },
+  am: {
+    marginTop: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexWrap: 'wrap',
   },
   logo: {
     width: 16,
@@ -390,107 +372,61 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  whoText: {
-    fontFamily: fontFamilies.regular,
-    fontSize: 13,
-    lineHeight: 18,
-    color: rd.dim,
-    flexShrink: 1,
-  },
-  q: {
-    marginTop: 5,
-    fontFamily: fontFamilies.medium,
-    fontSize: 15.5,
-    lineHeight: 21,
-    color: rd.text,
-  },
-  meta: {
-    marginTop: 3,
+  agentMeta: {
     fontFamily: fontFamilies.regular,
     fontSize: 12.5,
     lineHeight: 17,
     color: rd.faint,
+    flexShrink: 1,
   },
-  metaRead: {
-    marginTop: 2,
+  doing: {
+    marginTop: 7,
+    marginLeft: 24,
   },
-  row: {
-    flexDirection: 'row',
-    gap: 12,
-    paddingTop: 13,
-    paddingBottom: 13,
-    paddingLeft: 16,
-    paddingRight: 14,
-  },
-  rowDivider: {
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.05)',
-  },
-  mark: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  markText: {
-    fontFamily: fontFamilies.semiBold,
-    fontSize: 15,
+  doingText: {
+    fontFamily: fontFamilies.regular,
+    fontSize: 13.5,
     lineHeight: 19,
-    color: '#ffffff',
-  },
-  tx: {
-    flex: 1,
-    minWidth: 0,
-  },
-  nm: {
-    fontFamily: fontFamilies.medium,
-    fontSize: 14.5,
-    lineHeight: 20,
     color: rd.text,
   },
-  low: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 4,
-  },
-  why: {
-    flex: 1,
-    fontFamily: fontFamilies.regular,
-    fontSize: 12.5,
-    lineHeight: 17,
+  errored: {
     color: rd.stalled,
   },
-  actButton: {
-    height: 30,
-    paddingHorizontal: 13,
+  acts: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 11,
+    marginLeft: 24,
+  },
+  act: {
+    height: 36,
+    paddingHorizontal: 16,
     borderRadius: 10,
-    backgroundColor: rd.stalled,
+    backgroundColor: 'rgba(255,255,255,0.07)',
     alignItems: 'center',
     justifyContent: 'center',
-    flexShrink: 0,
   },
   actText: {
     fontFamily: fontFamilies.semiBold,
-    fontSize: 13,
-    lineHeight: 17,
-    color: '#241806',
+    fontSize: 13.5,
+    lineHeight: 18,
+    color: rd.text,
+  },
+  subs: {
+    marginHorizontal: 14,
+    paddingBottom: 12,
   },
   helpers: {
-    marginTop: -6,
-    marginRight: 14,
-    marginBottom: 10,
-    borderLeftWidth: 1.5,
-    borderLeftColor: 'rgba(255,255,255,0.11)',
-    paddingLeft: 12,
+    marginTop: 12,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.06)',
   },
   helper: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 9,
-    minHeight: minTouch,
+    gap: 8,
+    minHeight: 40,
     paddingVertical: 6,
   },
   helperDot: {
@@ -499,7 +435,7 @@ const styles = StyleSheet.create({
   helperName: {
     fontFamily: fontFamilies.medium,
     fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 17,
     color: rd.text,
   },
   helperMsg: {
@@ -521,25 +457,5 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.6,
-  },
-  msg: {
-    marginTop: 3,
-    fontFamily: fontFamilies.regular,
-    fontSize: 13,
-    lineHeight: 18,
-    color: rd.dim,
-  },
-  runMeta: {
-    marginTop: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  metaText: {
-    fontFamily: fontFamilies.regular,
-    fontSize: 12.5,
-    lineHeight: 17,
-    color: rd.faint,
-    flexShrink: 1,
   },
 });

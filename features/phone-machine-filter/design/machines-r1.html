@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone machines r1: filtering Agents and Callouts by machine</title>
+<style>
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: Geist; src: url("../../../extras/mobile/assets/fonts/Geist-SemiBold.ttf"); font-weight: 600; }
+:root { --needs: #f0849a; --stalled: #e8b06a; --read: #86aaf0; --running: #72d0c2; --idle: #7d7b93; --text: #f1eff8; --muted: #c9c7da; --dim: #a3a1b8; --faint: #8a889f; --card: rgba(17,18,30,.96); --spring: cubic-bezier(.34,1.3,.5,1); --ease: cubic-bezier(.2,.7,.2,1); }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; }
+body { background: #050509; color: var(--text); font-family: Geist, system-ui, sans-serif; padding: 28px 24px 80px; }
+h1 { font-size: 22px; font-weight: 600; }
+.lead { color: #a0a0aa; font-size: 14px; line-height: 20px; margin-top: 6px; max-width: 1000px; }
+.controls { margin-top: 14px; font-size: 13.5px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.controls label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.vars { display: flex; flex-wrap: wrap; gap: 48px 56px; margin-top: 28px; }
+.var { width: 748px; }
+.var h2 { font-size: 15px; font-weight: 600; margin-bottom: 14px; }
+.pair { display: flex; gap: 28px; }
+.why { color: #a0a0aa; font-size: 13px; line-height: 19px; margin-top: 22px; max-width: 720px; }
+.why + .why { margin-top: 6px; }
+
+.phone { width: 360px; height: 760px; border-radius: 42px; overflow: hidden; position: relative; background: #0b0c14; box-shadow: 0 0 0 9px #101015, 0 0 0 10px #2c2c36; flex: none; }
+.glow { position: absolute; inset: 0 0 auto 0; height: 320px; background: radial-gradient(120% 80% at 30% -10%, rgba(111,149,236,.30), transparent 60%), radial-gradient(90% 60% at 90% 0%, rgba(168,70,94,.20), transparent 60%); pointer-events: none; }
+.page { position: absolute; inset: 0; display: flex; flex-direction: column; padding-top: 30px; }
+.top { position: relative; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 4px 16px 6px; flex: none; min-height: 44px; }
+.top .t { flex: 1; font-size: 26px; font-weight: 600; letter-spacing: -.3px; line-height: 34px; }
+svg { display: block; flex: none; }
+.logo { width: 16px; height: 16px; display: inline-grid; place-items: center; flex: 0 0 auto; }
+.logo img { width: 13px; height: 13px; }
+.meta { font-size: 12.5px; color: var(--faint); margin-top: 3px; line-height: 17px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.empty { border-radius: 16px; background: var(--card); border: 1px solid rgba(255,255,255,.06); padding: 14px 16px; font-size: 14px; color: var(--dim); margin-bottom: 8px; }
+.botfade { position: absolute; left: 0; right: 0; bottom: 0; height: 110px; z-index: 5; pointer-events: none; background: linear-gradient(rgba(11,12,20,0), #0b0c14 60%); }
+.ibtn { width: 40px; height: 40px; margin-right: -8px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; border-radius: 20px; }
+
+/* Lanes: round 31 design B, the colour bar as tabs */
+.bar { position: relative; z-index: 2; display: flex; gap: 4px; margin: 6px 16px 4px; height: 10px; flex: none; }
+.bar i { border-radius: 5px; opacity: .45; transition: opacity .3s; cursor: pointer; }
+.bar i.on { opacity: 1; }
+.barl { position: relative; z-index: 2; display: flex; gap: 14px; margin: 0 16px; font-size: 12px; color: var(--faint); flex: none; min-height: 16px; }
+.barl b { color: var(--text); font-weight: 600; }
+.lanes { position: relative; z-index: 1; flex: 1; min-height: 0; display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 10px 14px 0; scrollbar-width: none; }
+.lanes::-webkit-scrollbar { display: none; }
+.lane { flex: none; width: 302px; scroll-snap-align: start; scroll-margin-left: 14px; display: flex; flex-direction: column; min-height: 0; }
+.lane .body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 110px; scrollbar-width: none; }
+.lane .body::-webkit-scrollbar { display: none; }
+.sect { font-size: 22px; font-weight: 600; letter-spacing: -.2px; margin: 8px 2px 10px; line-height: 28px; }
+
+/* Callout cards, from round 32 and LaneCards.tsx */
+.ac { position: relative; border-radius: 16px; background: var(--card); border: 1px solid rgba(255,255,255,.06); overflow: hidden; margin-bottom: 8px; cursor: pointer; }
+.ac .band { padding: 6px 14px; font-size: 11.5px; line-height: 15px; font-weight: 600; color: var(--muted); }
+.ac .in { position: relative; padding: 11px 14px 12px; }
+.who { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); line-height: 18px; min-width: 0; }
+.who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ac .q { margin-top: 6px; font-size: 15px; line-height: 21px; font-weight: 600; }
+.drow { display: flex; gap: 8px; margin-top: 10px; }
+.drow button { flex: 1; height: 40px; border: 0; border-radius: 10px; font: 600 14px Geist; cursor: pointer; background: rgba(255,255,255,.07); color: var(--text); }
+.drow button:disabled { opacity: .5; cursor: default; }
+.cst { font-size: 12.5px; font-weight: 500; margin-top: 3px; color: var(--faint); }
+.cr { position: relative; padding: 11px 16px; cursor: pointer; }
+.cr + .cr { border-top: 1px solid rgba(255,255,255,.05); }
+.cr .t { font-size: 14.5px; font-weight: 500; line-height: 19px; }
+.cr .meta { margin-top: 2px; }
+.link { display: flex; align-items: center; gap: 10px; border-radius: 16px; background: color-mix(in srgb, var(--needs) 12%, var(--card)); border: 1px solid color-mix(in srgb, var(--needs) 30%, transparent); padding: 12px 14px; margin-bottom: 8px; cursor: pointer; font-size: 14px; font-weight: 500; }
+.link .tx { flex: 1; }
+.link .tx small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--dim); font-weight: 400; line-height: 17px; }
+.link svg { color: var(--needs); }
+
+/* The Earlier list card */
+.card { border-radius: 14px; background: var(--card); overflow: hidden; margin-bottom: 8px; }
+
+/* Agent cards: the desktop Inbox card (hd-inbox card()), on the phone's solid cards */
+.lhead { position: relative; margin: 0 0 10px; padding: 8px 4px 6px; border-top: 3px solid var(--c); background: linear-gradient(to bottom, color-mix(in srgb, var(--c) 14%, transparent), transparent); border-radius: 2px; }
+.lhead .n { font-size: 30px; line-height: 34px; font-weight: 600; color: var(--c); font-variant-numeric: tabular-nums; }
+.lhead.idle .n { color: var(--muted); }
+.lhead .l { font-size: 13px; line-height: 17px; font-weight: 600; color: var(--muted); margin-top: 1px; }
+.agc { position: relative; border-radius: 16px; background: var(--card); border: 1px solid rgba(255,255,255,.06); overflow: hidden; margin-bottom: 8px; cursor: pointer; padding: 13px 14px 12px; }
+.agc .hd { display: flex; gap: 8px; align-items: flex-start; }
+.smark { width: 16px; height: 21px; flex: none; display: flex; align-items: center; justify-content: center; }
+.smark i { display: block; border-radius: 50%; }
+.smark.blocked i { width: 8px; height: 8px; background: var(--needs); }
+.smark.done i { width: 8px; height: 8px; background: var(--read); }
+.smark.working i { width: 9px; height: 9px; border: 2px solid var(--running); }
+.smark.idle i { width: 7px; height: 7px; border: 1.5px solid var(--idle); }
+.agc .tx { flex: 1; min-width: 0; }
+.agc .nm { font-size: 15px; line-height: 21px; font-weight: 600; }
+.agc.idle .nm { color: var(--muted); }
+.agc .am { font-size: 12.5px; line-height: 17px; color: var(--faint); margin-top: 1px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.agc .doing { margin: 7px 0 0 24px; font-size: 13.5px; line-height: 19px; color: var(--text); }
+.agc .acts { display: flex; gap: 8px; margin: 11px 0 0 24px; }
+.agc .acts button { height: 36px; padding: 0 16px; border: 0; border-radius: 10px; background: rgba(255,255,255,.07); color: var(--text); font: 600 13.5px Geist; cursor: pointer; }
+.agc .subs { margin: 12px 0 0; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.06); }
+.agc .sub { min-height: 40px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; }
+.agc.hasbadge .tx { padding-right: 30px; }
+.agc .mbadge { position: absolute; top: 10px; right: 10px; }
+
+/* Machine markers */
+.mt { display: inline-flex; align-items: center; gap: 4px; }
+.mbadge { width: 26px; height: 26px; border-radius: 13px; background: rgba(255,255,255,.07); display: grid; place-items: center; color: var(--muted); flex: none; align-self: center; }
+.ac .mbadge { position: absolute; top: 8px; right: 10px; }
+.ac.hasbadge .who { padding-right: 30px; }
+.off { opacity: .55; }
+.offbar { position: relative; z-index: 2; display: flex; align-items: center; gap: 8px; margin: 8px 16px 0; padding: 9px 12px; border-radius: 12px; background: rgba(255,255,255,.05); font-size: 13px; color: var(--dim); flex: none; }
+
+/* 1: chips */
+.mchips { position: relative; z-index: 2; display: flex; gap: 6px; padding: 4px 16px 4px; flex: none; overflow-x: auto; scrollbar-width: none; }
+.mchips::-webkit-scrollbar { display: none; }
+.mchips button { flex: none; height: 32px; padding: 0 12px; border-radius: 16px; border: 0; background: rgba(255,255,255,.06); color: var(--dim); font: 500 13px Geist; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.mchips button.on { background: rgba(255,255,255,.16); color: var(--text); }
+.mchips button em { font-style: normal; color: var(--faint); }
+
+/* 2: machine button and sheet */
+.mbtn { height: 36px; max-width: 176px; padding: 0 8px 0 10px; border-radius: 18px; border: 0; background: none; color: var(--muted); font: 500 13px Geist; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.mbtn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mbtn.away { background: rgba(255,255,255,.12); color: var(--text); }
+.mbtn .chev { color: var(--faint); }
+.nsheet { position: absolute; inset: 0; z-index: 8; background: rgba(6,7,12,.6); opacity: 0; pointer-events: none; transition: opacity .25s; }
+.nsheet.open { opacity: 1; pointer-events: auto; }
+.nsheet .sh { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 20px 20px 0 0; background: #12131f; border-top: 1px solid rgba(255,255,255,.08); padding: 10px 18px 30px; transform: translateY(100%); transition: transform .42s var(--spring); }
+.nsheet.open .sh { transform: none; }
+.nsheet .grab { width: 40px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.2); margin: 0 auto 12px; }
+.sh h3 { font-size: 20px; line-height: 26px; font-weight: 600; margin-bottom: 8px; }
+.mrow { display: flex; align-items: center; gap: 12px; min-height: 56px; border-top: 1px solid rgba(255,255,255,.07); cursor: pointer; color: var(--muted); }
+.mrow .tx { flex: 1; min-width: 0; }
+.mrow .nm { color: var(--text); font-size: 15px; }
+.mrow small { display: block; font-size: 12.5px; color: var(--faint); margin-top: 1px; }
+.mrow .ck { color: var(--text); }
+
+/* 3: segmented icons, tint per machine */
+.seg3 { position: relative; z-index: 2; display: flex; gap: 4px; margin: 4px 16px 4px; padding: 4px; border-radius: 14px; background: rgba(255,255,255,.05); flex: none; }
+.seg3 button { position: relative; flex: none; min-width: 48px; height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--dim); font: 500 13px Geist; display: flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; overflow: hidden; }
+.seg3 button.on { flex: 1; background: rgba(255,255,255,.12); color: var(--text); }
+.seg3 button .lb { display: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg3 button.on .lb, .seg3 button.all .lb { display: inline; }
+.seg3 button em { font-style: normal; color: var(--faint); white-space: nowrap; }
+
+/* 4: headings */
+.mh { display: flex; align-items: center; gap: 8px; width: 100%; padding: 14px 4px 8px; border: 0; background: none; color: var(--muted); font: 600 13.5px Geist; cursor: pointer; text-align: left; }
+.body > .mh:first-child, .link + .mh { padding-top: 2px; }
+.mh .nmh { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mh em { font-style: normal; font-weight: 500; color: var(--faint); font-size: 12.5px; }
+.mh .chev { color: var(--faint); }
+.fold { width: 100%; text-align: left; border: 1px dashed rgba(255,255,255,.12); background: none; border-radius: 14px; padding: 12px 14px; margin-bottom: 8px; color: var(--dim); font: 400 13.5px/19px Geist; cursor: pointer; }
+.fold b { display: block; color: var(--text); font-weight: 500; }
+.only { position: relative; z-index: 2; display: flex; align-items: center; gap: 7px; margin: 2px 16px 4px; font-size: 13px; color: var(--dim); flex: none; min-width: 0; }
+.only .nmo { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-weight: 500; }
+.only button { flex: none; height: 30px; padding: 0 12px; border-radius: 15px; border: 0; background: rgba(255,255,255,.1); color: var(--text); font: 500 13px Geist; cursor: pointer; }
+
+/* 5: machine tiles */
+.strip { position: relative; z-index: 2; display: flex; gap: 8px; margin: 4px 16px 4px; flex: none; }
+.tile { flex: 1; min-width: 0; height: 52px; padding: 0 12px; border-radius: 14px; border: 1px solid rgba(255,255,255,.07); background: rgba(255,255,255,.02); color: var(--faint); display: flex; align-items: center; gap: 9px; text-align: left; cursor: pointer; font-family: Geist; }
+.tile.on { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.14); color: var(--text); }
+.tile .tx { flex: 1; min-width: 0; }
+.tile .tn { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .ts { margin-top: 2px; font-size: 12px; color: var(--faint); display: flex; align-items: center; gap: 5px; }
+.sdot { width: 7px; height: 7px; border-radius: 50%; background: var(--running); flex: none; }
+.sdot.offd { background: var(--idle); }
+
+/* Dock: round 32 A */
+.dock { position: absolute; left: 0; right: 0; bottom: 16px; z-index: 6; display: flex; justify-content: center; align-items: center; gap: 10px; pointer-events: none; }
+.pager { pointer-events: auto; position: relative; display: flex; height: 48px; padding: 4px; border-radius: 24px; background: rgba(17,18,30,.96); border: 1px solid rgba(255,255,255,.08); }
+.pager button { position: relative; z-index: 1; width: 56px; border: 0; background: none; color: var(--dim); cursor: pointer; transition: color .2s; display: flex; align-items: center; justify-content: center; }
+.pager button.on { color: var(--text); }
+.pager svg.ico { width: 22px; height: 22px; stroke: currentColor; stroke-width: 1.75; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.pager .hl { position: absolute; top: 4px; bottom: 4px; left: 4px; width: 56px; border-radius: 20px; background: rgba(255,255,255,.12); transition: transform .42s var(--spring); }
+.badge { position: absolute; top: 3px; left: 31px; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px; background: var(--needs); color: #2a0d14; font: 600 11px/17px Geist; text-align: center; box-shadow: 0 0 0 2px rgba(17,18,30,1); }
+.plus { pointer-events: auto; width: 48px; height: 48px; border-radius: 24px; border: 0; background: #e9e7f3; color: #11121c; display: grid; place-items: center; cursor: pointer; }
+.plus svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 2.4; fill: none; stroke-linecap: round; }
+</style>
+</head>
+<body>
+<h1>Round 1: machines on the phone’s Agents and Callouts pages</h1>
+<p class="lead">Each variant shows the Agents page and the Callouts page with the real agents and callouts from both machines. Tap the machine control to filter, swipe or tap the colour bar to change lanes, and tick the box below to see david-desktop offline. The Agents page now uses the desktop Inbox’s lanes and cards: Needs you, Finished, Working and Idle, each with a large count in its status colour. Callouts keeps its own page and lanes. The mock data has no times and no answer options, so cards show no ages and decisions only offer Answer. The colours for Vega and Mission Control come from round 32. The parkkeeper colour and the two machine colours in variant 3 are placeholders.</p>
+<div class="controls"><label><input type="checkbox" id="offline"> david-desktop is offline</label></div>
+
+<div class="vars" id="vars"></div>
+
+<script>
+const M = {
+  mbp: { name: 'Davids-MacBook-Pro', icon: 'laptop', tint: '#9fd27a' },
+  desk: { name: 'david-desktop', icon: 'desk', tint: '#b8a6f2' },
+};
+const IDS = ['mbp', 'desk'];
+const SPACE = { 'Vega': '#22a99a', 'Mission Control': '#5b8def', 'parkkeeper': '#e3814f' };
+
+// From notes/mock-data.md. Status words are the agents' own.
+const AGENTS = [
+  { m: 'mbp', space: 'Vega', tab: 'Vega post-deploy fleet checks', prog: 'codex', status: 'idle' },
+  { m: 'mbp', space: 'Vega', tab: '4', prog: 'claude', status: 'done', helpers: ['c-vo33-replay'] },
+  { m: 'mbp', space: 'Vega', tab: '5', prog: 'claude', status: 'idle', helpers: ['d5-vo27-bounds'] },
+  { m: 'mbp', space: 'Mission Control', tab: '2', prog: 'claude', status: 'working' },
+  { m: 'mbp', space: 'Mission Control', tab: '3', prog: 'claude', status: 'working' },
+  { m: 'desk', space: 'parkkeeper', tab: 'Supervise Studio lead t4k', prog: 'claude', status: 'done' },
+  { m: 'desk', space: 'parkkeeper', tab: 'Pocketknife project management', prog: 'codex', status: 'done' },
+  { m: 'desk', space: 'parkkeeper', tab: '3', prog: 'codex', status: 'done' },
+];
+const TOOL = { claude: 'Claude Code', codex: 'Codex' };
+const CALLOUTS = [
+  { m: 'mbp', kind: 'decision', state: 'open', space: 'Mission Control', tab: '2', title: 'Antigravity agents have no native chat on the phone. Build a reader for them?' },
+  { m: 'mbp', kind: 'note', state: 'unread', space: 'Mission Control', tab: '2', title: 'Pushed: phone fixes and the in-progress machine switch work' },
+  { m: 'mbp', kind: 'note', state: 'read', space: 'Vega', tab: '6', title: 'daily_official has split-adjusted opens on 16 rows (SNDK, SOXX, QID, RWM); passed to Slice' },
+  { m: 'mbp', kind: 'note', state: 'read', space: 'Vega', tab: '5', title: 'Outside Slice D: sim-ml-world-model-002’s 10 entry intents on 12-17 were never consumed' },
+  { m: 'desk', kind: 'decision', state: 'open', space: 'parkkeeper', tab: 'Pocketknife project management', title: 'Do either of the two Kid takes meet the duck-and-recover brief?' },
+  { m: 'desk', kind: 'note', state: 'unread', space: 'parkkeeper', tab: '4', title: 'Gold Rush also blocks barrels and trapped chests' },
+  { m: 'desk', kind: 'note', state: 'unread', space: 'parkkeeper', tab: 'Pocketknife project management', title: 'Studio review checks for the next desktop session' },
+  { m: 'desk', kind: 'note', state: 'unread', space: 'parkkeeper', tab: 'Supervise Studio lead t4k', title: 'Two Kimodo takes made on scratch; the worker fault is fixed; neither take looks like a duck' },
+];
+
+const P = {
+  laptop: '<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/>',
+  desk: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>',
+  all: '<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+  chev: '<path d="m6 9 6 6 6-6"/>',
+  right: '<path d="m9 18 6-6-6-6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  wifioff: '<path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"/><path d="M5 13a10 10 0 0 1 5.24-2.76"/><path d="m2 2 20 20"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  callouts: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+  agents: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+  envs: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+  kanban: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7"/><path d="M12 7v4"/><path d="M16 7v9"/>',
+};
+const svg = (k, s = 16, sw = 2, cls = '') => `<svg ${cls ? `class="${cls}" ` : ''}width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${P[k]}</svg>`;
+const mIcon = (id, s = 14) => svg(M[id].icon, s);
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const LOGO = (p) => `../../../extras/mobile/assets/programs/${p}.svg`;
+const logo = (p) => p ? `<span class="logo"><img src="${LOGO(p)}" alt=""></span>` : '';
+const isOff = (id) => id === 'desk' && document.getElementById('offline').checked;
+const tint = (id) => isOff(id) ? 'var(--idle)' : M[id].tint;
+const progOf = (m, space, tab) => (AGENTS.find(a => a.m === m && a.space === space && a.tab === tab) || {}).prog;
+// The desktop's rule (hd-inbox model()): an open decision lifts its agent into Needs you.
+// The phone's Stalled (status error) also lands there, as an errored sub-agent does on the desktop.
+const openDecisions = (a) => CALLOUTS.filter(c => c.m === a.m && c.space === a.space && c.tab === a.tab && c.kind === 'decision' && c.state === 'open').length;
+const laneOf = (a) => openDecisions(a) || a.status === 'blocked' || a.status === 'error' ? 'blocked' : a.status;
+const joinNames = (n) => n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+
+const VARIANTS = [
+  { n: 1, name: 'Chips under the title', ctrl: 'chips', shared: true, all: 'list', mark: 'meta',
+    why: ['A row of chips under the title picks All or one machine, and the choice is the same on Agents and Callouts. In All, each card names its machine with its icon in the grey line at the bottom, and an offline machine’s chip and cards fade.',
+      'It is the easiest to find, but it costs a line on both pages, and with names this long the row has to scroll sideways once a third machine is paired.'] },
+  { n: 2, name: 'A machine button like the Herdr bar', ctrl: 'drop', shared: true, all: 'list', mark: 'badge',
+    why: ['The title row gets a machine button that works like variant 4 of the desktop dropdown. It is only an icon while you see every machine, and once you pick one it shows the name on a light background, so it is clear the page is filtered. In All, a small icon in the corner of each card tells the machines apart.',
+      'It takes no height, but changing machine takes two taps, and the corner icon is easy to miss.'] },
+  { n: 3, name: 'Machine icons, one choice per page', ctrl: 'seg', shared: false, all: 'list', mark: 'tint',
+    why: ['A control under the title holds All and one icon per machine, and the chosen one widens to show the machine’s name. Each machine has a colour, shown as an edge on its cards and on its icon, and the colour turns grey while the machine is offline.',
+      'Agents and Callouts each keep their own choice, which suits watching one machine’s agents while reading every callout. The cost is that the two pages can show different machines without you noticing.'] },
+  { n: 4, name: 'Machine headings that filter', ctrl: 'heads', shared: true, all: 'heads', mark: 'none',
+    why: ['In All, each lane groups its cards under a heading per machine, so the cards need no marker. Tapping a heading shows only that machine on both pages, and a line under the title brings back all of them. An offline machine’s cards fold away under its heading until you open them.',
+      'Nothing is added to the top of the page, but the filter stays hidden until you learn that headings can be tapped.'] },
+  { n: 5, name: 'Machines you can switch off', ctrl: 'strip', shared: true, all: 'list', mark: 'mark',
+    why: ['Each machine has a tile under the title that says whether it is online, and tapping a tile hides or shows its cards on both pages. The last tile that is on can’t be switched off. A small machine icon starts the grey line on each agent card and the top line of each callout.',
+      'It shows machine status at a glance and needs no menu, but only two tiles fit on one line.'] },
+];
+
+const LANES_NOTE = 'Agents lanes, the same in every variant: To read becomes Finished, and Running becomes Working. Stalled has no lane on the desktop, so an agent that errors goes to Needs you, the way an errored sub-agent does there. No agent is stalled in the real data, so none shows. An agent with an open decision also moves to Needs you, as on the desktop, which is why 2 and Pocketknife project management sit there under the Callouts card.';
+
+// st[n].f holds the visible machines per page; shared variants keep both pages equal.
+const st = {};
+VARIANTS.forEach(v => { st[v.n] = { f: { agents: [...IDS], callouts: [...IDS] }, exp: false, phones: [] }; });
+
+/* Machine markers by mode */
+function metaTag(id, mode) {
+  const off = isOff(id) ? ' · Offline' : '';
+  if (mode === 'meta') return `<span class="mt">${mIcon(id, 13)}${M[id].name}${off}</span>`;
+  if (mode === 'tint') return `<span class="mt"><span style="color:${tint(id)}">${mIcon(id, 13)}</span>${M[id].name}${off}</span>`;
+  if (mode === 'badge' || mode === 'mark') return off ? '<span>Offline</span>' : '';
+  return '';
+}
+const edge = (id, mode) => mode === 'tint' ? ` style="box-shadow: inset 3px 0 0 ${tint(id)}"` : '';
+const badge = (id, mode) => mode === 'badge' ? `<span class="mbadge">${mIcon(id, 13)}</span>` : '';
+const dotJoin = (parts) => parts.filter(Boolean).join('<span>·</span>');
+
+function agentCard(a, mode) {
+  const st = laneOf(a), n = openDecisions(a);
+  const lead = mode === 'mark' ? `<span class="mt" style="color:var(--muted)">${mIcon(a.m, 13)}</span>` : '';
+  const meta = `<div class="am">${lead}${logo(a.prog)}<span>${esc(a.space)} › ${esc(a.tab)} · ${TOOL[a.prog]}</span></div>`;
+  const tag = metaTag(a.m, mode);
+  const doing = n ? `<div class="doing">${n === 1 ? '1 decision is waiting for you' : `${n} decisions are waiting for you`}</div>` : '';
+  const acts = `<div class="acts">${st === 'done' || st === 'working' ? '<button>Peek</button>' : ''}<button>Open</button></div>`;
+  const subs = a.helpers ? `<div class="subs">${a.helpers.map(h => `<div class="sub"><span class="smark"></span>${h}</div>`).join('')}</div>` : '';
+  return `<div class="agc ${st} ${isOff(a.m) ? 'off' : ''} ${mode === 'badge' ? 'hasbadge' : ''}"${edge(a.m, mode)}>${badge(a.m, mode)}<div class="hd"><span class="smark ${st}"><i></i></span><div class="tx"><div class="nm">${esc(a.tab)}</div>${meta}${tag ? `<div class="am">${tag}</div>` : ''}</div></div>${doing}${acts}${subs}</div>`;
+}
+function whoLine(c, mode, withSpace) {
+  const lead = mode === 'mark' ? `<span class="mt" style="color:var(--muted)">${mIcon(c.m, 14)}</span>` : '';
+  return `<div class="who">${lead}${logo(progOf(c.m, c.space, c.tab))}<span>${esc(c.tab)}</span>${withSpace ? `<span>· ${esc(c.space)}</span>` : ''}</div>`;
+}
+function decisionCard(c, mode) {
+  const off = isOff(c.m), tag = metaTag(c.m, mode);
+  return `<div class="ac ${mode === 'badge' ? 'hasbadge' : ''}"${edge(c.m, mode)}><div class="band" style="background:color-mix(in srgb, ${SPACE[c.space]} 30%, transparent)">${esc(c.space)}</div>
+    <div class="in">${badge(c.m, mode)}${whoLine(c, mode, false)}<div class="q">${esc(c.title)}</div>
+    <div class="drow"><button ${off ? 'disabled' : ''}>Answer</button></div>
+    ${tag && !off ? `<div class="meta">${tag}</div>` : ''}${off ? `<div class="meta">${M[c.m].name} is offline</div>` : ''}</div></div>`;
+}
+function noteCard(c, mode) {
+  const tag = metaTag(c.m, mode);
+  return `<div class="ac ${isOff(c.m) ? 'off' : ''} ${mode === 'badge' ? 'hasbadge' : ''}"${edge(c.m, mode)}><div class="in">${badge(c.m, mode)}${whoLine(c, mode, true)}
+    <div class="q">${esc(c.title)}</div>${tag ? `<div class="meta">${tag}</div>` : ''}</div></div>`;
+}
+function earlierRow(c, mode) {
+  const lead = mode === 'mark' ? `<span class="mt">${mIcon(c.m, 13)}</span>` : '';
+  return `<div class="cr ${isOff(c.m) ? 'off' : ''}"${edge(c.m, mode)}><div class="t">${esc(c.title)}</div><div class="cst">Note, read</div>
+    <div class="meta">${lead}${dotJoin([`<span>${esc(c.tab)}</span>`, `<span>${esc(c.space)}</span>`, metaTag(c.m, mode)])}${mode === 'badge' ? `<span style="margin-left:auto">${mIcon(c.m, 13)}</span>` : ''}</div></div>`;
+}
+
+// Renders a lane's items, grouped under machine headings when the variant asks for it.
+function block(items, kind, v, s) {
+  const draw = (list) => kind === 'agents' ? list.map(a => agentCard(a, v.mark)).join('')
+    : kind === 'earlier' ? `<div class="card">${list.map(c => earlierRow(c, v.mark)).join('')}</div>`
+    : list.map(c => c.kind === 'decision' ? decisionCard(c, v.mark) : noteCard(c, v.mark)).join('');
+  const grouped = v.all === 'heads' && new Set(items.map(i => i.m)).size > 1 || (v.all === 'heads' && s.f.agents.length > 1);
+  if (!grouped) return draw(items);
+  return IDS.filter(id => items.some(i => i.m === id)).map(id => {
+    const list = items.filter(i => i.m === id), off = isOff(id);
+    const head = `<button class="mh" data-head="${id}">${mIcon(id, 15)}<span class="nmh">${M[id].name}</span>${off ? '<em>Offline</em>' : ''}${svg('right', 15, 2, 'chev')}</button>`;
+    if (off && !s.exp) return head + `<button class="fold" data-exp><b>${list.length} ${list.length > 1 ? 'cards' : 'card'} folded away</b>Tap to show what david-desktop sent before it went offline.</button>`;
+    return head + draw(list);
+  }).join('');
+}
+const empty = (t) => `<div class="empty">${t}</div>`;
+
+// The desktop Inbox lanes: Needs you, Finished, Working, Idle.
+function agentsLanes(vis, v, s) {
+  const A = AGENTS.filter(a => vis.includes(a.m));
+  const by = (k) => A.filter(a => laneOf(a) === k);
+  const open = CALLOUTS.filter(c => vis.includes(c.m) && c.kind === 'decision' && c.state === 'open');
+  const names = [...new Set(open.map(c => c.tab))];
+  const link = open.length ? `<div class="link" data-go="callouts">${svg('callouts', 20, 1.75)}<div class="tx">${open.length} decision${open.length > 1 ? 's' : ''} in Callouts<small>${esc(joinNames(names))} ${names.length > 1 ? 'are' : 'is'} waiting on your answer${open.length > 1 ? 's' : ''}</small></div>${svg('right', 18, 1.75)}</div>` : '';
+  const lane = (k, c, t, none) => { const l = by(k); return [c, t, l.length, (k === 'blocked' ? link : '') + (l.length ? block(l, 'agents', v, s) : empty(none)), k]; };
+  return [
+    lane('blocked', 'needs', 'Needs you', 'Nothing here.'),
+    lane('done', 'read', 'Finished', 'Nothing here.'),
+    lane('working', 'running', 'Working', 'Nothing here.'),
+    lane('idle', 'idle', 'Idle', 'No idle agents.'),
+  ];
+}
+function calloutsLanes(vis, v, s) {
+  const C = CALLOUTS.filter(c => vis.includes(c.m));
+  const dec = C.filter(c => c.state === 'open'), unr = C.filter(c => c.state === 'unread'), rest = C.filter(c => c.state === 'read');
+  return [
+    ['needs', 'Decisions', dec.length, dec.length ? block(dec, 'cards', v, s) : empty('No decision is waiting on you.')],
+    ['read', 'To read', unr.length, unr.length ? block(unr, 'cards', v, s) : empty('You have read every note.')],
+    ['idle', 'Earlier', rest.length, rest.length ? block(rest, 'earlier', v, s) : empty('Nothing earlier.')],
+  ];
+}
+
+/* Filter controls */
+function chips(vis) {
+  const one = vis.length === 1 ? vis[0] : null;
+  return `<div class="mchips"><button class="${one ? '' : 'on'}" data-m="all">All</button>${IDS.map(id =>
+    `<button class="${one === id ? 'on' : ''}" data-m="${id}">${mIcon(id, 15)}${M[id].name}${isOff(id) ? '<em>Offline</em>' : ''}</button>`).join('')}</div>`;
+}
+function dropBtn(vis) {
+  const one = vis.length === 1 ? vis[0] : null;
+  return one ? `<button class="mbtn away" data-drop>${mIcon(one, 16)}<span>${M[one].name}</span>${svg('chev', 14, 2, 'chev')}</button>`
+    : `<button class="mbtn" data-drop aria-label="All machines">${svg('all', 18, 1.75)}${svg('chev', 14, 2, 'chev')}</button>`;
+}
+function dropSheet(vis) {
+  const one = vis.length === 1 ? vis[0] : null;
+  const r = (m, icon, name, sub, on) => `<div class="mrow" data-m="${m}">${icon}<div class="tx"><div class="nm">${name}</div>${sub ? `<small>${sub}</small>` : ''}</div>${on ? `<span class="ck">${svg('check', 18, 2.5)}</span>` : ''}</div>`;
+  return `<div class="grab"></div><h3>Machines</h3>${r('all', svg('all', 20, 1.75), 'All machines', '', !one)}${IDS.map(id => r(id, mIcon(id, 20), M[id].name, isOff(id) ? 'Offline' : 'Online', one === id)).join('')}`;
+}
+function seg(vis) {
+  const one = vis.length === 1 ? vis[0] : null;
+  return `<div class="seg3"><button class="all ${one ? '' : 'on'}" data-m="all"><span class="lb">All</span></button>${IDS.map(id =>
+    `<button class="${one === id ? 'on' : ''}" data-m="${id}" aria-label="${M[id].name}"><span style="color:${tint(id)}">${mIcon(id, 17)}</span><span class="lb">${M[id].name}</span>${one === id && isOff(id) ? '<em>Offline</em>' : ''}</button>`).join('')}</div>`;
+}
+function only(vis) {
+  if (vis.length !== 1) return '';
+  return `<div class="only">${mIcon(vis[0], 15)}<span class="nmo">${M[vis[0]].name}</span><button data-m="all">Show all machines</button></div>`;
+}
+function strip(vis) {
+  return `<div class="strip">${IDS.map(id => `<button class="tile ${vis.includes(id) ? 'on' : ''}" data-tog="${id}">${mIcon(id, 18)}<div class="tx"><div class="tn">${M[id].name}</div><div class="ts"><i class="sdot ${isOff(id) ? 'offd' : ''}"></i>${isOff(id) ? 'Offline' : 'Online'}</div></div></button>`).join('')}</div>`;
+}
+
+function pageHTML(v, s, ph) {
+  const vis = s.f[ph.page];
+  const lanes = ph.page === 'agents' ? agentsLanes(vis, v, s) : calloutsLanes(vis, v, s);
+  const counts = ph.page === 'agents'
+    ? lanes.filter(l => l[2]).map(l => `<span><b>${l[2]}</b> ${l[1].toLowerCase()}</span>`).join('')
+    : `<span><b>${lanes[0][2]}</b> to decide</span><span><b>${lanes[1][2]}</b> to read</span>`;
+  const actions = (v.ctrl === 'drop' ? dropBtn(vis) : '') + (ph.page === 'agents' ? `<button class="ibtn" aria-label="Settings">${svg('settings', 20, 1.75)}</button>` : '');
+  const ctrl = { chips: chips(vis), seg: seg(vis), heads: only(vis), strip: strip(vis), drop: '' }[v.ctrl];
+  const offOnly = vis.length === 1 && isOff(vis[0]) ? `<div class="offbar">${svg('wifioff', 16, 1.75)}${M[vis[0]].name} is offline.</div>` : '';
+  const flex = (n) => Math.max(.5, Math.sqrt(n));
+  return `<div class="page"><div class="glow"></div><div class="top"><div class="t">${ph.page === 'agents' ? 'Agents' : 'Callouts'}</div>${actions}</div>${ctrl}
+    <div class="bar">${lanes.map((l, i) => `<i class="${i === ph.lane ? 'on' : ''}" style="flex:${flex(l[2])};background:var(--${l[0]})" data-lane="${i}"></i>`).join('')}</div>
+    <div class="barl">${counts}</div>${offOnly}
+    <div class="lanes">${lanes.map(l => `<div class="lane">${ph.page === 'agents'
+      ? `<div class="lhead ${l[4]}" style="--c:var(--${l[0]})"><div class="n">${l[2]}</div><div class="l">${l[1]}</div></div>`
+      : `<div class="sect">${l[1]}</div>`}<div class="body">${l[3]}</div></div>`).join('')}</div></div>`;
+}
+function dockHTML(ph) {
+  const open = CALLOUTS.filter(c => c.state === 'open').length;
+  const pages = ['agents', 'callouts', 'envs', 'kanban'];
+  return `<div class="dock"><div class="pager"><span class="hl"></span>${pages.map(p => `<button class="${p === ph.page ? 'on' : ''}" data-page="${p}"><svg class="ico" viewBox="0 0 24 24">${P[p]}</svg>${p === 'callouts' ? `<span class="badge">${open}</span>` : ''}</button>`).join('')}</div><button class="plus" aria-label="New"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>`;
+}
+
+function draw(v, ph) {
+  const s = st[v.n];
+  const old = ph.el.querySelector('.lanes');
+  const keep = old ? [old.scrollLeft, [...old.querySelectorAll('.body')].map(b => b.scrollTop)] : null;
+  ph.el.innerHTML = pageHTML(v, s, ph) + '<div class="botfade"></div>' + dockHTML(ph) + `<div class="nsheet"><div class="sh"></div></div>`;
+  const lanes = ph.el.querySelector('.lanes');
+  if (keep && keep.page === undefined && ph.keepPage === ph.page) { lanes.scrollLeft = keep[0]; lanes.querySelectorAll('.body').forEach((b, i) => { b.scrollTop = keep[1][i] || 0; }); }
+  ph.keepPage = ph.page;
+  const segs = [...ph.el.querySelectorAll('.bar i')];
+  lanes.addEventListener('scroll', () => { ph.lane = Math.round(lanes.scrollLeft / 316); segs.forEach((x, j) => x.classList.toggle('on', j === ph.lane)); });
+  segs.forEach((x, j) => x.addEventListener('click', (e) => { e.stopPropagation(); lanes.scrollTo({ left: j * 316, behavior: 'smooth' }); }));
+  const btns = [...ph.el.querySelectorAll('.pager button')], i = btns.findIndex(b => b.classList.contains('on'));
+  ph.el.querySelector('.pager .hl').style.transform = `translateX(${btns[i].offsetLeft - 4}px)`;
+}
+function redraw(v) { st[v.n].phones.forEach(ph => draw(v, ph)); }
+
+function setFilter(v, page, m) {
+  const s = st[v.n], vis = m === 'all' ? [...IDS] : [m];
+  if (v.shared) { s.f.agents = [...vis]; s.f.callouts = [...vis]; } else s.f[page] = vis;
+  redraw(v);
+}
+function onClick(v, ph, e) {
+  const s = st[v.n], t = e.target;
+  const sheet = ph.el.querySelector('.nsheet');
+  const m = t.closest('[data-m]');
+  if (m) { if (sheet.classList.contains('open')) { sheet.classList.remove('open'); setTimeout(() => setFilter(v, ph.page, m.dataset.m), 260); return; } return setFilter(v, ph.page, m.dataset.m); }
+  if (t === sheet) return sheet.classList.remove('open');
+  if (t.closest('[data-drop]')) { sheet.querySelector('.sh').innerHTML = dropSheet(s.f[ph.page]); requestAnimationFrame(() => sheet.classList.add('open')); return; }
+  const head = t.closest('[data-head]'); if (head) return setFilter(v, ph.page, head.dataset.head);
+  if (t.closest('[data-exp]')) { s.exp = true; return redraw(v); }
+  const tog = t.closest('[data-tog]');
+  if (tog) { const id = tog.dataset.tog, cur = s.f.agents;
+    const next = cur.includes(id) ? (cur.length > 1 ? cur.filter(x => x !== id) : cur) : IDS.filter(x => x === id || cur.includes(x));
+    s.f.agents = [...next]; s.f.callouts = [...next]; return redraw(v); }
+  const pg = t.closest('[data-page]');
+  if (pg && (pg.dataset.page === 'agents' || pg.dataset.page === 'callouts')) { ph.page = pg.dataset.page; ph.lane = 0; return draw(v, ph); }
+  const go = t.closest('[data-go]'); if (go) { ph.page = go.dataset.go; ph.lane = 0; return draw(v, ph); }
+}
+
+const root = document.getElementById('vars');
+VARIANTS.forEach(v => {
+  const sec = document.createElement('section'); sec.className = 'var';
+  sec.innerHTML = `<h2>${v.n}. ${v.name}</h2><div class="pair"><div class="phone"></div><div class="phone"></div></div>${[...v.why, LANES_NOTE].map(p => `<p class="why">${p}</p>`).join('')}`;
+  root.appendChild(sec);
+  [...sec.querySelectorAll('.phone')].forEach((el, i) => {
+    const ph = { el, page: i ? 'callouts' : 'agents', lane: 0 };
+    st[v.n].phones.push(ph);
+    el.addEventListener('click', (e) => onClick(v, ph, e));
+  });
+  redraw(v);
+});
+document.getElementById('offline').addEventListener('change', () => { VARIANTS.forEach(v => { st[v.n].exp = false; redraw(v); }); });
+</script>
+</body>
+</html>

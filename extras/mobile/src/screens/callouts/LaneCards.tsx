@@ -6,6 +6,8 @@ import type { Callout } from '../../core/callouts.ts';
 import { terminalKey } from '../../core/index.ts';
 import { ProgramIcon, fontFamilies, rd } from '../../ui';
 import { useLinks } from '../agent/useLinks.ts';
+import { MachineIcon } from '../environments/MachineIcon.tsx';
+import { MachineBadge, type MachineKind } from '../machines/MachineFilter.tsx';
 import type { AgentView } from './agents.ts';
 import type { CalloutItem } from './lanes.ts';
 import { InlineRichText, LinkNotice } from './RichText.tsx';
@@ -28,10 +30,18 @@ function whereOf(agent: AgentView, callout: Callout): string {
   return [space, callout.card ?? ''].filter(Boolean).join(' \u00b7 ');
 }
 
-function Who({ agent, extra }: { agent: AgentView; extra?: string }) {
+function Who({
+  agent,
+  extra,
+  badge,
+}: {
+  agent: AgentView;
+  extra?: string;
+  badge?: boolean;
+}) {
   const program = agent.present ? programKey(agent.program) : '';
   return (
-    <View style={styles.who}>
+    <View style={[styles.who, badge ? styles.whoWithBadge : null]}>
       {program ? (
         <View style={styles.logo}>
           <ProgramIcon program={program} size={13} />
@@ -60,10 +70,12 @@ export function LaneEmpty({ text }: { text: string }) {
 /** An open decision, answerable with one of its options from the card. */
 export function LaneDecisionCard({
   item,
+  machineKind,
   now,
   onOpen,
 }: {
   item: CalloutItem;
+  machineKind?: MachineKind;
   now: number;
   onOpen: () => void;
 }) {
@@ -91,13 +103,14 @@ export function LaneDecisionCard({
 
   return (
     <Pressable style={styles.card} onPress={onOpen} accessibilityRole="button">
+      {machineKind ? <MachineBadge kind={machineKind} style={styles.cardBadge} /> : null}
       {band ? (
         <View style={[styles.band, { backgroundColor: withAlpha(agent.spaceColor, 0.3) }]}>
           <Text style={styles.bandText}>{band}</Text>
         </View>
       ) : null}
       <View style={styles.in}>
-        <Who agent={agent} />
+        <Who agent={agent} badge={machineKind !== undefined} />
         <InlineRichText text={callout.title} style={styles.q} onLink={onLink} />
         {options.length > 0 ? (
           <View style={[styles.opts, !online ? styles.disabled : null]}>
@@ -156,27 +169,35 @@ export function LaneDecisionCard({
 /** An unread note: who posted it, its title and the first lines of its body. */
 export function LaneNoteCard({
   item,
+  machineKind,
   now,
   onOpen,
 }: {
   item: CalloutItem;
+  machineKind?: MachineKind;
   now: number;
   onOpen: () => void;
 }) {
-  const { machineId, machineName, callout } = item;
+  const { machineId, machineName, online, callout } = item;
   const agent = useCalloutAgent(machineId, callout.agent, machineName);
   const { onLink, message } = useLinks(terminalKey(machineId, callout.agent));
   const lead = leadOf(callout.body);
 
   return (
-    <Pressable style={styles.card} onPress={onOpen} accessibilityRole="button">
+    <Pressable
+      style={[styles.card, !online ? styles.offlineCard : null]}
+      onPress={onOpen}
+      accessibilityRole="button"
+    >
+      {machineKind ? <MachineBadge kind={machineKind} style={styles.cardBadge} /> : null}
       <View style={styles.in}>
-        <Who agent={agent} extra={whereOf(agent, callout)} />
+        <Who agent={agent} extra={whereOf(agent, callout)} badge={machineKind !== undefined} />
         <InlineRichText text={callout.title} style={styles.q} onLink={onLink} />
         {lead ? (
           <InlineRichText text={lead} style={styles.lead} onLink={onLink} numberOfLines={3} />
         ) : null}
         <Text style={styles.meta}>{calloutAge(callout.created_at, now)}</Text>
+        {!online ? <Text style={[styles.meta, styles.offline]}>Offline</Text> : null}
         <LinkNotice message={message} />
       </View>
     </Pressable>
@@ -185,16 +206,18 @@ export function LaneNoteCard({
 
 function EarlierRow({
   item,
+  machineKind,
   first,
   now,
   onOpen,
 }: {
   item: CalloutItem;
+  machineKind?: MachineKind;
   first: boolean;
   now: number;
   onOpen: () => void;
 }) {
-  const { machineId, machineName, callout } = item;
+  const { machineId, machineName, online, callout } = item;
   const agent = useCalloutAgent(machineId, callout.agent, machineName);
   const { onLink, message } = useLinks(terminalKey(machineId, callout.agent));
   const state = calloutState(callout);
@@ -202,7 +225,7 @@ function EarlierRow({
 
   return (
     <Pressable
-      style={[styles.cr, first ? null : styles.crDivider]}
+      style={[styles.cr, first ? null : styles.crDivider, !online ? styles.offlineCard : null]}
       onPress={onOpen}
       accessibilityRole="button"
     >
@@ -220,9 +243,12 @@ function EarlierRow({
       >
         {state.label}
       </Text>
-      <Text style={styles.crMeta}>
-        {[agent.title, where, calloutAge(callout.created_at, now)].filter(Boolean).join(' \u00b7 ')}
-      </Text>
+      <View style={styles.crMetaRow}>
+        <Text style={[styles.crMeta, styles.crMetaText]}>
+          {[agent.title, where, calloutAge(callout.created_at, now)].filter(Boolean).join(' \u00b7 ')}
+        </Text>
+        {machineKind ? <MachineIcon kind={machineKind} size={13} color={rd.faint} /> : null}
+      </View>
       <LinkNotice message={message} />
     </Pressable>
   );
@@ -231,10 +257,12 @@ function EarlierRow({
 /** Answered decisions and read notes, in one card. */
 export function EarlierList({
   items,
+  machineKinds,
   now,
   onOpen,
 }: {
   items: readonly CalloutItem[];
+  machineKinds: ReadonlyMap<string, MachineKind>;
   now: number;
   onOpen: (item: CalloutItem) => void;
 }) {
@@ -244,6 +272,7 @@ export function EarlierList({
         <EarlierRow
           key={`${item.machineId}:${item.callout.id}`}
           item={item}
+          machineKind={machineKinds.get(item.machineId)}
           first={index === 0}
           now={now}
           onOpen={() => onOpen(item)}
@@ -255,11 +284,21 @@ export function EarlierList({
 
 const styles = StyleSheet.create({
   card: {
+    position: 'relative',
     borderRadius: 16,
     backgroundColor: rd.card,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.06)',
     overflow: 'hidden',
+  },
+  offlineCard: {
+    opacity: 0.55,
+  },
+  cardBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 10,
+    zIndex: 1,
   },
   empty: {
     paddingVertical: 14,
@@ -288,6 +327,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  whoWithBadge: {
+    paddingRight: 30,
   },
   logo: {
     width: 16,
@@ -399,11 +441,20 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 17,
   },
-  crMeta: {
+  crMetaRow: {
     marginTop: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  crMeta: {
     fontFamily: fontFamilies.regular,
     fontSize: 12.5,
     lineHeight: 17,
     color: rd.faint,
+  },
+  crMetaText: {
+    flex: 1,
+    minWidth: 0,
   },
 });

@@ -14,6 +14,7 @@ import Svg, { Line, Path, Rect } from 'react-native-svg';
 import { useCallouts } from '../app/hooks';
 import { useShell, type PageIndex } from '../app/shell';
 import { countOpenDecisions } from '../screens/callouts/lanes';
+import { useMachineSelection } from '../screens/machines/selection';
 import { fontFamilies } from './theme';
 import { curves, rd } from './tokens';
 import { useOverlayOpen } from './page';
@@ -173,7 +174,11 @@ export function Dock() {
   const shell = useShell();
   const { page } = shell;
   const callouts = useCallouts();
-  const openDecisions = useMemo(() => countOpenDecisions(callouts), [callouts]);
+  const { choice } = useMachineSelection();
+  const openDecisions = useMemo(
+    () => countOpenDecisions(callouts, choice),
+    [callouts, choice],
+  );
 
   const active = useDerivedValue(() => Math.round(page.value));
 

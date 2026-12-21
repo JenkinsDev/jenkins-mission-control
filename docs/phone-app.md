@@ -14,8 +14,8 @@ page. The plus button opens a sheet over the pages.
 
 | Page | What it shows |
 |---|---|
-| Agents | Every agent on every paired machine, in four lanes |
-| Callouts | Decisions and notes that agents posted, in three lanes |
+| Agents | Agents on every paired machine, or on the chosen machine, in four lanes |
+| Callouts | Decisions and notes that agents posted, on every paired machine or the chosen machine, in three lanes |
 | Environments | One block per machine with its callouts, usage and spaces |
 | Kanban | The board of the machine that runs the kanban server |
 
@@ -25,22 +25,38 @@ past the first or last lane moves to the next page.
 Chat, terminal, files, web pages, Machines and Settings open as screens above
 the pages. A card opens as a full-screen overlay on Kanban.
 
+## Agents and Callouts machine choice
+Agents and Callouts share one machine choice. The title row has a machine
+button. While All is chosen it shows only a machine icon. With one machine
+chosen it shows that machine's name on a light pill. Tapping it opens a
+Machines sheet listing All machines and each paired machine, with Online or
+Offline beside each one and a check on the chosen one.
+
+The choice is kept on the phone across restarts. A machine that is no longer
+paired counts as All. Agents and Callouts follow the choice, including their
+lane counts and the count on the dock and on the decisions card. A card marks
+its machine with a small machine icon in its corner. Cards from an offline
+machine fade and show that it is offline. The choice does not change
+Environments or Kanban yet.
+
 ## Agents
 A colour bar at the top has one segment per lane. Tapping a segment goes to
 that lane, and a segment is wider when its lane holds more agents. Each lane
-scrolls on its own.
+scrolls on its own. The lanes are the desktop Inbox lanes: Needs you,
+Finished, Working and Idle. Each lane's header shows a large count in its
+status colour above the lane name. The Idle count uses the muted colour.
 
 | Lane | Colour | Holds |
 |---|---|---|
-| Needs you | `#f0849a` | agents blocked on a question or approval |
-| Stalled | `#e8b06a` | agents that errored or were interrupted |
-| To read | `#86aaf0` | agents that finished and haven't been opened |
-| Running | `#72d0c2` | agents at work |
+| Needs you | `#f0849a` | agents blocked on a question or approval, stalled agents, and agents with an open decision |
+| Finished | `#86aaf0` | agents that finished |
+| Working | `#72d0c2` | agents at work |
+| Idle | `#7d7b93` | idle agents |
 
-The same colours mark states everywhere in the app. Idle agents are `#7d7b93`
-and appear only on Environments. Helpers show under their lead, three at a
-time with "+N more" for the rest. While any decision is open, the first row of
-Needs you reads "N decisions in Callouts" and opens that page.
+The same colours mark states everywhere in the app. Helpers show under their
+lead, three at a time with "+N more" for the rest. While any decision is open
+on the chosen machine, the first card of Needs you reads "N decisions in
+Callouts" and opens that page. Its count follows the machine choice.
 
 ## Callouts
 A callout is a message a lead agent posts with `post_callout`. A decision
@@ -53,9 +69,11 @@ in [contracts/kanban.md](contracts/kanban.md).
 | To read | notes not read yet |
 | Earlier | answered or closed decisions, and notes already read |
 
-Each lane is newest first, merged across machines. A card names the machine
-and says how long ago the callout was posted. The dock icon carries a badge
-with the number of open decisions on all machines.
+Each lane is newest first. With All chosen the lanes merge every machine;
+with one machine chosen they hold only that machine's callouts. A card names
+the machine and says how long ago the callout was posted, and carries the
+machine icon in its corner. The dock icon carries a badge with the number of
+open decisions on all machines, or on the chosen machine.
 
 A decision that has `options` shows them as buttons, with check boxes when
 `multiple` is set, and "Other answer" opens a text field. Close ends a
@@ -66,7 +84,8 @@ HTML links in a title or body open the File or Web screen like they do in the
 chat.
 
 A machine that is offline keeps its callouts on screen and its answer buttons
-are turned off, with "<machine> is offline" under the card.
+are turned off, with "<machine> is offline" under the card. Its notes and
+earlier rows fade.
 
 Environments lists the same callouts per machine in a collapsible Callouts
 section, with a decision counted as Needs you on that machine's spaces.

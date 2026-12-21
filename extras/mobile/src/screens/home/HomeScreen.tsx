@@ -1,24 +1,24 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
 
 import { useCallouts, useInbox } from '../../app/hooks.ts';
 import { useNav } from '../../app/routes.ts';
 import { useShell } from '../../app/shell.ts';
-import { IconButton, rd, rdRadii } from '../../ui';
+import { IconButton, rd } from '../../ui';
 import { LanesPage, type LanesPageLane } from '../../ui/LanesPage.tsx';
 import { useAgentIndex } from '../callouts/useAgents.ts';
 import { useNow } from '../callouts/useNow.ts';
+import { MachineButton } from '../machines/MachineFilter.tsx';
+import { useMachineSelection } from '../machines/selection.ts';
 import {
+  AgentCard,
   CalloutsLinkRow,
   EmptyCard,
-  HelperList,
-  ReadAgentRow,
-  RunningRow,
-  StalledRow,
-  WaitingCard,
-  type RenderHelpers,
 } from './HomeCards.tsx';
-import { HOME_SECTIONS, buildHomeData } from './model.ts';
+import {
+  HOME_SECTIONS,
+  buildHomeData,
+  type HomeSectionKey,
+} from './model.ts';
 
 export function HomeScreen() {
   const shell = useShell();
@@ -26,10 +26,11 @@ export function HomeScreen() {
   const inbox = useInbox();
   const callouts = useCallouts();
   const agents = useAgentIndex();
+  const { machines, choice, kinds, choose } = useMachineSelection();
   const now = useNow();
   const data = useMemo(
-    () => buildHomeData(inbox, callouts, agents),
-    [agents, callouts, inbox],
+    () => buildHomeData(inbox, callouts, agents, choice),
+    [agents, callouts, choice, inbox],
   );
 
   const openAgent = useCallback(
@@ -50,98 +51,54 @@ export function HomeScreen() {
     });
   }, []);
 
-  const renderHelpers: RenderHelpers = (agent, indent) => {
-    const helpers = data.helpers.get(agent.key);
-    if (!helpers) return null;
-    return (
-      <HelperList
-        helpers={helpers}
-        expanded={expanded.has(agent.key)}
-        indent={indent}
-        onToggle={() => toggleHelpers(agent.key)}
-        onOpen={(helper) => openAgent(helper.environment, helper.address)}
-      />
+  const cardsFor = (
+    agentsInLane: typeof data.needs,
+    lane: HomeSectionKey,
+    emptyText: string,
+  ): ReactNode =>
+    agentsInLane.length > 0 ? (
+      agentsInLane.map((agent) => (
+        <AgentCard
+          key={agent.key}
+          agent={agent}
+          lane={lane}
+          machineKind={kinds.get(agent.machineId)}
+          tool={data.tools.get(agent.key) ?? ''}
+          openDecisions={data.openDecisions.get(agent.key) ?? 0}
+          now={now}
+          onPress={() => openAgent(agent.machineId, agent.address)}
+          helpers={data.helpers.get(agent.key) ?? []}
+          expanded={expanded.has(agent.key)}
+          onToggleHelpers={() => toggleHelpers(agent.key)}
+          onOpenHelper={(helper) => openAgent(helper.environment, helper.address)}
+        />
+      ))
+    ) : (
+      <EmptyCard text={emptyText} />
     );
+
+  const contents: Record<HomeSectionKey, ReactNode> = {
+    needs: (
+      <>
+        {data.link ? (
+          <CalloutsLinkRow link={data.link} onPress={() => shell.goTo(1)} />
+        ) : null}
+        {cardsFor(data.needs, 'needs', 'Nothing here.')}
+      </>
+    ),
+    finished: cardsFor(data.finished, 'finished', 'Nothing here.'),
+    working: cardsFor(data.working, 'working', 'Nothing here.'),
+    idle: cardsFor(data.idle, 'idle', 'No idle agents.'),
   };
 
-  const needs: ReactNode = (
-    <>
-      {data.link ? (
-        <CalloutsLinkRow link={data.link} onPress={() => shell.goTo(1)} />
-      ) : null}
-      {data.waiting.length > 0 ? (
-        data.waiting.map((agent) => (
-          <WaitingCard
-            key={agent.key}
-            agent={agent}
-            now={now}
-            onPress={() => openAgent(agent.machineId, agent.address)}
-            renderHelpers={renderHelpers}
-          />
-        ))
-      ) : (
-        <EmptyCard text="No agent is blocked." />
-      )}
-    </>
-  );
-
-  const contents: ReactNode[] = [
-    needs,
-    data.stalled.length > 0 ? (
-      <View style={styles.card}>
-        {data.stalled.map((agent, index) => (
-          <StalledRow
-            key={agent.key}
-            agent={agent}
-            first={index === 0}
-            now={now}
-            onPress={() => openAgent(agent.machineId, agent.address)}
-            renderHelpers={renderHelpers}
-          />
-        ))}
-      </View>
-    ) : (
-      <EmptyCard text="Nothing has stalled." />
-    ),
-    data.readAgents.length > 0 ? (
-      <View style={styles.card}>
-        {data.readAgents.map((agent, index) => (
-          <ReadAgentRow
-            key={agent.key}
-            agent={agent}
-            first={index === 0}
-            now={now}
-            onPress={() => openAgent(agent.machineId, agent.address)}
-            renderHelpers={renderHelpers}
-          />
-        ))}
-      </View>
-    ) : (
-      <EmptyCard text="Nothing new to read." />
-    ),
-    data.running.length > 0 ? (
-      <View style={styles.card}>
-        {data.running.map((agent, index) => (
-          <RunningRow
-            key={agent.key}
-            agent={agent}
-            first={index === 0}
-            onPress={() => openAgent(agent.machineId, agent.address)}
-            renderHelpers={renderHelpers}
-          />
-        ))}
-      </View>
-    ) : (
-      <EmptyCard text="No agents are working." />
-    ),
-  ];
-
-  const lanes: LanesPageLane[] = HOME_SECTIONS.map((section, index) => ({
+  const lanes: LanesPageLane[] = HOME_SECTIONS.map((section) => ({
     key: section.key,
     title: section.title,
     color: section.color,
     count: data.counts[section.key],
-    content: contents[index],
+    largeCount: true,
+    countColor: section.countColor,
+    content: contents[section.key],
   }));
   const labels = HOME_SECTIONS.map((section) => ({
     key: section.key,
@@ -154,20 +111,15 @@ export function HomeScreen() {
       title="Agents"
       lanes={lanes}
       labels={labels}
-      // Pulling left from Running moves to Callouts.
+      // Pulling left from Idle moves to Callouts.
       onPullPastEnd={() => shell.goTo(1)}
       scrollY={shell.homeScrollY}
       actions={
-        <IconButton icon="settings" label="Settings" onPress={() => nav.settings()} color={rd.muted} />
+        <>
+          <MachineButton machines={machines} choice={choice} onChoose={choose} />
+          <IconButton icon="settings" label="Settings" onPress={() => nav.settings()} color={rd.muted} />
+        </>
       }
     />
   );
 }
-
-const styles = StyleSheet.create({
-  card: {
-    borderRadius: rdRadii.card,
-    backgroundColor: rd.card,
-    overflow: 'hidden',
-  },
-});

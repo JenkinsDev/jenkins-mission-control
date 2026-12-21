@@ -4,18 +4,20 @@ import { rd } from '../../ui';
 
 export interface MachineIconProps {
   kind: 'laptop' | 'desk';
+  size?: number;
+  color?: string;
 }
 
 // The mock's two machine icons: same paths and 2px round stroke. The desktop
 // icon keeps the mock's 24 x 24 viewBox even when it is 22dp wide.
-export function MachineIcon({ kind }: MachineIconProps) {
+export function MachineIcon({ kind, size = 22, color = rd.text }: MachineIconProps) {
   return (
     <Svg
-      width={22}
-      height={22}
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
-      stroke={rd.text}
+      stroke={color}
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
