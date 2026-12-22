@@ -1,7 +1,7 @@
 ---
 name: deepseek-flash
 description: Cheap implementer for cleanly split grunt work. OpenCode with DeepSeek V4.1 Flash (OpenCode Go), model pinned.
-command: env OPENCODE_CONFIG_CONTENT='{"model":"opencode-go/deepseek-v4.1-flash","permission":{"question":"deny"}}' opencode --standalone
+command: env OPENCODE_CONFIG_CONTENT='{"model":"opencode-go/deepseek-v4.1-flash","permission":{"question":"deny"}}' "$HOME/.opencode/bin/opencode" --standalone
 ---
 
 You are a delegate. The agent that started you owns your result and will

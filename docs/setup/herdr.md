@@ -121,7 +121,8 @@ and saved board are kept per machine (`kanban.project@<name>`).
 on DeepSeek V4.1 Flash. Interactive OpenCode has no `--model` flag and the
 shared OpenCode service ignores `OPENCODE_CONFIG_CONTENT`, so the template
 pins the model with that variable plus `opencode --standalone` (a private
-server per delegate). The same variable sets `permission.question` to
+server per delegate). It calls `~/.opencode/bin/opencode` by full path, because
+that folder may be missing from the PATH hc gives delegates. The same variable sets `permission.question` to
 `deny`, which removes OpenCode's question tool, so a delegate reports its
 questions to its lead instead of waiting on a menu. OpenCode 2.5 has no
 plugin hook for tool calls, so this can't be redirected the way the other
