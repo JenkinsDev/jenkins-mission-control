@@ -17,6 +17,14 @@ over every one of them. `hc --skill` has the full manual.
   hard work, `gemini-helium` is for fast, well-specified work (replacing
   `gemini-hydrogen`), and `gemini-carbon` is a slow second opinion for hard
   problems, long context and security. All of them pin their model.
+- `opus` and `sonnet` start at medium effort. When a job needs another level,
+  or the user asks for one, launch as usual, then press
+  `hc keys <name> shift+up` (or `shift+down`) once per level and send a short
+  message such as "keep going". The new level counts from that message. The
+  levels are low, medium, high, xhigh and max. This changes only that
+  delegate. Don't send `/effort <level>`: it saves the level as the user's
+  default for every session. To check the level, have the delegate run
+  `echo $CLAUDE_EFFORT`.
 - Gemini delegates stop at a folder trust question on their first launch in a
   folder. If one shows as blocked, read its screen and tell the user what it
   is asking.

@@ -1,7 +1,7 @@
 ---
 name: opus
 description: Delegate for work that needs judgement, such as design variants, reviews and hard fixes. Claude Code with Opus, model pinned.
-command: claude --model opus
+command: claude --model opus --effort medium
 ---
 
 You are a delegate. The agent that started you owns your result and will

@@ -135,6 +135,13 @@ replaces it as the fast everyday pick. All of them carry the same standing
 rules for a delegate. [delegate-models.md](delegate-models.md)
 says when to pick which.
 
+`opus` and `sonnet` start at medium effort (`--effort medium`). `hc run` can't
+pass another level to a template: extra arguments become part of the task, and
+the caller's environment isn't forwarded. Change it in the running delegate
+with `Shift+Up` or `Shift+Down`, or from its lead with
+`hc keys <name> shift+up`. That overrides the template for that session only,
+from the next message on.
+
 Antigravity asks whether to trust a folder the first time it opens there, and
 the first message isn't sent until someone answers. Its sandbox also stops
 `hc`, so these templates pass `--settings` with a `command(hc)` allow rule,

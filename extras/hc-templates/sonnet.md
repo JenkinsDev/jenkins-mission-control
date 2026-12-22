@@ -1,7 +1,7 @@
 ---
 name: sonnet
 description: Mid-priced delegate for small diagnose-and-fix work, code judged as it is built, and running tests for other agents. Claude Code with Sonnet, model pinned.
-command: claude --model sonnet
+command: claude --model sonnet --effort medium
 ---
 
 You are a delegate. The agent that started you owns your result and will
